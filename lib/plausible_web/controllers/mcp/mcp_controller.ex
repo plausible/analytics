@@ -89,17 +89,10 @@ defmodule PlausibleWeb.MCP.MCPController do
   """
   def handle(conn, _params) do
     case Message.parse(conn.body_params) do
-      {:ok, %Request{} = request} ->
-        if legacy?(conn, request) do
-          handle_legacy_request(conn, request)
-        else
-          handle_request(conn, request)
-        end
-
-      {:ok, %Notification{} = notification} ->
-        if legacy?(conn, notification),
-          do: handle_legacy_notification(conn),
-          else: invalid_request(conn)
+      {:ok, message} ->
+        if legacy?(conn, message),
+          do: handle_legacy_request(conn, message),
+          else: handle_request(conn, message)
 
       {:error, :invalid_message} ->
         invalid_request(conn)
@@ -127,6 +120,8 @@ defmodule PlausibleWeb.MCP.MCPController do
       error -> send_error(conn, request.id, error)
     end
   end
+
+  defp handle_request(conn, %Notification{}), do: invalid_request(conn)
 
   @always_expected_headers ["mcp-protocol-version", "mcp-method"]
   defp validate_headers_present(conn, method) do
@@ -252,14 +247,14 @@ defmodule PlausibleWeb.MCP.MCPController do
   defp handle_legacy_request(conn, %Request{method: "initialize"} = request),
     do: send_dispatch(conn, legacy_dispatch(conn, request))
 
-  defp handle_legacy_request(conn, request) do
+  defp handle_legacy_request(conn, %Request{} = request) do
     case validate_legacy_version(conn) do
       :ok -> send_dispatch(conn, legacy_dispatch(conn, request))
       error -> send_error(conn, request.id, error)
     end
   end
 
-  defp handle_legacy_notification(conn) do
+  defp handle_legacy_request(conn, %Notification{}) do
     case validate_legacy_version(conn) do
       :ok -> send_resp(conn, 202, "")
       error -> send_error(conn, nil, error)
