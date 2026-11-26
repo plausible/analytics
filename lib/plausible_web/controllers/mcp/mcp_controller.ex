@@ -91,8 +91,8 @@ defmodule PlausibleWeb.MCP.MCPController do
     case Message.parse(conn.body_params) do
       {:ok, message} ->
         if legacy?(conn, message),
-          do: handle_legacy_request(conn, message),
-          else: handle_request(conn, message)
+          do: handle_legacy_message(conn, message),
+          else: handle_message(conn, message)
 
       {:error, :invalid_message} ->
         invalid_request(conn)
@@ -110,7 +110,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     |> json(%{error: "method_not_allowed", error_description: "Use POST for MCP."})
   end
 
-  defp handle_request(conn, %Request{} = request) do
+  defp handle_message(conn, %Request{} = request) do
     with :ok <- validate_headers_present(conn, request.method),
          :ok <- validate_meta_fields(request.meta),
          :ok <- validate_header_body_match(conn, request),
@@ -121,7 +121,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp handle_request(conn, %Notification{}), do: invalid_request(conn)
+  defp handle_message(conn, %Notification{}), do: invalid_request(conn)
 
   @always_expected_headers ["mcp-protocol-version", "mcp-method"]
   defp validate_headers_present(conn, method) do
@@ -244,17 +244,17 @@ defmodule PlausibleWeb.MCP.MCPController do
       is_nil(message.meta[@version_key])
   end
 
-  defp handle_legacy_request(conn, %Request{method: "initialize"} = request),
+  defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
     do: send_dispatch(conn, legacy_dispatch(conn, request))
 
-  defp handle_legacy_request(conn, %Request{} = request) do
+  defp handle_legacy_message(conn, %Request{} = request) do
     case validate_legacy_version(conn) do
       :ok -> send_dispatch(conn, legacy_dispatch(conn, request))
       error -> send_error(conn, request.id, error)
     end
   end
 
-  defp handle_legacy_request(conn, %Notification{}) do
+  defp handle_legacy_message(conn, %Notification{}) do
     case validate_legacy_version(conn) do
       :ok -> send_resp(conn, 202, "")
       error -> send_error(conn, nil, error)
