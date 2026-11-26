@@ -9,7 +9,8 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.Api.Helpers, as: H
-  alias PlausibleWeb.MCP.{RateLimit, Tools}
+  alias PlausibleWeb.MCP.{Message, RateLimit, Tools}
+  alias PlausibleWeb.MCP.Message.{Notification, Request}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
 
   require Logger
@@ -24,14 +25,14 @@ defmodule PlausibleWeb.MCP.MCPController do
   plug :authorize when action == :handle
 
   defp authorize(conn, _opts) do
-    case message(conn.body_params) do
-      {:ok, _message, method, _id} when method in @public_methods ->
+    case Message.parse(conn.body_params) do
+      {:ok, %Request{method: method}} when method in @public_methods ->
         conn
 
-      :error ->
+      {:error, :invalid_message} ->
         conn
 
-      {:ok, _message, "tools/call", id} ->
+      {:ok, %Request{method: "tools/call", id: id}} ->
         conn
         |> AuthorizeOAuthAPI.call(resource: @resource)
         |> check_tool_call_rate_limit(id)
@@ -87,20 +88,20 @@ defmodule PlausibleWeb.MCP.MCPController do
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
   """
   def handle(conn, _params) do
-    case message(conn.body_params) do
-      {:ok, message, method, id} ->
-        if legacy?(conn, message) do
-          handle_legacy_request(conn, message, method, id)
+    case Message.parse(conn.body_params) do
+      {:ok, %Request{} = request} ->
+        if legacy?(conn, request) do
+          handle_legacy_request(conn, request)
         else
-          handle_request(conn, message, method, id)
+          handle_request(conn, request)
         end
 
-      {:notification, message} ->
-        if legacy?(conn, message),
+      {:ok, %Notification{} = notification} ->
+        if legacy?(conn, notification),
           do: handle_legacy_notification(conn),
           else: invalid_request(conn)
 
-      :error ->
+      {:error, :invalid_message} ->
         invalid_request(conn)
     end
   end
@@ -116,27 +117,16 @@ defmodule PlausibleWeb.MCP.MCPController do
     |> json(%{error: "method_not_allowed", error_description: "Use POST for MCP."})
   end
 
-  defp handle_request(conn, message, method, id) do
-    meta = meta(message)
-
-    with :ok <- validate_headers_present(conn, method),
-         :ok <- validate_meta_fields(meta),
-         :ok <- validate_header_body_match(conn, message, method, meta),
-         :ok <- validate_version(meta[@version_key], @supported_versions) do
-      send_dispatch(conn, dispatch(conn, id, method, message))
+  defp handle_request(conn, %Request{} = request) do
+    with :ok <- validate_headers_present(conn, request.method),
+         :ok <- validate_meta_fields(request.meta),
+         :ok <- validate_header_body_match(conn, request),
+         :ok <- validate_version(request.meta[@version_key], @supported_versions) do
+      send_dispatch(conn, dispatch(conn, request))
     else
-      error -> send_error(conn, id, error)
+      error -> send_error(conn, request.id, error)
     end
   end
-
-  defp message(%{"jsonrpc" => "2.0", "method" => method, "id" => id} = message)
-       when is_binary(method),
-       do: {:ok, message, method, id}
-
-  defp message(%{"jsonrpc" => "2.0", "method" => method} = message) when is_binary(method),
-    do: {:notification, message}
-
-  defp message(_body_params), do: :error
 
   @always_expected_headers ["mcp-protocol-version", "mcp-method"]
   defp validate_headers_present(conn, method) do
@@ -171,16 +161,16 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   # The body is the source of truth. Headers must match the body.
-  defp validate_header_body_match(conn, message, method, meta) do
+  defp validate_header_body_match(conn, request) do
     cond do
-      get_header(conn, "mcp-protocol-version") != meta[@version_key] ->
+      get_header(conn, "mcp-protocol-version") != request.meta[@version_key] ->
         header_mismatch("Header mcp-protocol-version does not match _meta protocolVersion")
 
-      get_header(conn, "mcp-method") != method ->
+      get_header(conn, "mcp-method") != request.method ->
         header_mismatch("Header mcp-method does not match request method")
 
-      expect_name_header?(method) and
-          decode_header_value(get_header(conn, "mcp-name")) != params(message)["name"] ->
+      expect_name_header?(request.method) and
+          decode_header_value(get_header(conn, "mcp-name")) != request.params["name"] ->
         header_mismatch("Header mcp-name does not match params.name")
 
       true ->
@@ -197,16 +187,15 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp dispatch(_conn, id, "server/discover", _message) do
+  defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
     {200, success_response(id, cacheable(discover_result()))}
   end
 
-  defp dispatch(_conn, id, "tools/list", _message) do
+  defp dispatch(_conn, %Request{method: "tools/list", id: id}) do
     {200, success_response(id, cacheable(%{tools: Tools.list()}))}
   end
 
-  defp dispatch(conn, id, "tools/call", message) do
-    params = params(message)
+  defp dispatch(conn, %Request{method: "tools/call", id: id, params: params}) do
     name = params["name"]
 
     case Tools.fetch(name) do
@@ -235,7 +224,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp dispatch(_conn, id, _method, _message) do
+  defp dispatch(_conn, %Request{id: id}) do
     {404, error_response(id, -32_601, "Method not found")}
   end
 
@@ -257,16 +246,16 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp legacy?(conn, message) do
     get_header(conn, "mcp-protocol-version") not in @supported_versions and
-      is_nil(meta(message)[@version_key])
+      is_nil(message.meta[@version_key])
   end
 
-  defp handle_legacy_request(conn, message, "initialize" = method, id),
-    do: send_dispatch(conn, legacy_dispatch(conn, id, method, message))
+  defp handle_legacy_request(conn, %Request{method: "initialize"} = request),
+    do: send_dispatch(conn, legacy_dispatch(conn, request))
 
-  defp handle_legacy_request(conn, message, method, id) do
+  defp handle_legacy_request(conn, request) do
     case validate_legacy_version(conn) do
-      :ok -> send_dispatch(conn, legacy_dispatch(conn, id, method, message))
-      error -> send_error(conn, id, error)
+      :ok -> send_dispatch(conn, legacy_dispatch(conn, request))
+      error -> send_error(conn, request.id, error)
     end
   end
 
@@ -284,8 +273,8 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp legacy_dispatch(_conn, id, "initialize", message) do
-    requested = params(message)["protocolVersion"]
+  defp legacy_dispatch(_conn, %Request{method: "initialize", id: id, params: params}) do
+    requested = params["protocolVersion"]
     version = if requested in @legacy_versions, do: requested, else: hd(@legacy_versions)
 
     {200,
@@ -297,12 +286,12 @@ defmodule PlausibleWeb.MCP.MCPController do
      })}
   end
 
-  defp legacy_dispatch(_conn, id, "ping", _message),
+  defp legacy_dispatch(_conn, %Request{method: "ping", id: id}),
     do: {200, %{jsonrpc: "2.0", id: id, result: %{}}}
 
   # Legacy clients treat any non-2xx status as a transport error, so JSON-RPC errors go out with 200.
-  defp legacy_dispatch(conn, id, method, message) do
-    case dispatch(conn, id, method, message) do
+  defp legacy_dispatch(conn, request) do
+    case dispatch(conn, request) do
       {_status, %{error: %{}} = body} -> {200, body}
       other -> other
     end
@@ -329,18 +318,6 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp text_content(value) when is_binary(value), do: %{type: "text", text: value}
   defp text_content(value), do: %{type: "text", text: JSON.encode!(value)}
-
-  # `params` and `_meta` are client-supplied and need not be objects. `get_in/2`
-  # raises on a scalar or a list, so neither is ever indexed into directly.
-  defp params(%{"params" => params}) when is_map(params), do: params
-  defp params(_message), do: %{}
-
-  defp meta(message) do
-    case params(message) do
-      %{"_meta" => meta} when is_map(meta) -> meta
-      _ -> %{}
-    end
-  end
 
   defp get_header(conn, name), do: conn |> get_req_header(name) |> List.first()
 
