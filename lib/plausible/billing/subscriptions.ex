@@ -49,6 +49,11 @@ defmodule Plausible.Billing.Subscriptions do
     ])
   end
 
+  # The Paddle portal link wrappers assume that subscriptions
+  # are always resolved in the scope of the current web session,
+  # where context already contains the relevant team and, by extension,
+  # the associated, last subscription.
+
   @spec cancel_url(Subscription.t()) :: String.t() | nil
   def cancel_url(%{type: :billing} = _subscription) do
     ~p"/billing/portal/cancel_subscription"
