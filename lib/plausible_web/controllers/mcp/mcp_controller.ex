@@ -114,7 +114,7 @@ defmodule PlausibleWeb.MCP.MCPController do
       {:ok, tool} ->
         Plausible.OpenTelemetry.add_tool_attribute(name)
 
-        case Tools.call(conn, tool, params) do
+        case Tools.call(conn, tool, params["arguments"]) do
           {:ok, value} ->
             Protocol.success_response(id, %{
               content: [Protocol.text_content(value)],

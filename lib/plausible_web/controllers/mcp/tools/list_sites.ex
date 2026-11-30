@@ -26,7 +26,7 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
   def access_requirements, do: @access_requirements
 
   @impl true
-  def call(conn, _tool_args) do
+  def call(conn, _arguments) do
     sites =
       conn.assigns.current_user
       |> Plausible.Sites.list_for_team_member(conn.assigns.current_team)

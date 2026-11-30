@@ -36,7 +36,7 @@ defmodule PlausibleWeb.MCP.TestTools do
     def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
 
     @impl true
-    def call(_conn, _tool_args), do: {:ok, "This is a simple text response for testing."}
+    def call(_conn, _arguments), do: {:ok, "This is a simple text response for testing."}
   end
 
   defmodule ErrorHandling do
@@ -51,7 +51,7 @@ defmodule PlausibleWeb.MCP.TestTools do
     def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
 
     @impl true
-    def call(_conn, _tool_args),
+    def call(_conn, _arguments),
       do: {:error, :test_error, "This tool intentionally returns an error for testing"}
   end
 end

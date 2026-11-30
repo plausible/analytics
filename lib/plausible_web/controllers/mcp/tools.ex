@@ -15,13 +15,13 @@ defmodule PlausibleWeb.MCP.Tools do
 
   def fetch(name), do: Map.fetch(@tools_by_name, name)
 
-  def call(conn, tool, tool_args) do
+  def call(conn, tool, arguments) do
     requirements = tool.access_requirements()
 
     with :ok <- require_scope(conn, requirements.scope),
          :ok <- require_role(conn, requirements.roles),
          :ok <- maybe_require_unlocked_team(conn, requirements) do
-      tool.call(conn, tool_args)
+      tool.call(conn, arguments)
     end
   end
 

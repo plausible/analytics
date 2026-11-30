@@ -34,13 +34,11 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
   def access_requirements, do: @access_requirements
 
   @impl true
-  def call(conn, tool_args) do
-    query_params = tool_args["arguments"]
-
-    with :ok <- validate_arguments(query_params),
-         {:ok, site} <- find_site(conn, query_params["site_id"]),
+  def call(conn, arguments) do
+    with :ok <- validate_arguments(arguments),
+         {:ok, site} <- find_site(conn, arguments["site_id"]),
          {:ok, query} <-
-           Query.parse_and_build(site, query_params,
+           Query.parse_and_build(site, arguments,
              debug_metadata: debug_metadata(assign(conn, :site, site)),
              now: conn.private[:now]
            ) do
