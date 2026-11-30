@@ -70,7 +70,7 @@ defmodule Plausible.ApiRequestLogTest do
 
         :ok =
           ApiRequestLog.record(
-            entry_attrs(team, grant, interface: :mcp, operation: "tools/call list_sites")
+            entry_attrs(team, grant, interface: :mcp, operation: "tools/call", tool: "list_sites")
           )
 
         assert_matches [
@@ -80,7 +80,8 @@ defmodule Plausible.ApiRequestLogTest do
                            credential_id: ^grant.id,
                            credential_label: "Claude",
                            interface: "mcp",
-                           operation: "tools/call list_sites"
+                           operation: "tools/call",
+                           tool: "list_sites"
                          }
                        ] = recorded_entries(team)
       end

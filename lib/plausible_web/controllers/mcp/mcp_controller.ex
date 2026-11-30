@@ -5,6 +5,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   are served without sessions.
   """
 
+  use Plausible
   use PlausibleWeb, :controller
 
   alias Plausible.OAuth.ProtectedResources
@@ -33,6 +34,7 @@ defmodule PlausibleWeb.MCP.MCPController do
           do: handle_legacy_message(conn, message),
           else: handle_message(conn, message)
 
+      record_request(conn, message, response)
       send_response(conn, response)
     else
       {:error, :invalid_message} ->
@@ -84,6 +86,27 @@ defmodule PlausibleWeb.MCP.MCPController do
     with :ok <- RateLimit.check(conn.assigns.current_team, message) do
       {:ok, conn}
     end
+  end
+
+  on_ee do
+    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do
+      Plausible.ApiRequestLog.record(%{
+        team_id: grant.team_id,
+        site_id: nil,
+        credential: grant,
+        interface: :mcp,
+        operation: message.method,
+        tool: conn.assigns[:tool],
+        status: response.status,
+        billable: Protocol.tool_success?(response),
+        request_id: conn |> get_resp_header("x-request-id") |> List.first(),
+        user_agent: conn |> get_req_header("user-agent") |> List.first("")
+      })
+    end
+
+    defp record_request(_conn, _message, _response), do: :ok
+  else
+    defp record_request(_conn, _message, _response), do: :ok
   end
 
   defp handle_message(conn, %Request{} = request) do
