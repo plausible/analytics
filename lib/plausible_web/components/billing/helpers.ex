@@ -43,7 +43,7 @@ defmodule PlausibleWeb.Components.Billing.Helpers do
   def change_plan_button_label(nil), do: "Upgrade"
 
   def change_plan_button_label(subscription) do
-    if Subscriptions.resumable?(subscription) && subscription.cancel_url do
+    if Subscriptions.resumable?(subscription) && Subscriptions.cancel_url(subscription) do
       "Change plan"
     else
       "Upgrade"
