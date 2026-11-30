@@ -26,6 +26,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   """
   def handle(conn, _params) do
     with {:ok, message} <- Message.parse(conn.body_params),
+         conn = assign_tool(conn, message),
          {:ok, conn} <- authorize_and_rate_limit(conn, message) do
       response =
         if Protocol.legacy?(conn, message),
@@ -55,6 +56,19 @@ defmodule PlausibleWeb.MCP.MCPController do
     |> put_status(405)
     |> json(%{error: "method_not_allowed", error_description: "Use POST for MCP."})
   end
+
+  defp assign_tool(conn, %Request{method: "tools/call", params: %{"name" => name}}) do
+    case Tools.fetch(name) do
+      {:ok, _tool} ->
+        Plausible.OpenTelemetry.add_tool_attribute(name)
+        assign(conn, :tool, name)
+
+      :error ->
+        conn
+    end
+  end
+
+  defp assign_tool(conn, _message), do: conn
 
   defp authorize_and_rate_limit(conn, %Request{method: method}) when method in @public_methods,
     do: {:ok, conn}
@@ -112,8 +126,6 @@ defmodule PlausibleWeb.MCP.MCPController do
 
     case Tools.fetch(name) do
       {:ok, tool} ->
-        Plausible.OpenTelemetry.add_tool_attribute(name)
-
         case Tools.call(conn, tool, params["arguments"]) do
           {:ok, value} ->
             Protocol.success_response(id, %{
