@@ -94,15 +94,14 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     :ok
   end
 
-  defp id_to_lock(:created, %{"custom_data" => %{"team_id" => team_id}}, _attrs) do
-    if team_id = parse_id(team_id) do
-      "paddle_billing_team:#{parse_id(team_id)}"
-    end
-  end
+  defp id_to_lock(:created, %{"custom_data" => %{} = custom_data}, _attrs) do
+    team_id = parse_id(custom_data["team_id"])
+    user_id = parse_id(custom_data["user_id"])
 
-  defp id_to_lock(:created, %{"custom_data" => %{"user_id" => user_id}}, _attrs) do
-    if user_id = parse_id(user_id) do
-      "paddle_billing_user:#{parse_id(user_id)}"
+    case {team_id, user_id} do
+      {nil, nil} -> nil
+      {nil, user_id} -> "paddle_billing_user:#{user_id}"
+      {team_id, _} -> "paddle_billing_team:#{team_id}"
     end
   end
 
@@ -140,10 +139,10 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     team_id = parse_id(custom_data["team_id"])
     user_id = parse_id(custom_data["user_id"])
 
-    cond do
-      team_id -> find_team(team_id)
-      user_id -> create_personal_team(user_id)
-      true -> {:error, :invalid_custom_data}
+    case {team_id, user_id} do
+      {nil, nil} -> {:error, :invalid_custom_data}
+      {nil, user_id} -> create_personal_team(user_id)
+      {team_id, _} -> find_team(team_id)
     end
   end
 

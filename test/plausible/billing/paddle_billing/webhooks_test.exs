@@ -547,6 +547,19 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert advisory_locks() == 1
     end
 
+    test "a user-based lock is acquired when the team id in custom data is unusable" do
+      for team_id <- [nil, 0, ""] do
+        event =
+          subscription_event("subscription.created",
+            data: %{custom_data: %{"team_id" => team_id, "user_id" => new_user().id}}
+          )
+
+        assert {:ok, :applied} = Webhooks.subscription_created(event)
+      end
+
+      assert advisory_locks() == 3
+    end
+
     test "no lock is taken for a subscription that doesn't exist" do
       assert {:error, :subscription_not_found} = updated(id: "sub_unknown")
       assert advisory_locks() == 0
