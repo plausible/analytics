@@ -66,31 +66,9 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  # A tool error lets the model tell the user why the call failed.
-  defp check_rate_limit(conn, %Request{method: "tools/call", id: id}) do
-    case RateLimit.check_tool_call(conn.assigns.current_team) do
-      :ok ->
-        {:ok, conn}
-
-      {:error, reason, message} ->
-        Plausible.OpenTelemetry.add_error_attribute(reason)
-
-        {:error,
-         Protocol.success_response(id, %{
-           content: [Protocol.text_content(message)],
-           isError: true
-         })}
-    end
-  end
-
-  defp check_rate_limit(conn, _request_or_notification) do
-    case RateLimit.check_burst(conn.assigns.current_team) do
-      :ok ->
-        {:ok, conn}
-
-      {:error, :rate_limit_burst} ->
-        Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
-        {:error, %Response{status: 429, body: %{error: "too_many_requests"}}}
+  defp check_rate_limit(conn, message) do
+    with :ok <- RateLimit.check(conn.assigns.current_team, message) do
+      {:ok, conn}
     end
   end
 
