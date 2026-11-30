@@ -8,7 +8,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   use PlausibleWeb, :controller
 
   alias Plausible.OAuth.ProtectedResources
-  alias PlausibleWeb.MCP.{Message, RateLimit, Response, Tools}
+  alias PlausibleWeb.MCP.{Message, Protocol, RateLimit, Response, Tools}
   alias PlausibleWeb.MCP.Message.{Notification, Request}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
 
@@ -26,7 +26,6 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   @version_key "io.modelcontextprotocol/protocolVersion"
   @capabilities_key "io.modelcontextprotocol/clientCapabilities"
-  @server_info_key "io.modelcontextprotocol/serverInfo"
 
   @doc """
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
@@ -41,9 +40,14 @@ defmodule PlausibleWeb.MCP.MCPController do
 
       send_response(conn, response)
     else
-      {:error, :invalid_message} -> send_response(conn, invalid_request())
-      {:error, %Response{} = response} -> send_response(conn, response)
-      {:halted, conn} -> conn
+      {:error, :invalid_message} ->
+        send_response(conn, Protocol.error_response(nil, Protocol.invalid_request()))
+
+      {:error, %Response{} = response} ->
+        send_response(conn, response)
+
+      {:halted, conn} ->
+        conn
     end
   end
 
@@ -78,10 +82,10 @@ defmodule PlausibleWeb.MCP.MCPController do
         Plausible.OpenTelemetry.add_error_attribute(reason)
 
         {:error,
-         %Response{
-           status: 200,
-           body: success_response_body(id, %{content: [text_content(message)], isError: true})
-         }}
+         Protocol.success_response(id, %{
+           content: [Protocol.text_content(message)],
+           isError: true
+         })}
     end
   end
 
@@ -103,11 +107,12 @@ defmodule PlausibleWeb.MCP.MCPController do
          :ok <- validate_version(request.meta[@version_key], @supported_versions) do
       dispatch(conn, request)
     else
-      error -> error_response(request.id, error)
+      {:error, error} -> Protocol.error_response(request.id, error)
     end
   end
 
-  defp handle_message(_conn, %Notification{}), do: invalid_request()
+  defp handle_message(_conn, %Notification{}),
+    do: Protocol.error_response(nil, Protocol.invalid_request())
 
   @always_expected_headers ["mcp-protocol-version", "mcp-method"]
   defp validate_headers_present(conn, method) do
@@ -124,17 +129,17 @@ defmodule PlausibleWeb.MCP.MCPController do
         :ok
 
       [first_missing_header | _] ->
-        header_mismatch("Missing required header: #{first_missing_header}")
+        {:error, Protocol.header_mismatch("Missing required header: #{first_missing_header}")}
     end
   end
 
   defp validate_meta_fields(meta) do
     cond do
       not is_binary(meta[@version_key]) ->
-        invalid_params("Missing or invalid _meta field: #{@version_key}")
+        {:error, Protocol.invalid_params("Missing or invalid _meta field: #{@version_key}")}
 
       not is_map(meta[@capabilities_key]) ->
-        invalid_params("Missing or invalid _meta field: #{@capabilities_key}")
+        {:error, Protocol.invalid_params("Missing or invalid _meta field: #{@capabilities_key}")}
 
       true ->
         :ok
@@ -145,14 +150,17 @@ defmodule PlausibleWeb.MCP.MCPController do
   defp validate_header_body_match(conn, request) do
     cond do
       get_header(conn, "mcp-protocol-version") != request.meta[@version_key] ->
-        header_mismatch("Header mcp-protocol-version does not match _meta protocolVersion")
+        {:error,
+         Protocol.header_mismatch(
+           "Header mcp-protocol-version does not match _meta protocolVersion"
+         )}
 
       get_header(conn, "mcp-method") != request.method ->
-        header_mismatch("Header mcp-method does not match request method")
+        {:error, Protocol.header_mismatch("Header mcp-method does not match request method")}
 
       expect_name_header?(request.method) and
           decode_header_value(get_header(conn, "mcp-name")) != request.params["name"] ->
-        header_mismatch("Header mcp-name does not match params.name")
+        {:error, Protocol.header_mismatch("Header mcp-name does not match params.name")}
 
       true ->
         :ok
@@ -163,17 +171,16 @@ defmodule PlausibleWeb.MCP.MCPController do
     if version in supported do
       :ok
     else
-      {:error, 400, -32_022, "Unsupported protocol version",
-       %{supported: supported, requested: version}}
+      {:error, Protocol.unsupported_version(supported, version)}
     end
   end
 
   defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
-    %Response{status: 200, body: success_response_body(id, cacheable(discover_result()))}
+    Protocol.success_response(id, cacheable(discover_result()))
   end
 
   defp dispatch(_conn, %Request{method: "tools/list", id: id}) do
-    %Response{status: 200, body: success_response_body(id, cacheable(%{tools: Tools.list()}))}
+    Protocol.success_response(id, cacheable(%{tools: Tools.list()}))
   end
 
   defp dispatch(conn, %Request{method: "tools/call", id: id, params: params}) do
@@ -185,10 +192,10 @@ defmodule PlausibleWeb.MCP.MCPController do
 
         case Tools.call(conn, spec, params) do
           {:ok, value} ->
-            %Response{
-              status: 200,
-              body: success_response_body(id, %{content: [text_content(value)], isError: false})
-            }
+            Protocol.success_response(id, %{
+              content: [Protocol.text_content(value)],
+              isError: false
+            })
 
           {:error, :insufficient_scope, scope} ->
             Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
@@ -204,19 +211,19 @@ defmodule PlausibleWeb.MCP.MCPController do
           {:error, code, message} ->
             Plausible.OpenTelemetry.add_error_attribute(code)
 
-            %Response{
-              status: 200,
-              body: success_response_body(id, %{content: [text_content(message)], isError: true})
-            }
+            Protocol.success_response(id, %{
+              content: [Protocol.text_content(message)],
+              isError: true
+            })
         end
 
       :error ->
-        %Response{status: 400, body: error_response_body(id, -32_602, "Unknown tool")}
+        Protocol.error_response(id, Protocol.unknown_tool())
     end
   end
 
   defp dispatch(_conn, %Request{id: id}) do
-    %Response{status: 404, body: error_response_body(id, -32_601, "Method not found")}
+    Protocol.error_response(id, Protocol.method_not_found())
   end
 
   defp cacheable(result) do
@@ -246,20 +253,20 @@ defmodule PlausibleWeb.MCP.MCPController do
   defp handle_legacy_message(conn, %Request{} = request) do
     case validate_legacy_version(conn) do
       :ok -> legacy_dispatch(conn, request)
-      error -> error_response(request.id, error)
+      {:error, error} -> Protocol.error_response(request.id, error)
     end
   end
 
   defp handle_legacy_message(conn, %Notification{}) do
     case validate_legacy_version(conn) do
       :ok -> %Response{status: 202}
-      error -> error_response(nil, error)
+      {:error, error} -> Protocol.error_response(nil, error)
     end
   end
 
   defp validate_legacy_version(conn) do
     case get_header(conn, "mcp-protocol-version") do
-      nil -> header_mismatch("Missing required header: mcp-protocol-version")
+      nil -> {:error, Protocol.header_mismatch("Missing required header: mcp-protocol-version")}
       version -> validate_version(version, @supported_versions ++ @legacy_versions)
     end
   end
@@ -268,16 +275,12 @@ defmodule PlausibleWeb.MCP.MCPController do
     requested = params["protocolVersion"]
     version = if requested in @legacy_versions, do: requested, else: hd(@legacy_versions)
 
-    %Response{
-      status: 200,
-      body:
-        success_response_body(id, %{
-          protocolVersion: version,
-          capabilities: %{tools: %{}},
-          serverInfo: server_info(),
-          instructions: instructions()
-        })
-    }
+    Protocol.success_response(id, %{
+      protocolVersion: version,
+      capabilities: %{tools: %{}},
+      serverInfo: Protocol.server_info(),
+      instructions: instructions()
+    })
   end
 
   defp legacy_dispatch(_conn, %Request{method: "ping", id: id}),
@@ -290,28 +293,6 @@ defmodule PlausibleWeb.MCP.MCPController do
       %Response{} = response -> response
     end
   end
-
-  defp success_response_body(id, result) do
-    result = Map.merge(result, %{resultType: "complete", _meta: server_meta()})
-
-    %{jsonrpc: "2.0", id: id, result: result}
-  end
-
-  defp server_meta, do: %{@server_info_key => server_info()}
-
-  defp server_info, do: %{name: Plausible.product_name(), version: app_version()}
-
-  defp error_response_body(id, code, message, data \\ nil) do
-    error = %{code: code, message: message}
-    error = if data, do: Map.put(error, :data, data), else: error
-    %{jsonrpc: "2.0", id: id, error: error}
-  end
-
-  defp header_mismatch(message), do: {:error, 400, -32_020, message, nil}
-  defp invalid_params(message), do: {:error, 400, -32_602, message, nil}
-
-  defp text_content(value) when is_binary(value), do: %{type: "text", text: value}
-  defp text_content(value), do: %{type: "text", text: JSON.encode!(value)}
 
   defp get_header(conn, name), do: conn |> get_req_header(name) |> List.first()
 
@@ -331,12 +312,6 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp decode_header_value(value), do: value
 
-  defp invalid_request,
-    do: %Response{status: 400, body: error_response_body(nil, -32_600, "Invalid Request")}
-
-  defp error_response(id, {:error, status, code, message, data}),
-    do: %Response{status: status, body: error_response_body(id, code, message, data)}
-
   defp send_response(conn, %Response{body: nil} = response),
     do: conn |> merge_resp_headers(response.headers) |> send_resp(response.status, "")
 
@@ -347,15 +322,5 @@ defmodule PlausibleWeb.MCP.MCPController do
     conn
     |> put_status(status)
     |> json(body)
-  end
-
-  defp app_version do
-    runtime_version() || to_string(Application.spec(:plausible, :vsn) || "0.0.0")
-  end
-
-  defp runtime_version do
-    :plausible
-    |> Application.get_env(:runtime_metadata, [])
-    |> Keyword.get(:version)
   end
 end
