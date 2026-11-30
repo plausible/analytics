@@ -383,6 +383,48 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
     end
   end
 
+  describe "create_portal_session/2" do
+    test "requests session portal for a particular customer and subscription IDs" do
+      expect(Plausible.HTTPClient.Mock, :post, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/customers/cust_123/portal-sessions"
+
+        assert json_map(params) == %{"subscription_ids" => ["sub_456"]}
+
+        {:ok,
+         ok(%{
+           "urls" => %{
+             "subscriptions" => [
+               %{
+                 "cancel_subscription" => "https://example.com/cancel",
+                 "update_subscription_payment_method" => "https://example.com/update"
+               }
+             ]
+           }
+         })}
+      end)
+
+      assert {:ok,
+              %{
+                "urls" => %{
+                  "subscriptions" => [
+                    %{
+                      "cancel_subscription" => "https://example.com/cancel",
+                      "update_subscription_payment_method" => "https://example.com/update"
+                    }
+                  ]
+                }
+              }} = Api.create_portal_session("cust_123", "sub_456")
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :post, fn _url, _headers, _params ->
+        {:error, non_200(403, %{"error" => %{"code" => "forbidden"}})}
+      end)
+
+      assert {:error, %{"code" => "forbidden"}} = Api.create_portal_session("cust_123", "sub_123")
+    end
+  end
+
   describe "api_domain/0" do
     test "points at the sandbox outside of production" do
       assert Api.api_domain() == "https://sandbox-api.paddle.com"
