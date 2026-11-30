@@ -8,7 +8,7 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
 
   require Plausible.Billing.Subscription.Status
 
-  alias Plausible.Billing.PaddleBilling.SubscriptionEvent
+  alias Plausible.Billing.PaddleBilling.{SubscriptionEvent, WebhookFailure}
   alias Plausible.Billing.Subscription.Status
   alias Plausible.Teams
 
@@ -145,11 +145,21 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
 
       assert log =~ "Error processing Paddle Billing webhook: :subscription_not_found"
 
+      event_id = update["event_id"]
+
+      assert [%WebhookFailure{billing_event_id: ^event_id, error: ":subscription_not_found"}] =
+               Repo.all(WebhookFailure)
+
+      refute Repo.exists?(from e in SubscriptionEvent, where: e.billing_event_id == ^event_id)
+
       assert build_conn() |> post_signed(created_event(team)) |> response(200)
       assert Teams.with_subscription(team).subscription.status == Status.active()
 
       assert build_conn() |> post_signed(update) |> response(200)
       assert Teams.with_subscription(team).subscription.status == Status.past_due()
+
+      assert Repo.exists?(from e in SubscriptionEvent, where: e.billing_event_id == ^event_id)
+      assert Repo.aggregate(WebhookFailure, :count) == 1
     end
 
     test "acknowledges events that are not handled", %{conn: conn, team: team} do
