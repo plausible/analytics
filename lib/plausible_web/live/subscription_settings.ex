@@ -126,10 +126,10 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
                   <.button_link
                     :if={
                       Plausible.Billing.Subscriptions.resumable?(@subscription) &&
-                        @subscription.update_url
+                        Plausible.Billing.Subscriptions.update_url(@subscription)
                     }
                     theme="secondary"
-                    href={@subscription.update_url}
+                    href={Plausible.Billing.Subscriptions.update_url(@subscription)}
                     id="billing-details-link"
                   >
                     Billing details
