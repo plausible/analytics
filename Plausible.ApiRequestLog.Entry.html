@@ -218,7 +218,8 @@ Pages
       <div class="specs">
 
           <pre translate="no"><span class="attribute">@type</span> attrs() :: %{
-  team_id: <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">pos_integer</a>(),
+  team_id: <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">pos_integer</a>() | nil,
+  site_id: <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">pos_integer</a>() | nil,
   credential: <a href="Plausible.Auth.ApiKey.html#t:t/0">Plausible.Auth.ApiKey.t</a>() | <a href="Plausible.OAuth.Grant.html#t:t/0">Plausible.OAuth.Grant.t</a>(),
   interface: :rest | :mcp,
   operation: <a href="https://hexdocs.pm/elixir/String.html#t:t/0">String.t</a>(),
@@ -261,6 +262,7 @@ Pages
   interface: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
   operation: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
   request_id: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
+  site_id: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
   status: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
   team_id: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
   timestamp: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>(),
@@ -293,7 +295,7 @@ Pages
     </a>
     <h1 class="signature" translate="no">new(attrs)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible/api_request_log/entry.ex#L70" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible/api_request_log/entry.ex#L74" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 

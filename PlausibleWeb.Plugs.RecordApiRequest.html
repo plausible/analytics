@@ -141,8 +141,9 @@ Pages
 <p>Records each REST API request in <a href="Plausible.ApiRequestLog.html"><code class="inline">Plausible.ApiRequestLog</code></a> when the
 response is sent, including errors from later plugs.</p><p>The request is recorded under the team of <code class="inline">:current_credential</code>. A
 legacy key has no team, so it uses the team of the verified <code class="inline">:site</code>.
-Without a team, nothing is recorded. A 2xx is billable, unless a super
-admin made it.</p><p>Recording is best-effort. A failure is logged and never changes the
+Without a team, the request is recorded with team <code class="inline">0</code>. The verified
+<code class="inline">:site</code> is recorded too, or <code class="inline">0</code> without one. A 2xx is billable, unless a
+super admin made it.</p><p>Recording is best-effort. A failure is logged and never changes the
 response.</p>
     </section>
 
@@ -197,7 +198,7 @@ response.</p>
     </a>
     <h1 class="signature" translate="no">call(conn, opts)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible_web/plugs/record_api_request.ex#L24" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible_web/plugs/record_api_request.ex#L25" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -217,7 +218,7 @@ response.</p>
     </a>
     <h1 class="signature" translate="no">init(opts)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible_web/plugs/record_api_request.ex#L22" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/extra/lib/plausible_web/plugs/record_api_request.ex#L23" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
