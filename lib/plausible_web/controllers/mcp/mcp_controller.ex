@@ -9,7 +9,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.Api.Helpers, as: H
-  alias PlausibleWeb.MCP.{Message, RateLimit, Tools}
+  alias PlausibleWeb.MCP.{Message, RateLimit, Response, Tools}
   alias PlausibleWeb.MCP.Message.{Notification, Request}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
 
@@ -58,7 +58,7 @@ defmodule PlausibleWeb.MCP.MCPController do
         conn
         |> send_json(
           200,
-          success_response(id, %{content: [text_content(message)], isError: true})
+          success_response_body(id, %{content: [text_content(message)], isError: true})
         )
         |> halt()
     end
@@ -88,15 +88,18 @@ defmodule PlausibleWeb.MCP.MCPController do
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
   """
   def handle(conn, _params) do
-    case Message.parse(conn.body_params) do
-      {:ok, message} ->
-        if legacy?(conn, message),
-          do: handle_legacy_message(conn, message),
-          else: handle_message(conn, message)
+    response =
+      case Message.parse(conn.body_params) do
+        {:ok, message} ->
+          if legacy?(conn, message),
+            do: handle_legacy_message(conn, message),
+            else: handle_message(conn, message)
 
-      {:error, :invalid_message} ->
-        invalid_request(conn)
-    end
+        {:error, :invalid_message} ->
+          invalid_request()
+      end
+
+    send_response(conn, response)
   end
 
   @doc """
@@ -115,13 +118,13 @@ defmodule PlausibleWeb.MCP.MCPController do
          :ok <- validate_meta_fields(request.meta),
          :ok <- validate_header_body_match(conn, request),
          :ok <- validate_version(request.meta[@version_key], @supported_versions) do
-      send_dispatch(conn, dispatch(conn, request))
+      dispatch(conn, request)
     else
-      error -> send_error(conn, request.id, error)
+      error -> error_response(request.id, error)
     end
   end
 
-  defp handle_message(conn, %Notification{}), do: invalid_request(conn)
+  defp handle_message(_conn, %Notification{}), do: invalid_request()
 
   @always_expected_headers ["mcp-protocol-version", "mcp-method"]
   defp validate_headers_present(conn, method) do
@@ -183,11 +186,11 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
-    {200, success_response(id, cacheable(discover_result()))}
+    %Response{status: 200, body: success_response_body(id, cacheable(discover_result()))}
   end
 
   defp dispatch(_conn, %Request{method: "tools/list", id: id}) do
-    {200, success_response(id, cacheable(%{tools: Tools.list()}))}
+    %Response{status: 200, body: success_response_body(id, cacheable(%{tools: Tools.list()}))}
   end
 
   defp dispatch(conn, %Request{method: "tools/call", id: id, params: params}) do
@@ -199,28 +202,38 @@ defmodule PlausibleWeb.MCP.MCPController do
 
         case Tools.call(conn, spec, params) do
           {:ok, value} ->
-            {200, success_response(id, %{content: [text_content(value)], isError: false})}
+            %Response{
+              status: 200,
+              body: success_response_body(id, %{content: [text_content(value)], isError: false})
+            }
 
           {:error, :insufficient_scope, scope} ->
             Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
 
-            {403, %{error: "insufficient_scope"},
-             [{"www-authenticate", AuthorizeOAuthAPI.challenge(@resource, scope)}]}
+            %Response{
+              status: 403,
+              body: %{error: "insufficient_scope"},
+              headers: [{"www-authenticate", AuthorizeOAuthAPI.challenge(@resource, scope)}]
+            }
 
           # Re-authorizing cannot fix these errors, so they stay tool errors
           # that the model can relay to the user.
           {:error, code, message} ->
             Plausible.OpenTelemetry.add_error_attribute(code)
-            {200, success_response(id, %{content: [text_content(message)], isError: true})}
+
+            %Response{
+              status: 200,
+              body: success_response_body(id, %{content: [text_content(message)], isError: true})
+            }
         end
 
       :error ->
-        {400, error_response(id, -32_602, "Unknown tool")}
+        %Response{status: 400, body: error_response_body(id, -32_602, "Unknown tool")}
     end
   end
 
   defp dispatch(_conn, %Request{id: id}) do
-    {404, error_response(id, -32_601, "Method not found")}
+    %Response{status: 404, body: error_response_body(id, -32_601, "Method not found")}
   end
 
   defp cacheable(result) do
@@ -245,19 +258,19 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
-    do: send_dispatch(conn, legacy_dispatch(conn, request))
+    do: legacy_dispatch(conn, request)
 
   defp handle_legacy_message(conn, %Request{} = request) do
     case validate_legacy_version(conn) do
-      :ok -> send_dispatch(conn, legacy_dispatch(conn, request))
-      error -> send_error(conn, request.id, error)
+      :ok -> legacy_dispatch(conn, request)
+      error -> error_response(request.id, error)
     end
   end
 
   defp handle_legacy_message(conn, %Notification{}) do
     case validate_legacy_version(conn) do
-      :ok -> send_resp(conn, 202, "")
-      error -> send_error(conn, nil, error)
+      :ok -> %Response{status: 202}
+      error -> error_response(nil, error)
     end
   end
 
@@ -272,27 +285,30 @@ defmodule PlausibleWeb.MCP.MCPController do
     requested = params["protocolVersion"]
     version = if requested in @legacy_versions, do: requested, else: hd(@legacy_versions)
 
-    {200,
-     success_response(id, %{
-       protocolVersion: version,
-       capabilities: %{tools: %{}},
-       serverInfo: server_info(),
-       instructions: instructions()
-     })}
+    %Response{
+      status: 200,
+      body:
+        success_response_body(id, %{
+          protocolVersion: version,
+          capabilities: %{tools: %{}},
+          serverInfo: server_info(),
+          instructions: instructions()
+        })
+    }
   end
 
   defp legacy_dispatch(_conn, %Request{method: "ping", id: id}),
-    do: {200, %{jsonrpc: "2.0", id: id, result: %{}}}
+    do: %Response{status: 200, body: %{jsonrpc: "2.0", id: id, result: %{}}}
 
   # Legacy clients treat any non-2xx status as a transport error, so JSON-RPC errors go out with 200.
   defp legacy_dispatch(conn, request) do
     case dispatch(conn, request) do
-      {_status, %{error: %{}} = body} -> {200, body}
-      other -> other
+      %Response{body: %{error: %{}}} = response -> %{response | status: 200}
+      %Response{} = response -> response
     end
   end
 
-  defp success_response(id, result) do
+  defp success_response_body(id, result) do
     result = Map.merge(result, %{resultType: "complete", _meta: server_meta()})
 
     %{jsonrpc: "2.0", id: id, result: result}
@@ -302,7 +318,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp server_info, do: %{name: Plausible.product_name(), version: app_version()}
 
-  defp error_response(id, code, message, data \\ nil) do
+  defp error_response_body(id, code, message, data \\ nil) do
     error = %{code: code, message: message}
     error = if data, do: Map.put(error, :data, data), else: error
     %{jsonrpc: "2.0", id: id, error: error}
@@ -332,17 +348,17 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp decode_header_value(value), do: value
 
-  defp invalid_request(conn) do
-    send_json(conn, 400, error_response(nil, -32_600, "Invalid Request"))
-  end
+  defp invalid_request,
+    do: %Response{status: 400, body: error_response_body(nil, -32_600, "Invalid Request")}
 
-  defp send_error(conn, id, {:error, status, code, message, data}),
-    do: send_json(conn, status, error_response(id, code, message, data))
+  defp error_response(id, {:error, status, code, message, data}),
+    do: %Response{status: status, body: error_response_body(id, code, message, data)}
 
-  defp send_dispatch(conn, {status, body}), do: send_json(conn, status, body)
+  defp send_response(conn, %Response{body: nil} = response),
+    do: conn |> merge_resp_headers(response.headers) |> send_resp(response.status, "")
 
-  defp send_dispatch(conn, {status, body, headers}),
-    do: conn |> merge_resp_headers(headers) |> send_json(status, body)
+  defp send_response(conn, %Response{} = response),
+    do: conn |> merge_resp_headers(response.headers) |> send_json(response.status, response.body)
 
   defp send_json(conn, status, body) do
     conn
