@@ -458,6 +458,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
     end
 
+    @tag :skip_extra_billing_run
     test "redirects with error on Classic subscription", %{conn: conn, user: user} do
       subscribe_to_growth_plan(user)
 
