@@ -287,14 +287,14 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
       </.tile>
     </.settings_tiles>
 
-    <%= if Plausible.Billing.Subscriptions.resumable?(@subscription) && @subscription.cancel_url do %>
+    <%= if Plausible.Billing.Subscriptions.resumable?(@subscription) && Plausible.Billing.Subscriptions.cancel_url(@subscription) do %>
       <div class="flex gap-2">
-        <.button_link theme="danger" href={@subscription.cancel_url}>
+        <.button_link theme="danger" href={Plausible.Billing.Subscriptions.cancel_url(@subscription)}>
           Cancel plan
         </.button_link>
         <%= if Application.get_env(:plausible, :environment) == "dev" do %>
           <.button_link
-            href={@subscription.update_url}
+            href={Plausible.Billing.Subscriptions.update_url(@subscription)}
             theme="secondary"
             class="text-yellow-600 dark:text-yellow-400"
           >
