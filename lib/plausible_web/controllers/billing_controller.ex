@@ -150,9 +150,9 @@ defmodule PlausibleWeb.BillingController do
   def redirect_billing_portal(conn, %{"destination" => destination})
       when destination in ["cancel_subscription", "update_subscription_payment_method"] do
     team = conn.assigns.current_team
-    subscription = team && Plausible.Teams.with_subscription(team)
+    subscription = Plausible.Teams.with_subscription(team)
 
-    if team && team.billing_customer_id && subscription do
+    if subscription.type == :billing and Plausible.Billing.Subscriptions.resumable?(subscription) do
       case Plausible.Billing.PaddleBilling.api().create_portal_session(
              team.billing_customer_id,
              subscription.billing_subscription_id
