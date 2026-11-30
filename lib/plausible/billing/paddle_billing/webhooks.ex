@@ -11,6 +11,13 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     * `subscription.created` resolves the team from `custom_data`
       (`team_id`, or `user_id` for a new "My Personal Sites" team) and links it
       to the Paddle customer. `subscription.updated` finds the subscription by id.
+    * A team keeps one subscription row. When the team subscribes again after a
+      cancellation, the new subscription replaces the row. Later cancellation
+      events of the replaced subscription are only recorded.
+    * Illegal transitions are rejected: replacing a live subscription, and
+      bringing back a canceled or a replaced subscription. The event is kept in
+      `billing_webhook_failures`, reported to Sentry and acknowledged, because a
+      retry can't make it legal.
 
   Events of one team are processed one at a time, under an advisory lock on the
   team. Without it, two events handled at once could not see each other, and
@@ -37,7 +44,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   alias Plausible.Billing.SubscriptionState
   alias Plausible.Teams
 
-  @type result() :: {:ok, :applied | :stale | :duplicate} | {:error, term()}
+  @type result() ::
+          {:ok, :applied | :stale | :recorded | :rejected | :duplicate} | {:error, term()}
 
   @spec subscription_created(map()) :: result()
   def subscription_created(event), do: handle(:created, event)
@@ -49,6 +57,19 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     case Repo.transact(fn -> process(kind, event) end) do
       {:error, :duplicate} ->
         {:ok, :duplicate}
+
+      {:error, {:illegal_transition, _} = reason} ->
+        record_failure(event, reason)
+
+        Sentry.capture_message("Illegal Paddle Billing subscription transition",
+          extra: %{
+            reason: inspect(reason),
+            event_id: event["event_id"],
+            billing_subscription_id: get_in(event, ["data", "id"])
+          }
+        )
+
+        {:ok, :rejected}
 
       {:error, reason} = error ->
         record_failure(event, reason)
@@ -79,7 +100,11 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       if stale?(attrs.billing_subscription_id, event_id, occurred_at) do
         {:ok, :stale}
       else
-        apply_subscription(kind, existing, team, attrs)
+        case check_transition(kind, existing, team, attrs) do
+          :apply -> apply_subscription(kind, existing, team, attrs)
+          :record -> {:ok, :recorded}
+          {:illegal, reason} -> {:error, {:illegal_transition, reason}}
+        end
       end
     end
   end
@@ -108,9 +133,10 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   defp id_to_lock(:created, _data, _attrs), do: nil
 
   defp id_to_lock(:updated, _data, attrs) do
-    case Repo.get_by(Subscription, billing_subscription_id: attrs.billing_subscription_id) do
-      %Subscription{team_id: team_id} -> "paddle_billing_team:#{team_id}"
-      nil -> nil
+    case find_existing(:updated, attrs.billing_subscription_id) do
+      {:ok, %Subscription{team_id: team_id}} -> "paddle_billing_team:#{team_id}"
+      {:ok, {:replaced, team_id}} -> "paddle_billing_team:#{team_id}"
+      {:error, :subscription_not_found} -> nil
     end
   end
 
@@ -122,16 +148,41 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     end
   end
 
+  # When a team subscribes again, the new subscription overwrites the team's row,
+  # but the earlier subscription's events remain. An `updated` event for a
+  # subscription that has no row but has stored events is therefore for a
+  # replaced subscription. With no stored events, it was never seen.
   defp find_existing(kind, billing_subscription_id) do
     existing = Repo.get_by(Subscription, billing_subscription_id: billing_subscription_id)
 
     case {kind, existing} do
-      {:updated, nil} -> {:error, :subscription_not_found}
+      {:updated, nil} -> find_replaced(billing_subscription_id)
       _ -> {:ok, existing}
     end
   end
 
+  defp find_replaced(billing_subscription_id) do
+    team_id =
+      Repo.one(
+        from e in SubscriptionEvent,
+          where: e.billing_subscription_id == ^billing_subscription_id,
+          order_by: [desc: e.occurred_at, desc: e.id],
+          limit: 1,
+          select: e.team_id
+      )
+
+    if team_id do
+      {:ok, {:replaced, team_id}}
+    else
+      {:error, :subscription_not_found}
+    end
+  end
+
   defp resolve_team(:updated, %Subscription{team_id: team_id}, _data) do
+    {:ok, Repo.get!(Teams.Team, team_id)}
+  end
+
+  defp resolve_team(:updated, {:replaced, team_id}, _data) do
     {:ok, Repo.get!(Teams.Team, team_id)}
   end
 
@@ -211,6 +262,42 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       )
 
     not is_nil(latest) and NaiveDateTime.compare(latest, occurred_at) == :gt
+  end
+
+  defp check_transition(:created, _existing, team, attrs) do
+    case Repo.get_by(Subscription, team_id: team.id) do
+      %Subscription{billing_subscription_id: id, status: status}
+      when id != attrs.billing_subscription_id and status != Status.deleted() ->
+        {:illegal, :overwrites_live_subscription}
+
+      _ ->
+        :apply
+    end
+  end
+
+  defp check_transition(:updated, {:replaced, _team_id}, _team, attrs) do
+    if attrs.status == Status.deleted() do
+      :record
+    else
+      {:illegal, :revives_replaced_subscription}
+    end
+  end
+
+  defp check_transition(:updated, %Subscription{} = existing, _team, attrs) do
+    if attrs.status != Status.deleted() and canceled?(existing.billing_subscription_id) do
+      {:illegal, :reactivates_canceled_subscription}
+    else
+      :apply
+    end
+  end
+
+  # Unlike a scheduled cancellation, which can be withdrawn, `canceled` is final.
+  defp canceled?(billing_subscription_id) do
+    Repo.exists?(
+      from e in SubscriptionEvent,
+        where: e.billing_subscription_id == ^billing_subscription_id,
+        where: fragment("?->'data'->>'status' = 'canceled'", e.original_event)
+    )
   end
 
   defp apply_subscription(kind, existing, team, attrs) do

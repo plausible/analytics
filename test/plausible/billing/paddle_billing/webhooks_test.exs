@@ -112,8 +112,9 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert stored.status == Status.active()
     end
 
-    test "replaces the previous subscription of the team", %{team: team} do
+    test "replaces the cancelled subscription of the team", %{team: team} do
       created(team)
+      updated(scheduled_change: %{"action" => "cancel", "effective_at" => "2026-12-10T10:00:00Z"})
 
       assert {:ok, :applied} = created(team, id: "sub_second", customer_id: "ctm_second")
 
@@ -516,6 +517,147 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
     }
   end
 
+  describe "illegal transitions" do
+    setup do
+      Plausible.Test.Support.Sentry.setup(self())
+      :ok
+    end
+
+    test "a created event doesn't replace a live subscription of the team", %{team: team} do
+      created(team)
+
+      assert {:ok, :rejected} = created(team, id: "sub_second")
+
+      assert Teams.with_subscription(team).subscription.billing_subscription_id ==
+               @subscription_id
+
+      refute Repo.exists?(
+               from e in SubscriptionEvent, where: e.billing_subscription_id == "sub_second"
+             )
+
+      assert_rejected(:overwrites_live_subscription)
+    end
+
+    test "a created event replaces a cancelled subscription of the team", %{team: team} do
+      replace_with_second_subscription(team)
+
+      assert %{billing_subscription_id: "sub_second", status: Status.active()} =
+               Teams.with_subscription(team).subscription
+
+      assert [] = Sentry.Test.pop_sentry_reports()
+    end
+
+    test "the cancellation of a replaced subscription is only recorded", %{team: team} do
+      replace_with_second_subscription(team)
+
+      assert {:ok, :recorded} =
+               updated(
+                 occurred_at: "2026-12-10T10:00:05.000000Z",
+                 status: "canceled",
+                 next_billed_at: nil,
+                 current_billing_period: nil,
+                 scheduled_change: nil,
+                 canceled_at: "2026-12-10T10:00:00.000000Z"
+               )
+
+      assert %{billing_subscription_id: "sub_second", status: Status.active()} =
+               Teams.with_subscription(team).subscription
+
+      assert Repo.exists?(
+               from e in SubscriptionEvent,
+                 where: e.billing_subscription_id == @subscription_id,
+                 where: e.occurred_at == ^~N[2026-12-10 10:00:05.000000]
+             )
+
+      refute Repo.exists?(WebhookFailure)
+      assert [] = Sentry.Test.pop_sentry_reports()
+    end
+
+    test "a replaced subscription can't come back to life", %{team: team} do
+      replace_with_second_subscription(team)
+
+      assert {:ok, :rejected} =
+               updated(occurred_at: "2026-11-12T10:00:00.000000Z", scheduled_change: nil)
+
+      assert %{billing_subscription_id: "sub_second", status: Status.active()} =
+               Teams.with_subscription(team).subscription
+
+      assert_rejected(:revives_replaced_subscription)
+    end
+
+    test "an older event of a replaced subscription is stale, not illegal", %{team: team} do
+      replace_with_second_subscription(team)
+
+      assert {:ok, :stale} =
+               updated(occurred_at: "2026-11-10T12:00:00.000000Z", scheduled_change: nil)
+
+      refute Repo.exists?(WebhookFailure)
+    end
+
+    test "a canceled subscription can't become active again", %{team: team} do
+      created(team)
+      cancel()
+
+      assert {:ok, :rejected} =
+               updated(occurred_at: "2026-12-11T10:00:00.000000Z", status: "active")
+
+      assert Teams.with_subscription(team).subscription.status == Status.deleted()
+      assert_rejected(:reactivates_canceled_subscription)
+    end
+
+    test "a canceled subscription still takes changes that keep it cancelled", %{team: team} do
+      created(team)
+      cancel()
+
+      assert {:ok, :applied} =
+               updated(
+                 occurred_at: "2026-12-11T10:00:00.000000Z",
+                 status: "canceled",
+                 next_billed_at: nil,
+                 current_billing_period: nil,
+                 canceled_at: "2026-12-09T10:00:00.000000Z"
+               )
+
+      assert Teams.with_subscription(team).subscription.next_bill_date == ~D[2026-12-09]
+      assert [] = Sentry.Test.pop_sentry_reports()
+    end
+
+    defp replace_with_second_subscription(team) do
+      created(team)
+
+      assert {:ok, :applied} =
+               updated(
+                 occurred_at: "2026-11-11T10:00:00.000000Z",
+                 scheduled_change: %{
+                   "action" => "cancel",
+                   "effective_at" => "2026-12-10T10:00:00Z"
+                 }
+               )
+
+      assert {:ok, :applied} =
+               created(team, id: "sub_second", occurred_at: "2026-11-20T10:00:00.000000Z")
+    end
+
+    defp cancel() do
+      assert {:ok, :applied} =
+               updated(
+                 occurred_at: "2026-12-10T10:00:05.000000Z",
+                 status: "canceled",
+                 next_billed_at: nil,
+                 current_billing_period: nil,
+                 canceled_at: "2026-12-10T10:00:00.000000Z"
+               )
+    end
+
+    defp assert_rejected(reason) do
+      assert [%WebhookFailure{error: error}] = Repo.all(WebhookFailure)
+      assert error =~ inspect(reason)
+
+      assert [report] = Sentry.Test.pop_sentry_reports()
+      assert report.message.formatted == "Illegal Paddle Billing subscription transition"
+    end
+  end
+
   describe "locking" do
     test "events of a team share one lock, whatever their subscription", %{team: team} do
       assert advisory_locks() == 0
@@ -523,7 +665,14 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert {:ok, :applied} = created(team)
       assert advisory_locks() == 1
 
-      assert {:ok, :applied} = updated(status: "past_due")
+      assert {:ok, :applied} =
+               updated(
+                 scheduled_change: %{
+                   "action" => "cancel",
+                   "effective_at" => "2026-12-10T10:00:00Z"
+                 }
+               )
+
       assert {:ok, :applied} = created(team, id: "sub_second")
       assert advisory_locks() == 1
     end
@@ -548,10 +697,13 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
     end
 
     test "a user-based lock is acquired when the team id in custom data is unusable" do
-      for team_id <- [nil, 0, ""] do
+      for {team_id, i} <- Enum.with_index([nil, 0, ""]) do
         event =
           subscription_event("subscription.created",
-            data: %{custom_data: %{"team_id" => team_id, "user_id" => new_user().id}}
+            data: %{
+              id: "sub_#{i}",
+              custom_data: %{"team_id" => team_id, "user_id" => new_user().id}
+            }
           )
 
         assert {:ok, :applied} = Webhooks.subscription_created(event)

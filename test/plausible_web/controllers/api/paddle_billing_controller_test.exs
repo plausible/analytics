@@ -136,6 +136,27 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
       refute Repo.exists?(SubscriptionEvent)
     end
 
+    test "acknowledges an illegal transition, so Paddle doesn't retry it", %{
+      conn: conn,
+      team: team
+    } do
+      Plausible.Test.Support.Sentry.setup(self())
+      assert conn |> post_signed(created_event(team)) |> response(200)
+
+      second = created_event(team, %{id: "sub_second"})
+
+      assert build_conn() |> post_signed(second) |> response(200)
+
+      assert Teams.with_subscription(team).subscription.billing_subscription_id !=
+               "sub_second"
+
+      assert [report] = Sentry.Test.pop_sentry_reports()
+
+      assert report.message.formatted == "Illegal Paddle Billing subscription transition"
+      assert report.extra.reason == "{:illegal_transition, :overwrites_live_subscription}"
+      assert report.extra.billing_subscription_id == "sub_second"
+    end
+
     test "responds with an error when the event can't be processed, so Paddle retries", %{
       conn: conn
     } do
