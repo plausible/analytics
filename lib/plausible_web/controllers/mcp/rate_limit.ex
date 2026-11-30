@@ -9,20 +9,38 @@ defmodule PlausibleWeb.MCP.RateLimit do
   """
 
   alias PlausibleWeb.Api.RateLimit, as: ApiRateLimit
+  alias PlausibleWeb.MCP.{Protocol, Response}
+  alias PlausibleWeb.MCP.Message.Request
 
-  @spec check_tool_call(Plausible.Teams.Team.t()) ::
-          :ok | {:error, :rate_limit_hourly | :rate_limit_burst, String.t()}
-  def check_tool_call(team) do
+  # A tool error lets the model tell the user why the call failed.
+  def check(team, %Request{method: "tools/call", id: id}) do
     hourly_limit = Plausible.Teams.Billing.mcp_hourly_request_limit(team)
 
     case ApiRateLimit.check_burst_and_hourly(ApiRateLimit.limit_key(team), hourly_limit) do
-      :ok -> :ok
-      {:error, reason} -> {:error, reason, message(reason, hourly_limit)}
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        Plausible.OpenTelemetry.add_error_attribute(reason)
+
+        {:error,
+         Protocol.success_response(id, %{
+           content: [Protocol.text_content(message(reason, hourly_limit))],
+           isError: true
+         })}
     end
   end
 
-  @spec check_burst(Plausible.Teams.Team.t()) :: :ok | {:error, :rate_limit_burst}
-  def check_burst(team), do: ApiRateLimit.check_burst(ApiRateLimit.limit_key(team))
+  def check(team, _request_or_notification) do
+    case ApiRateLimit.check_burst(ApiRateLimit.limit_key(team)) do
+      :ok ->
+        :ok
+
+      {:error, :rate_limit_burst} ->
+        Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
+        {:error, %Response{status: 429, body: %{error: "too_many_requests"}}}
+    end
+  end
 
   defp message(:rate_limit_hourly, hourly_limit) do
     "Your team reached its hourly request limit (#{hourly_limit} per hour). " <>
