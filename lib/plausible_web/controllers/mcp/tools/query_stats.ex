@@ -1,0 +1,75 @@
+defmodule PlausibleWeb.MCP.Tools.QueryStats do
+  @moduledoc false
+  @behaviour PlausibleWeb.MCP.Tool
+
+  use Plausible.Repo
+
+  import Plug.Conn, only: [assign: 3]
+  import PlausibleWeb.ControllerHelpers, only: [debug_metadata: 1]
+
+  alias Plausible.Auth.Scopes
+  alias Plausible.OAuth.ProtectedResources
+  alias Plausible.Stats.{Query, QueryError}
+  alias Plausible.Stats.JSONSchema.Utils
+  alias Plausible.Teams.Membership
+
+  @tool_spec %{
+    name: "query_stats",
+    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.stats_read()),
+    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
+    description:
+      "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
+        "(POST /api/v2/query): `site_id` is a domain from list_sites. Returns the results, " <>
+        "along with the query as it was interpreted.",
+    inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema())
+  }
+
+  @impl true
+  def spec, do: @tool_spec
+
+  @impl true
+  def call(conn, tool_args) do
+    query_params = tool_args["arguments"]
+
+    with :ok <- validate_arguments(query_params),
+         {:ok, site} <- find_site(conn, query_params["site_id"]),
+         {:ok, query} <-
+           Query.parse_and_build(site, query_params,
+             debug_metadata: debug_metadata(assign(conn, :site, site)),
+             now: conn.private[:now]
+           ) do
+      # `QueryResult` only implements `Jason.Encoder`, so it is encoded here
+      # rather than by `text_content/1`.
+      {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!()}
+    else
+      {:error, %QueryError{code: code, message: message}} -> {:error, code, message}
+      {:error, _code, _message} = error -> error
+    end
+  end
+
+  defp validate_arguments(arguments) when is_map(arguments), do: :ok
+
+  defp validate_arguments(_arguments),
+    do: {:error, :failed_schema_validation, "Tool arguments must be an object"}
+
+  # Looks the site up within the grant's team only, the same set list_sites returns.
+  defp find_site(conn, domain) when is_binary(domain) do
+    case Plausible.Sites.get_for_team_member(
+           conn.assigns.current_user,
+           conn.assigns.current_team,
+           domain
+         ) do
+      nil ->
+        {:error, :site_not_found,
+         "Site #{domain} not found. Use list_sites to see the sites you can query."}
+
+      site ->
+        Plausible.OpenTelemetry.add_site_attributes(site)
+        {:ok, Repo.preload(site, [:owners, :completed_imports])}
+    end
+  end
+
+  defp find_site(_conn, _domain) do
+    {:error, :missing_site_id, "Missing site_id. Use list_sites to see the sites you can query."}
+  end
+end
