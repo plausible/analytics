@@ -147,6 +147,31 @@ defmodule PlausibleWeb.BillingController do
     end
   end
 
+  def redirect_billing_portal(conn, %{"destination" => destination})
+      when destination in ["cancel_subscription", "update_subscription_payment_method"] do
+    team = conn.assigns.current_team
+    subscription = team && Plausible.Teams.with_subscription(team)
+
+    if team && team.billing_customer_id && subscription do
+      case Plausible.Billing.PaddleBilling.api().create_portal_session(
+             team.billing_customer_id,
+             subscription.billing_subscription_id
+           ) do
+        {:ok, %{"urls" => %{"subscriptions" => [%{^destination => url}]}}} ->
+          redirect(conn, external: url)
+
+        _ ->
+          conn
+          |> put_flash(:error, "Failed to make redirect")
+          |> redirect(to: ~p"/settings/billing/subscription")
+      end
+    else
+      conn
+      |> put_flash(:error, "No active subscription")
+      |> redirect(to: ~p"/settings/billing/subscription")
+    end
+  end
+
   defp preview_subscription(nil, _new_plan_id), do: {:error, :no_subscription}
 
   defp preview_subscription(subscription, new_plan_id) do
