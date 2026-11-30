@@ -53,6 +53,8 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   # API key.
   @implicit_scopes ["stats:read:*", "sites:read:*"]
 
+  @access_denied_errors [:invalid_api_key, :site_not_found, :insufficient_scope]
+
   def init(opts) do
     opts
   end
@@ -64,12 +66,27 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     with {:ok, token} <- get_bearer_token(conn),
          {:ok, api_key, limit_key, hourly_limit} <- find_api_key(conn, token, context),
          Plausible.OpenTelemetry.add_credential_attributes(api_key),
-         :ok <- RateLimit.check_rate_limit(limit_key, hourly_limit) do
+         :ok <- check_rate_limit(limit_key, hourly_limit) do
       conn
       |> assign(:current_credential, api_key)
       |> authorize(api_key, requested_scope)
     else
       error -> send_error(conn, requested_scope, error)
+    end
+  end
+
+  defp check_rate_limit(limit_key, hourly_limit) do
+    case RateLimit.check_burst_and_hourly(limit_key, hourly_limit) do
+      :ok ->
+        :ok
+
+      {:error, :rate_limit_hourly} ->
+        {:error, :rate_limit_hourly,
+         "Too many API requests. The limit is #{hourly_limit} per hour. Please contact us to request more capacity."}
+
+      {:error, :rate_limit_burst} ->
+        {:error, :rate_limit_burst,
+         "Too many API requests in a short period of time. The limit is #{RateLimit.burst_request_limit()} per #{RateLimit.burst_period_seconds()} seconds. Please throttle your requests."}
     end
   end
 
@@ -189,7 +206,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     if found? do
       :ok
     else
-      {:error, :invalid_api_key}
+      {:error, :insufficient_scope}
     end
   end
 
@@ -246,7 +263,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         {:ok, site}
 
       nil ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
     end
   end
 
@@ -269,7 +286,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         :ok
 
       api_key.team_id && api_key.team_id != site.team_id ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
 
       Teams.locked?(team) ->
         {:error, :site_locked}
@@ -281,7 +298,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         :ok
 
       true ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
     end
   end
 
@@ -310,49 +327,56 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     end
   end
 
-  defp send_error(conn, _, {:error, :unavailable_for_consolidated_view}) do
+  defp send_error(conn, requested_scope, error) do
+    error |> elem(1) |> Plausible.OpenTelemetry.add_error_attribute()
+    render_error(conn, requested_scope, error)
+  end
+
+  defp render_error(conn, _, {:error, :unavailable_for_consolidated_view}) do
     H.bad_request(
       conn,
       "This operation is unavailable for a consolidated view"
     )
   end
 
-  defp send_error(conn, _, {:error, :missing_api_key}) do
+  defp render_error(conn, _, {:error, :missing_api_key}) do
     H.unauthorized(
       conn,
       "Missing API key. Please use a valid Plausible API key as a Bearer Token."
     )
   end
 
-  defp send_error(conn, "stats:read:" <> _, {:error, :invalid_api_key}) do
+  defp render_error(conn, "stats:read:" <> _, {:error, code})
+       when code in @access_denied_errors do
     H.unauthorized(
       conn,
       "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
     )
   end
 
-  defp send_error(conn, _, {:error, :invalid_api_key}) do
+  defp render_error(conn, _, {:error, code}) when code in @access_denied_errors do
     H.unauthorized(
       conn,
       "Invalid API key. Please make sure you're using a valid API key with access to the resource you've requested."
     )
   end
 
-  defp send_error(conn, _, {:error, :rate_limit, message}) do
+  defp render_error(conn, _, {:error, code, message})
+       when code in [:rate_limit_hourly, :rate_limit_burst] do
     H.too_many_requests(
       conn,
       message
     )
   end
 
-  defp send_error(conn, _, {:error, :missing_site_id}) do
+  defp render_error(conn, _, {:error, :missing_site_id}) do
     H.bad_request(
       conn,
       "Missing site ID. Please provide the required site_id parameter with your request."
     )
   end
 
-  defp send_error(conn, scope, {:error, :upgrade_required}) do
+  defp render_error(conn, scope, {:error, :upgrade_required}) do
     feature =
       case scope do
         "sites:provision:" <> _ ->
@@ -365,7 +389,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     feature_payment_error(conn, feature)
   end
 
-  defp send_error(conn, _, {:error, :site_locked}) do
+  defp render_error(conn, _, {:error, :site_locked}) do
     H.payment_required(
       conn,
       "This Plausible site is locked due to missing active subscription. In order to access it, the site owner should subscribe to a suitable plan"
