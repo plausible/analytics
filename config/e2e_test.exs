@@ -21,3 +21,6 @@ config :plausible, Oban, testing: :manual
 config :plausible, Plausible.Session.Salts, interval: :timer.hours(1)
 
 config :plausible, PlausibleWeb.Api.RateLimit, burst_request_limit: 10_000
+
+config :plausible, PlausibleWeb.MCP.Tools,
+  test_tools: [PlausibleWeb.MCP.TestTools.SimpleText, PlausibleWeb.MCP.TestTools.ErrorHandling]

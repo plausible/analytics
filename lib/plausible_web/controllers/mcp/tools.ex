@@ -6,7 +6,8 @@ defmodule PlausibleWeb.MCP.Tools do
   alias PlausibleWeb.MCP.Tool
   alias PlausibleWeb.MCP.Tools.{ListSites, QueryStats}
 
-  @tools [ListSites, QueryStats]
+  @test_tools Application.compile_env(:plausible, [__MODULE__, :test_tools], [])
+  @tools [ListSites, QueryStats] ++ @test_tools
 
   @public_specs Enum.map(@tools, &Tool.public_spec/1)
   @tools_by_name Map.new(@tools, &{&1.spec().name, &1})
