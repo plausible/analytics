@@ -82,6 +82,23 @@ defmodule PlausibleWeb.MCP.MCPController do
   defp handle_message(_conn, %Notification{}),
     do: Protocol.error_response(nil, Protocol.invalid_request())
 
+  defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
+    do: legacy_dispatch(conn, request)
+
+  defp handle_legacy_message(conn, %Request{} = request) do
+    case Protocol.validate_legacy_request(conn) do
+      :ok -> legacy_dispatch(conn, request)
+      {:error, error} -> Protocol.error_response(request.id, error)
+    end
+  end
+
+  defp handle_legacy_message(conn, %Notification{}) do
+    case Protocol.validate_legacy_request(conn) do
+      :ok -> %Response{status: 202}
+      {:error, error} -> Protocol.error_response(nil, error)
+    end
+  end
+
   defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
     Protocol.success_response(id, cacheable(discover_result()))
   end
@@ -133,39 +150,6 @@ defmodule PlausibleWeb.MCP.MCPController do
     Protocol.error_response(id, Protocol.method_not_found())
   end
 
-  defp cacheable(result) do
-    Map.merge(result, %{ttlMs: @cache_ttl_ms, cacheScope: @cache_scope})
-  end
-
-  defp discover_result do
-    %{
-      supportedVersions: Protocol.supported_versions(),
-      capabilities: %{tools: %{}},
-      instructions: instructions()
-    }
-  end
-
-  defp instructions do
-    "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, then query_stats to query their analytics."
-  end
-
-  defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
-    do: legacy_dispatch(conn, request)
-
-  defp handle_legacy_message(conn, %Request{} = request) do
-    case Protocol.validate_legacy_request(conn) do
-      :ok -> legacy_dispatch(conn, request)
-      {:error, error} -> Protocol.error_response(request.id, error)
-    end
-  end
-
-  defp handle_legacy_message(conn, %Notification{}) do
-    case Protocol.validate_legacy_request(conn) do
-      :ok -> %Response{status: 202}
-      {:error, error} -> Protocol.error_response(nil, error)
-    end
-  end
-
   defp legacy_dispatch(_conn, %Request{method: "initialize", id: id, params: params}) do
     version = Protocol.legacy_version(params["protocolVersion"])
 
@@ -186,6 +170,22 @@ defmodule PlausibleWeb.MCP.MCPController do
       %Response{body: %{error: %{}}} = response -> %{response | status: 200}
       %Response{} = response -> response
     end
+  end
+
+  defp cacheable(result) do
+    Map.merge(result, %{ttlMs: @cache_ttl_ms, cacheScope: @cache_scope})
+  end
+
+  defp discover_result do
+    %{
+      supportedVersions: Protocol.supported_versions(),
+      capabilities: %{tools: %{}},
+      instructions: instructions()
+    }
+  end
+
+  defp instructions do
+    "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, then query_stats to query their analytics."
   end
 
   defp send_response(conn, %Response{body: nil} = response) do
