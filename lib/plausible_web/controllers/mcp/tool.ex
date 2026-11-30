@@ -2,12 +2,19 @@ defmodule PlausibleWeb.MCP.Tool do
   @moduledoc """
   The behaviour of a single MCP tool. See `PlausibleWeb.MCP.Tools` for a
   list of all tools.
+
+  `definition/0` is the tool definition from the MCP spec, as `tools/list`
+  serves it. `access_requirements/0` holds what the caller needs to use the
+  tool. `PlausibleWeb.MCP.Tools` checks it before it calls `call/2`.
   """
 
-  @callback spec() :: %{
+  @callback definition() :: %{
               required(:name) => String.t(),
               required(:description) => String.t(),
-              required(:inputSchema) => map(),
+              required(:inputSchema) => map()
+            }
+
+  @callback access_requirements() :: %{
               required(:scope) => String.t(),
               required(:roles) => [atom()],
               optional(:can_be_used_with_locked_team?) => boolean()
@@ -15,8 +22,4 @@ defmodule PlausibleWeb.MCP.Tool do
 
   @callback call(Plug.Conn.t(), tool_args :: map()) ::
               {:ok, term()} | {:error, atom(), String.t()}
-
-  @public_fields [:name, :description, :inputSchema]
-
-  def public_spec(tool), do: Map.take(tool.spec(), @public_fields)
 end

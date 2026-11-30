@@ -6,18 +6,24 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
   alias Plausible.OAuth.ProtectedResources
   alias Plausible.Teams.Membership
 
-  @tool_spec %{
+  @definition %{
     name: "list_sites",
-    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
-    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-    can_be_used_with_locked_team?: true,
     description:
       "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
     inputSchema: %{type: "object", properties: %{}, additionalProperties: false}
   }
 
+  @access_requirements %{
+    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
+    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
+    can_be_used_with_locked_team?: true
+  }
+
   @impl true
-  def spec, do: @tool_spec
+  def definition, do: @definition
+
+  @impl true
+  def access_requirements, do: @access_requirements
 
   @impl true
   def call(conn, _tool_args) do

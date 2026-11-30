@@ -8,14 +8,19 @@ defmodule PlausibleWeb.MCP.TestTools do
   alias Plausible.OAuth.ProtectedResources
   alias Plausible.Teams.Membership
 
-  def spec(name, description) do
+  def definition(name, description) do
     %{
       name: name,
-      scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
-      roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-      can_be_used_with_locked_team?: true,
       description: description,
       inputSchema: %{type: "object", properties: %{}, additionalProperties: false}
+    }
+  end
+
+  def access_requirements do
+    %{
+      scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
+      roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
+      can_be_used_with_locked_team?: true
     }
   end
 
@@ -24,7 +29,11 @@ defmodule PlausibleWeb.MCP.TestTools do
     @behaviour PlausibleWeb.MCP.Tool
 
     @impl true
-    def spec, do: PlausibleWeb.MCP.TestTools.spec("test_simple_text", "Returns simple text.")
+    def definition,
+      do: PlausibleWeb.MCP.TestTools.definition("test_simple_text", "Returns simple text.")
+
+    @impl true
+    def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
 
     @impl true
     def call(_conn, _tool_args), do: {:ok, "This is a simple text response for testing."}
@@ -35,7 +44,11 @@ defmodule PlausibleWeb.MCP.TestTools do
     @behaviour PlausibleWeb.MCP.Tool
 
     @impl true
-    def spec, do: PlausibleWeb.MCP.TestTools.spec("test_error_handling", "Returns a tool error.")
+    def definition,
+      do: PlausibleWeb.MCP.TestTools.definition("test_error_handling", "Returns a tool error.")
+
+    @impl true
+    def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
 
     @impl true
     def call(_conn, _tool_args),

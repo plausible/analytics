@@ -3,25 +3,24 @@ defmodule PlausibleWeb.MCP.Tools do
   The tools the MCP server offers, and how to call them.
   """
 
-  alias PlausibleWeb.MCP.Tool
   alias PlausibleWeb.MCP.Tools.{ListSites, QueryStats}
 
   @test_tools Application.compile_env(:plausible, [__MODULE__, :test_tools], [])
   @tools [ListSites, QueryStats] ++ @test_tools
 
-  @public_specs Enum.map(@tools, &Tool.public_spec/1)
-  @tools_by_name Map.new(@tools, &{&1.spec().name, &1})
+  @definitions Enum.map(@tools, & &1.definition())
+  @tools_by_name Map.new(@tools, &{&1.definition().name, &1})
 
-  def list, do: @public_specs
+  def list, do: @definitions
 
   def fetch(name), do: Map.fetch(@tools_by_name, name)
 
   def call(conn, tool, tool_args) do
-    spec = tool.spec()
+    requirements = tool.access_requirements()
 
-    with :ok <- require_scope(conn, spec.scope),
-         :ok <- require_role(conn, spec.roles),
-         :ok <- maybe_require_unlocked_team(conn, spec) do
+    with :ok <- require_scope(conn, requirements.scope),
+         :ok <- require_role(conn, requirements.roles),
+         :ok <- maybe_require_unlocked_team(conn, requirements) do
       tool.call(conn, tool_args)
     end
   end
@@ -46,8 +45,8 @@ defmodule PlausibleWeb.MCP.Tools do
     end
   end
 
-  defp maybe_require_unlocked_team(conn, spec) do
-    if Map.get(spec, :can_be_used_with_locked_team?, false) or
+  defp maybe_require_unlocked_team(conn, requirements) do
+    if Map.get(requirements, :can_be_used_with_locked_team?, false) or
          not Plausible.Teams.locked?(conn.assigns.current_team) do
       :ok
     else

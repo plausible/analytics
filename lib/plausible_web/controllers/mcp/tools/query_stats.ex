@@ -13,10 +13,8 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
   alias Plausible.Stats.JSONSchema.Utils
   alias Plausible.Teams.Membership
 
-  @tool_spec %{
+  @definition %{
     name: "query_stats",
-    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.stats_read()),
-    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
     description:
       "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
         "(POST /api/v2/query): `site_id` is a domain from list_sites. Returns the results, " <>
@@ -24,8 +22,16 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
     inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema())
   }
 
+  @access_requirements %{
+    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.stats_read()),
+    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer])
+  }
+
   @impl true
-  def spec, do: @tool_spec
+  def definition, do: @definition
+
+  @impl true
+  def access_requirements, do: @access_requirements
 
   @impl true
   def call(conn, tool_args) do
