@@ -524,19 +524,26 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       :ok
     end
 
-    test "a created event doesn't replace a live subscription of the team", %{team: team} do
-      created(team)
+    test "a created event doesn't replace a live subscription of the team" do
+      for status <- ~w(active past_due paused) do
+        {:ok, team} = Teams.get_or_create(new_user())
 
-      assert {:ok, :rejected} = created(team, id: "sub_second")
+        assert {:ok, :applied} = created(team, id: "sub_#{status}", status: status)
+        assert {:ok, :rejected} = created(team, id: "sub_second_#{status}")
 
-      assert Teams.with_subscription(team).subscription.billing_subscription_id ==
-               @subscription_id
+        assert Teams.with_subscription(team).subscription.billing_subscription_id ==
+                 "sub_#{status}"
 
-      refute Repo.exists?(
-               from e in SubscriptionEvent, where: e.billing_subscription_id == "sub_second"
-             )
+        refute Repo.exists?(
+                 from e in SubscriptionEvent,
+                   where: e.billing_subscription_id == ^"sub_second_#{status}"
+               )
+      end
 
-      assert_rejected(:overwrites_live_subscription)
+      failures = Repo.all(WebhookFailure)
+      assert length(failures) == 3
+      assert Enum.all?(failures, &(&1.error =~ inspect(:overwrites_live_subscription)))
+      assert length(Sentry.Test.pop_sentry_reports()) == 3
     end
 
     test "a rejected event leaves the team untouched", %{team: team} do
