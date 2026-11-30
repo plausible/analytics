@@ -2,6 +2,7 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
   use PlausibleWeb.ConnCase, async: false
   use Plausible.Repo
   use Plausible.Teams.Test
+  use Bamboo.Test, shared: true
 
   import ExUnit.CaptureLog
   import Plausible.Billing.PaddleBilling.WebhookFixtures
@@ -15,8 +16,9 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
   @moduletag :ee_only
 
   setup do
-    {:ok, team} = Teams.get_or_create(new_user())
-    {:ok, team: team}
+    user = new_user()
+    {:ok, team} = Teams.get_or_create(user)
+    {:ok, user: user, team: team}
   end
 
   defp created_event(team, data \\ %{}) do
@@ -126,6 +128,32 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
       assert build_conn() |> post_signed(updated) |> response(200)
 
       assert Teams.with_subscription(team).subscription.status == Status.past_due()
+      assert_no_emails_delivered()
+    end
+
+    test "emails the team when a cancellation is scheduled", %{
+      conn: conn,
+      user: user,
+      team: team
+    } do
+      assert conn |> post_signed(created_event(team)) |> response(200)
+
+      cancellation =
+        subscription_event("subscription.updated",
+          occurred_at: "2026-11-11T10:00:00.000000Z",
+          data: %{
+            scheduled_change: %{"action" => "cancel", "effective_at" => "2026-12-10T10:00:00Z"}
+          }
+        )
+
+      assert build_conn() |> post_signed(cancellation) |> response(200)
+
+      assert Teams.with_subscription(team).subscription.status == Status.deleted()
+
+      assert_email_delivered_with(
+        to: [nil: user.email],
+        subject: "Where did Plausible fall short?"
+      )
     end
 
     test "applies an update that arrived before its subscription, once Paddle retries it", %{
