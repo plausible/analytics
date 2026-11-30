@@ -16,16 +16,10 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   @resource ProtectedResources.mcp()
 
-  @supported_versions ["2026-07-28"]
-  @legacy_versions ["2025-11-25"]
-
   @public_methods ["server/discover"]
 
   @cache_ttl_ms :timer.minutes(5)
   @cache_scope "public"
-
-  @version_key "io.modelcontextprotocol/protocolVersion"
-  @capabilities_key "io.modelcontextprotocol/clientCapabilities"
 
   @doc """
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
@@ -34,7 +28,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     with {:ok, message} <- Message.parse(conn.body_params),
          {:ok, conn} <- authorize_and_rate_limit(conn, message) do
       response =
-        if legacy?(conn, message),
+        if Protocol.legacy?(conn, message),
           do: handle_legacy_message(conn, message),
           else: handle_message(conn, message)
 
@@ -101,79 +95,14 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp handle_message(conn, %Request{} = request) do
-    with :ok <- validate_headers_present(conn, request.method),
-         :ok <- validate_meta_fields(request.meta),
-         :ok <- validate_header_body_match(conn, request),
-         :ok <- validate_version(request.meta[@version_key], @supported_versions) do
-      dispatch(conn, request)
-    else
+    case Protocol.validate_request(conn, request) do
+      :ok -> dispatch(conn, request)
       {:error, error} -> Protocol.error_response(request.id, error)
     end
   end
 
   defp handle_message(_conn, %Notification{}),
     do: Protocol.error_response(nil, Protocol.invalid_request())
-
-  @always_expected_headers ["mcp-protocol-version", "mcp-method"]
-  defp validate_headers_present(conn, method) do
-    expected_headers =
-      if(expect_name_header?(method),
-        do: ["mcp-name"],
-        else: []
-      )
-
-    expected_headers = expected_headers ++ @always_expected_headers
-
-    case Enum.filter(expected_headers, fn header -> conn |> get_header(header) |> is_nil() end) do
-      [] ->
-        :ok
-
-      [first_missing_header | _] ->
-        {:error, Protocol.header_mismatch("Missing required header: #{first_missing_header}")}
-    end
-  end
-
-  defp validate_meta_fields(meta) do
-    cond do
-      not is_binary(meta[@version_key]) ->
-        {:error, Protocol.invalid_params("Missing or invalid _meta field: #{@version_key}")}
-
-      not is_map(meta[@capabilities_key]) ->
-        {:error, Protocol.invalid_params("Missing or invalid _meta field: #{@capabilities_key}")}
-
-      true ->
-        :ok
-    end
-  end
-
-  # The body is the source of truth. Headers must match the body.
-  defp validate_header_body_match(conn, request) do
-    cond do
-      get_header(conn, "mcp-protocol-version") != request.meta[@version_key] ->
-        {:error,
-         Protocol.header_mismatch(
-           "Header mcp-protocol-version does not match _meta protocolVersion"
-         )}
-
-      get_header(conn, "mcp-method") != request.method ->
-        {:error, Protocol.header_mismatch("Header mcp-method does not match request method")}
-
-      expect_name_header?(request.method) and
-          decode_header_value(get_header(conn, "mcp-name")) != request.params["name"] ->
-        {:error, Protocol.header_mismatch("Header mcp-name does not match params.name")}
-
-      true ->
-        :ok
-    end
-  end
-
-  defp validate_version(version, supported) do
-    if version in supported do
-      :ok
-    else
-      {:error, Protocol.unsupported_version(supported, version)}
-    end
-  end
 
   defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
     Protocol.success_response(id, cacheable(discover_result()))
@@ -232,7 +161,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp discover_result do
     %{
-      supportedVersions: @supported_versions,
+      supportedVersions: Protocol.supported_versions(),
       capabilities: %{tools: %{}},
       instructions: instructions()
     }
@@ -242,38 +171,25 @@ defmodule PlausibleWeb.MCP.MCPController do
     "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, then query_stats to query their analytics."
   end
 
-  defp legacy?(conn, message) do
-    get_header(conn, "mcp-protocol-version") not in @supported_versions and
-      is_nil(message.meta[@version_key])
-  end
-
   defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
     do: legacy_dispatch(conn, request)
 
   defp handle_legacy_message(conn, %Request{} = request) do
-    case validate_legacy_version(conn) do
+    case Protocol.validate_legacy_request(conn) do
       :ok -> legacy_dispatch(conn, request)
       {:error, error} -> Protocol.error_response(request.id, error)
     end
   end
 
   defp handle_legacy_message(conn, %Notification{}) do
-    case validate_legacy_version(conn) do
+    case Protocol.validate_legacy_request(conn) do
       :ok -> %Response{status: 202}
       {:error, error} -> Protocol.error_response(nil, error)
     end
   end
 
-  defp validate_legacy_version(conn) do
-    case get_header(conn, "mcp-protocol-version") do
-      nil -> {:error, Protocol.header_mismatch("Missing required header: mcp-protocol-version")}
-      version -> validate_version(version, @supported_versions ++ @legacy_versions)
-    end
-  end
-
   defp legacy_dispatch(_conn, %Request{method: "initialize", id: id, params: params}) do
-    requested = params["protocolVersion"]
-    version = if requested in @legacy_versions, do: requested, else: hd(@legacy_versions)
+    version = Protocol.legacy_version(params["protocolVersion"])
 
     Protocol.success_response(id, %{
       protocolVersion: version,
@@ -293,24 +209,6 @@ defmodule PlausibleWeb.MCP.MCPController do
       %Response{} = response -> response
     end
   end
-
-  defp get_header(conn, name), do: conn |> get_req_header(name) |> List.first()
-
-  defp expect_name_header?("tools/call" = _method), do: true
-  defp expect_name_header?(_method), do: false
-
-  # `Mcp-Name` arrives as `=?base64?<encoded>?=` when the value isn't header-safe,
-  # so decode it before comparing against the body.
-  defp decode_header_value("=?base64?" <> rest = value) do
-    with [encoded, ""] <- String.split(rest, "?=", parts: 2),
-         {:ok, decoded} <- Base.decode64(encoded) do
-      decoded
-    else
-      _ -> value
-    end
-  end
-
-  defp decode_header_value(value), do: value
 
   defp send_response(conn, %Response{body: nil} = response),
     do: conn |> merge_resp_headers(response.headers) |> send_resp(response.status, "")
