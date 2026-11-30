@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-3EE76620.js"></script>
+    <script src="dist/sidebar_items-97376F4A.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -140,7 +140,8 @@ Pages
     <section id="moduledoc">
 <p>Verifies the <code class="inline">Paddle-Signature</code> header of Paddle Billing webhooks.</p><p>The header looks like <code class="inline">ts=1671552777;h1=&lt;hex&gt;</code>. The signature is an
 HMAC-SHA256 of <code class="inline">&quot;&lt;ts&gt;:&lt;raw body&gt;&quot;</code> with the notification destination's secret.
-The header can carry up to two <code class="inline">h1</code> values while the secret is being rotated.</p><p>See <a href="https://developer.paddle.com/webhooks/signature-verification">https://developer.paddle.com/webhooks/signature-verification</a></p>
+The header can carry up to two <code class="inline">h1</code> values while the secret is being rotated.</p><p>Used as a plug, it responds with 400 and halts when the request signature
+is invalid.</p><p>See <a href="https://developer.paddle.com/webhooks/signature-verification">https://developer.paddle.com/webhooks/signature-verification</a></p>
     </section>
 
 </div>
@@ -208,7 +209,7 @@ The header can carry up to two <code class="inline">h1</code> values while the s
     </a>
     <h1 class="signature" translate="no">error()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L14" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L25" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -251,7 +252,7 @@ The header can carry up to two <code class="inline">h1</code> values while the s
     </a>
     <h1 class="signature" translate="no">sign(raw_body, ts, secret)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L37" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L69" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -279,7 +280,7 @@ The header can carry up to two <code class="inline">h1</code> values while the s
     </a>
     <h1 class="signature" translate="no">verify(raw_body, header, secret, opts \\ [])</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L22" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhook_signature.ex#L54" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
