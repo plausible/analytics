@@ -188,15 +188,16 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp send_response(conn, %Response{body: nil} = response),
-    do: conn |> merge_resp_headers(response.headers) |> send_resp(response.status, "")
-
-  defp send_response(conn, %Response{} = response),
-    do: conn |> merge_resp_headers(response.headers) |> send_json(response.status, response.body)
-
-  defp send_json(conn, status, body) do
+  defp send_response(conn, %Response{body: nil} = response) do
     conn
-    |> put_status(status)
-    |> json(body)
+    |> merge_resp_headers(response.headers)
+    |> send_resp(response.status, "")
+  end
+
+  defp send_response(conn, %Response{} = response) do
+    conn
+    |> merge_resp_headers(response.headers)
+    |> put_status(response.status)
+    |> json(response.body)
   end
 end
