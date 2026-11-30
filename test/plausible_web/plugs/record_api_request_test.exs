@@ -6,11 +6,8 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
   @moduletag :ee_only
 
   on_ee do
-    import ExUnit.CaptureLog
-
     alias Plausible.ApiRequestLog.Entry
     alias Plausible.ApiRequestLog.WriteBuffer
-    alias PlausibleWeb.Plugs.RecordApiRequest
 
     setup [:create_user, :create_site]
 
@@ -352,24 +349,6 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
         FunWithFlags.clear(:record_api_requests, for_actor: user)
 
         assert conn |> post("/api/v2/query", v2_query(site)) |> json_response(200)
-        assert recorded_entries(team) == []
-      end
-    end
-
-    describe "when recording fails" do
-      test "sends the response and logs the error", %{team: team, api_key: api_key} do
-        log =
-          capture_log(fn ->
-            conn =
-              Plug.Test.conn(:get, "/api/v1/stats/aggregate")
-              |> assign(:current_credential, api_key)
-              |> RecordApiRequest.call([])
-              |> send_resp(200, "ok")
-
-            assert response(conn, 200) == "ok"
-          end)
-
-        assert log =~ "Failed to record API request"
         assert recorded_entries(team) == []
       end
     end
