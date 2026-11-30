@@ -128,6 +128,30 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
       assert Teams.with_subscription(team).subscription.status == Status.past_due()
     end
 
+    test "applies an update that arrived before its subscription, once Paddle retries it", %{
+      conn: conn,
+      team: team
+    } do
+      update =
+        subscription_event("subscription.updated",
+          occurred_at: "2026-11-11T10:00:00.000000Z",
+          data: %{status: "past_due"}
+        )
+
+      log =
+        capture_log(fn ->
+          assert conn |> post_signed(update) |> response(400)
+        end)
+
+      assert log =~ "Error processing Paddle Billing webhook: :subscription_not_found"
+
+      assert build_conn() |> post_signed(created_event(team)) |> response(200)
+      assert Teams.with_subscription(team).subscription.status == Status.active()
+
+      assert build_conn() |> post_signed(update) |> response(200)
+      assert Teams.with_subscription(team).subscription.status == Status.past_due()
+    end
+
     test "acknowledges events that are not handled", %{conn: conn, team: team} do
       event = subscription_event("subscription.past_due")
 
