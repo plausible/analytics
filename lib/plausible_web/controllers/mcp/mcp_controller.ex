@@ -8,7 +8,6 @@ defmodule PlausibleWeb.MCP.MCPController do
   use PlausibleWeb, :controller
 
   alias Plausible.OAuth.ProtectedResources
-  alias PlausibleWeb.Api.Helpers, as: H
   alias PlausibleWeb.MCP.{Message, RateLimit, Response, Tools}
   alias PlausibleWeb.MCP.Message.{Notification, Request}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
@@ -22,61 +21,6 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   @public_methods ["server/discover"]
 
-  plug :authorize when action == :handle
-
-  defp authorize(conn, _opts) do
-    case Message.parse(conn.body_params) do
-      {:ok, %Request{method: method}} when method in @public_methods ->
-        conn
-
-      {:error, :invalid_message} ->
-        conn
-
-      {:ok, %Request{method: "tools/call", id: id}} ->
-        conn
-        |> AuthorizeOAuthAPI.call(resource: @resource)
-        |> check_tool_call_rate_limit(id)
-
-      _request_or_notification ->
-        conn
-        |> AuthorizeOAuthAPI.call(resource: @resource)
-        |> check_burst_limit()
-    end
-  end
-
-  # A tool error lets the model tell the user why the call failed.
-  defp check_tool_call_rate_limit(%Plug.Conn{halted: true} = conn, _id), do: conn
-
-  defp check_tool_call_rate_limit(conn, id) do
-    case RateLimit.check_tool_call(conn.assigns.current_team) do
-      :ok ->
-        conn
-
-      {:error, reason, message} ->
-        Plausible.OpenTelemetry.add_error_attribute(reason)
-
-        conn
-        |> send_json(
-          200,
-          success_response_body(id, %{content: [text_content(message)], isError: true})
-        )
-        |> halt()
-    end
-  end
-
-  defp check_burst_limit(%Plug.Conn{halted: true} = conn), do: conn
-
-  defp check_burst_limit(conn) do
-    case RateLimit.check_burst(conn.assigns.current_team) do
-      :ok ->
-        conn
-
-      {:error, :rate_limit_burst} ->
-        Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
-        H.too_many_requests(conn, "too_many_requests")
-    end
-  end
-
   @cache_ttl_ms :timer.minutes(5)
   @cache_scope "public"
 
@@ -88,18 +32,19 @@ defmodule PlausibleWeb.MCP.MCPController do
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
   """
   def handle(conn, _params) do
-    response =
-      case Message.parse(conn.body_params) do
-        {:ok, message} ->
-          if legacy?(conn, message),
-            do: handle_legacy_message(conn, message),
-            else: handle_message(conn, message)
+    with {:ok, message} <- Message.parse(conn.body_params),
+         {:ok, conn} <- authorize_and_rate_limit(conn, message) do
+      response =
+        if legacy?(conn, message),
+          do: handle_legacy_message(conn, message),
+          else: handle_message(conn, message)
 
-        {:error, :invalid_message} ->
-          invalid_request()
-      end
-
-    send_response(conn, response)
+      send_response(conn, response)
+    else
+      {:error, :invalid_message} -> send_response(conn, invalid_request())
+      {:error, %Response{} = response} -> send_response(conn, response)
+      {:halted, conn} -> conn
+    end
   end
 
   @doc """
@@ -111,6 +56,44 @@ defmodule PlausibleWeb.MCP.MCPController do
     |> put_resp_header("allow", "POST")
     |> put_status(405)
     |> json(%{error: "method_not_allowed", error_description: "Use POST for MCP."})
+  end
+
+  defp authorize_and_rate_limit(conn, %Request{method: method}) when method in @public_methods,
+    do: {:ok, conn}
+
+  defp authorize_and_rate_limit(conn, message) do
+    case AuthorizeOAuthAPI.call(conn, resource: @resource) do
+      %Plug.Conn{halted: true} = conn -> {:halted, conn}
+      conn -> check_rate_limit(conn, message)
+    end
+  end
+
+  # A tool error lets the model tell the user why the call failed.
+  defp check_rate_limit(conn, %Request{method: "tools/call", id: id}) do
+    case RateLimit.check_tool_call(conn.assigns.current_team) do
+      :ok ->
+        {:ok, conn}
+
+      {:error, reason, message} ->
+        Plausible.OpenTelemetry.add_error_attribute(reason)
+
+        {:error,
+         %Response{
+           status: 200,
+           body: success_response_body(id, %{content: [text_content(message)], isError: true})
+         }}
+    end
+  end
+
+  defp check_rate_limit(conn, _request_or_notification) do
+    case RateLimit.check_burst(conn.assigns.current_team) do
+      :ok ->
+        {:ok, conn}
+
+      {:error, :rate_limit_burst} ->
+        Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
+        {:error, %Response{status: 429, body: %{error: "too_many_requests"}}}
+    end
   end
 
   defp handle_message(conn, %Request{} = request) do
