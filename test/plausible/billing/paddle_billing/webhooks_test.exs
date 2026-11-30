@@ -66,6 +66,7 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert {:ok, :applied} = Webhooks.subscription_created(event)
 
       assert {:ok, personal_team} = Teams.get_by_owner(user)
+      assert personal_team.billing_customer_id == @customer_id
 
       assert Teams.with_subscription(personal_team).subscription.billing_subscription_id ==
                @subscription_id
@@ -536,6 +537,21 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
              )
 
       assert_rejected(:overwrites_live_subscription)
+    end
+
+    test "a rejected event leaves the team untouched", %{team: team} do
+      created(team)
+      team = Repo.reload!(team)
+
+      assert {:ok, :rejected} =
+               created(team,
+                 id: "sub_second",
+                 customer_id: "ctm_second",
+                 next_billed_at: "2027-12-10T10:00:00.000000Z"
+               )
+
+      assert Repo.reload!(team) == team
+      assert team.billing_customer_id == @customer_id
     end
 
     test "a created event replaces a cancelled subscription of the team", %{team: team} do
