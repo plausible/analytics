@@ -279,7 +279,7 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     params = %{subscription_ids: [billing_subscription_id]}
 
     case HTTPClient.impl().post(portal_session_url(billing_customer_id), req_headers(), params) do
-      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 201}} ->
         {:ok, data}
 
       {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->

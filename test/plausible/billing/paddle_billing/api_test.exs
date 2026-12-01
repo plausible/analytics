@@ -391,16 +391,20 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
         assert json_map(params) == %{"subscription_ids" => ["sub_456"]}
 
         {:ok,
-         ok(%{
-           "urls" => %{
-             "subscriptions" => [
-               %{
-                 "cancel_subscription" => "https://example.com/cancel",
-                 "update_subscription_payment_method" => "https://example.com/update"
-               }
-             ]
-           }
-         })}
+         ok(
+           %{
+             "urls" => %{
+               "subscriptions" => [
+                 %{
+                   "cancel_subscription" => "https://example.com/cancel",
+                   "update_subscription_payment_method" => "https://example.com/update"
+                 }
+               ]
+             }
+           },
+           %{},
+           201
+         )}
       end)
 
       assert {:ok,
@@ -434,9 +438,9 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
   # :USD => "USD" etc.
   defp json_map(params), do: params |> Jason.encode!() |> Jason.decode!()
 
-  defp ok(data, meta \\ %{}) do
+  defp ok(data, meta \\ %{}, status \\ 200) do
     %Finch.Response{
-      status: 200,
+      status: status,
       headers: [{"content-type", "application/json"}],
       body: %{"data" => data, "meta" => meta}
     }

@@ -415,7 +415,7 @@ defmodule PlausibleWeb.BillingControllerTest do
 
           {:ok,
            %Finch.Response{
-             status: 200,
+             status: 201,
              headers: [{"content-type", "application/json"}],
              body: %{
                "data" => %{
