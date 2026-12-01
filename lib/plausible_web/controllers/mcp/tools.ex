@@ -15,6 +15,10 @@ defmodule PlausibleWeb.MCP.Tools do
 
   def fetch(name), do: Map.fetch(@tools_by_name, name)
 
+  @spec call(Plug.Conn.t(), module(), term()) ::
+          {:ok, value :: term(), Plug.Conn.t()}
+          | {:error, code :: atom(), message :: String.t(), Plug.Conn.t()}
+          | {:insufficient_scope, scope :: String.t()}
   def call(conn, tool, arguments) do
     requirements = tool.access_requirements()
 
@@ -24,6 +28,7 @@ defmodule PlausibleWeb.MCP.Tools do
       tool.call(conn, arguments)
     else
       {:error, code, message} -> {:error, code, message, conn}
+      {:insufficient_scope, _scope} = error -> error
     end
   end
 
@@ -31,7 +36,7 @@ defmodule PlausibleWeb.MCP.Tools do
     if scope in (conn.assigns[:oauth_scopes] || []) do
       :ok
     else
-      {:error, :insufficient_scope, scope}
+      {:insufficient_scope, scope}
     end
   end
 

@@ -155,7 +155,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
             {conn, true}
 
-          {:error, :insufficient_scope, scope, conn} ->
+          {:insufficient_scope, scope} ->
             Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
 
             conn =
