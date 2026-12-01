@@ -50,23 +50,9 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec put_threshold(Plausible.Stats.Query.t(), Plausible.Site.t(), map()) ::
-          Plausible.Stats.Query.t()
-  def put_threshold(query, site, params) do
-    sample_threshold =
-      case params["sample_threshold"] do
-        nil ->
-          decide_sample_rate(site, query)
-
-        "infinite" ->
-          :no_sampling
-
-        value_string ->
-          {value, _} = Float.parse(value_string)
-          value
-      end
-
-    Map.put(query, :sample_threshold, sample_threshold)
+  @spec put_threshold(Plausible.Stats.Query.t(), Plausible.Site.t()) :: Plausible.Stats.Query.t()
+  def put_threshold(query, site) do
+    Map.put(query, :sample_threshold, decide_sample_rate(site, query))
   end
 
   defp decide_sample_rate(site, query) do
