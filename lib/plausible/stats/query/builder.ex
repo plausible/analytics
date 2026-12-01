@@ -48,7 +48,7 @@ defmodule Plausible.Stats.Query.Builder do
         |> Query.put_imported_opts(site)
 
       on_ee do
-        query = Plausible.Stats.Sampling.put_threshold(query, site)
+        query = Plausible.Stats.Sampling.put_sample_rate(query, site)
       end
 
       {:ok, query}

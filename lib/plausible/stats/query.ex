@@ -7,7 +7,7 @@ defmodule Plausible.Stats.Query do
             input_date_range: nil,
             dimensions: [],
             filters: [],
-            sample_threshold: nil,
+            sample_rate: nil,
             imports_exist: false,
             imports_in_range: [],
             include_imported: false,

@@ -557,7 +557,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           site
           |> Plausible.Stats.Query.from(%{"period" => "all"})
-          |> Query.set(sample_threshold: 10_000)
+          |> Query.set(sample_rate: 0.1)
 
         {:ok, funnel_data} = Stats.funnel(site, query, funnel.id)
         assert_in_delta funnel_data[:all_visitors], 50_000, 5000

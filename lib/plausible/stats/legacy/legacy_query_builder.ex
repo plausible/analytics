@@ -37,7 +37,7 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
       |> Query.Builder.set_time_on_page_data(site)
 
     on_ee do
-      query = Plausible.Stats.Sampling.put_threshold(query, site)
+      query = Plausible.Stats.Sampling.put_sample_rate(query, site)
     end
 
     query

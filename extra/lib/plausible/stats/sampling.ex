@@ -28,15 +28,15 @@ defmodule Plausible.Stats.Sampling do
 
   @spec add_query_hint(Ecto.Query.t(), Plausible.Stats.Query.t()) :: Ecto.Query.t()
   def add_query_hint(%Ecto.Query{} = db_query, %Plausible.Stats.Query{} = query) do
-    case query.sample_threshold do
+    case query.sample_rate do
       :no_sampling ->
         db_query
 
       nil ->
         db_query
 
-      threshold ->
-        add_query_hint(db_query, threshold)
+      sample_rate ->
+        add_query_hint(db_query, sample_rate)
     end
   end
 
@@ -50,9 +50,10 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec put_threshold(Plausible.Stats.Query.t(), Plausible.Site.t()) :: Plausible.Stats.Query.t()
-  def put_threshold(query, site) do
-    Map.put(query, :sample_threshold, decide_sample_rate(site, query))
+  @spec put_sample_rate(Plausible.Stats.Query.t(), Plausible.Site.t()) ::
+          Plausible.Stats.Query.t()
+  def put_sample_rate(query, site) do
+    Map.put(query, :sample_rate, decide_sample_rate(site, query))
   end
 
   defp decide_sample_rate(site, query) do
