@@ -11,4 +11,6 @@ defmodule Plausible.Stats.QueryScope do
             now: nil,
             filters: [],
             sample_rate: nil
+
+  @type t :: %__MODULE__{}
 end

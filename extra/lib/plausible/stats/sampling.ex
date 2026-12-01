@@ -26,7 +26,7 @@ defmodule Plausible.Stats.Sampling do
 
   def default_sample_threshold(), do: @default_sample_threshold
 
-  @spec add_query_hint(Ecto.Query.t(), %QueryScope{}) :: Ecto.Query.t()
+  @spec add_query_hint(Ecto.Query.t(), QueryScope.t()) :: Ecto.Query.t()
   def add_query_hint(%Ecto.Query{} = q, %QueryScope{} = scope) do
     case scope.sample_rate do
       nil -> q
@@ -44,7 +44,7 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec sample_rate(%QueryScope{}) :: float() | nil
+  @spec sample_rate(QueryScope.t()) :: float() | nil
   def sample_rate(%QueryScope{} = scope) do
     scope.site_ids
     |> SamplingCache.consolidated_get()
