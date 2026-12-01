@@ -1,7 +1,4 @@
 server:
-  # Test tool: the scenario calls a test tool that we do not have.
-  - tools-call-simple-text:tools-call-simple-text
-  - tools-call-error:tools-call-error
   # Not supported: image, audio, embedded and mixed content
   - tools-call-image:tools-call-image
   - tools-call-audio:tools-call-audio
