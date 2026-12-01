@@ -26,14 +26,11 @@ defmodule Plausible.Stats.Sampling do
 
   def default_sample_threshold(), do: @default_sample_threshold
 
-  @spec add_query_hint(Ecto.Query.t(), Plausible.Stats.Query.t()) :: Ecto.Query.t()
-  def add_query_hint(%Ecto.Query{} = db_query, %Plausible.Stats.Query{} = query) do
-    case query.sample_rate do
-      nil ->
-        db_query
-
-      sample_rate ->
-        add_query_hint(db_query, sample_rate)
+  @spec add_query_hint(Ecto.Query.t(), %QueryScope{}) :: Ecto.Query.t()
+  def add_query_hint(%Ecto.Query{} = q, %QueryScope{} = scope) do
+    case scope.sample_rate do
+      nil -> q
+      sample_rate -> add_query_hint(q, sample_rate)
     end
   end
 

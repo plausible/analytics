@@ -8,7 +8,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
   import Plausible.Stats.Imported
   import Plausible.Stats.Util
 
-  alias Plausible.Stats.{Query, TableDecider, SQL}
+  alias Plausible.Stats.{Query, TableDecider, SQL, Sampling}
   alias Plausible.Stats.SQL.Expression
   alias Plausible.Stats.Legacy.TimeOnPage
 
@@ -39,7 +39,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, events_query)
+      q = Sampling.add_query_hint(q, Query.to_scope(events_query))
     end
 
     q
@@ -59,7 +59,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, sessions_query)
+      q = Sampling.add_query_hint(q, Query.to_scope(sessions_query))
     end
 
     q
@@ -91,7 +91,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         end)
 
       on_ee do
-        sessions_q = Plausible.Stats.Sampling.add_query_hint(sessions_q, query)
+        sessions_q = Sampling.add_query_hint(sessions_q, Query.to_scope(query))
       end
 
       from(
@@ -117,7 +117,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         )
 
       on_ee do
-        events_q = Plausible.Stats.Sampling.add_query_hint(events_q, query)
+        events_q = Sampling.add_query_hint(events_q, Query.to_scope(query))
       end
 
       from(s in q,
