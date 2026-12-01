@@ -38,18 +38,22 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
   @impl true
   def call(conn, arguments) do
     with :ok <- validate_arguments(arguments),
-         {:ok, site} <- find_site(conn, arguments["site_id"]),
-         {:ok, query} <-
-           Query.parse_and_build(site, arguments,
-             debug_metadata: debug_metadata(assign(conn, :site, site)),
-             now: conn.private[:now]
-           ) do
+         {:ok, site} <- find_site(conn, arguments["site_id"]) do
+      conn |> assign(:site, site) |> query(site, arguments)
+    else
+      {:error, code, message} -> {:error, code, message, conn}
+    end
+  end
+
+  defp query(conn, site, arguments) do
+    case Query.parse_and_build(site, arguments,
+           debug_metadata: debug_metadata(conn),
+           now: conn.private[:now]
+         ) do
       # `QueryResult` only implements `Jason.Encoder`, so it is encoded here
       # rather than by `text_content/1`.
-      {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!(), conn}
-    else
+      {:ok, query} -> {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!(), conn}
       {:error, %QueryError{code: code, message: message}} -> {:error, code, message, conn}
-      {:error, code, message} -> {:error, code, message, conn}
     end
   end
 

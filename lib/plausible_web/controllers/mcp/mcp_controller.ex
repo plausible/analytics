@@ -88,7 +88,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     defp record_request(%{assigns: %{current_credential: grant}} = conn, message, billable?) do
       Plausible.ApiRequestLog.record(%{
         team_id: grant.team_id,
-        site_id: nil,
+        site_id: site_id(conn),
         credential: grant,
         interface: :mcp,
         operation: message.method,
@@ -101,6 +101,9 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
 
     defp record_request(_conn, _message, _billable?), do: :ok
+
+    defp site_id(%{assigns: %{site: site}}), do: site.id
+    defp site_id(_conn), do: nil
   else
     defp record_request(_conn, _message, _billable?), do: :ok
   end

@@ -404,7 +404,9 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
 
         assert json_response(conn, 200)["result"]["isError"] == false
 
-        assert [%Entry{tool: "query_stats", status: 200, billable: true}] =
+        site_id = site.id
+
+        assert [%Entry{tool: "query_stats", site_id: ^site_id, status: 200, billable: true}] =
                  recorded_entries(team)
       end
 
@@ -421,7 +423,26 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
 
         assert json_response(conn, 200)["result"]["isError"] == true
 
-        assert [%Entry{tool: "query_stats", status: 200, billable: false}] =
+        site_id = site.id
+
+        assert [%Entry{tool: "query_stats", site_id: ^site_id, status: 200, billable: false}] =
+                 recorded_entries(team)
+      end
+
+      test "records an unknown site as not billable, without a site", %{
+        site: site,
+        team: team,
+        token: token
+      } do
+        conn =
+          mcp_post(token, "tools/call", %{
+            "name" => "query_stats",
+            "arguments" => v2_query(site, %{"site_id" => "unknown.example.com"})
+          })
+
+        assert json_response(conn, 200)["result"]["isError"] == true
+
+        assert [%Entry{tool: "query_stats", site_id: 0, status: 200, billable: false}] =
                  recorded_entries(team)
       end
 
@@ -459,8 +480,15 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
       test "records tools/list without a tool, as not billable", %{team: team, token: token} do
         assert token |> mcp_post("tools/list", %{}) |> json_response(200)
 
-        assert [%Entry{operation: "tools/list", tool: "", status: 200, billable: false}] =
-                 recorded_entries(team)
+        assert [
+                 %Entry{
+                   operation: "tools/list",
+                   tool: "",
+                   site_id: 0,
+                   status: 200,
+                   billable: false
+                 }
+               ] = recorded_entries(team)
       end
 
       test "records no row for an invalid token", %{team: team} do
