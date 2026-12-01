@@ -15,11 +15,13 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
 
   @definition %{
     name: "query_stats",
+    title: "Query stats",
     description:
       "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
         "(POST /api/v2/query): `site_id` is a domain from list_sites. Returns the results, " <>
         "along with the query as it was interpreted.",
-    inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema())
+    inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema()),
+    annotations: %{readOnlyHint: true}
   }
 
   @access_requirements %{

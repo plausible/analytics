@@ -480,21 +480,25 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "tools" => [
                    %{
                      "name" => "list_sites",
+                     "title" => "List sites",
                      "description" =>
                        "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
                      "inputSchema" => %{
                        "type" => "object",
                        "properties" => %{},
                        "additionalProperties" => false
-                     }
+                     },
+                     "annotations" => %{"readOnlyHint" => true}
                    },
                    %{
                      "name" => "query_stats",
+                     "title" => "Query stats",
                      "description" =>
                        "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
                          "(POST /api/v2/query): `site_id` is a domain from list_sites. Returns the results, " <>
                          "along with the query as it was interpreted.",
-                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema())
+                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema()),
+                     "annotations" => %{"readOnlyHint" => true}
                    }
                  ],
                  "resultType" => "complete",

@@ -8,11 +8,13 @@ defmodule PlausibleWeb.MCP.TestTools do
   alias Plausible.OAuth.ProtectedResources
   alias Plausible.Teams.Membership
 
-  def definition(name, description) do
+  def definition(name, title, description) do
     %{
       name: name,
+      title: title,
       description: description,
-      inputSchema: %{type: "object", properties: %{}, additionalProperties: false}
+      inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
+      annotations: %{readOnlyHint: true}
     }
   end
 
@@ -30,7 +32,12 @@ defmodule PlausibleWeb.MCP.TestTools do
 
     @impl true
     def definition,
-      do: PlausibleWeb.MCP.TestTools.definition("test_simple_text", "Returns simple text.")
+      do:
+        PlausibleWeb.MCP.TestTools.definition(
+          "test_simple_text",
+          "Simple text",
+          "Returns simple text."
+        )
 
     @impl true
     def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
@@ -45,7 +52,12 @@ defmodule PlausibleWeb.MCP.TestTools do
 
     @impl true
     def definition,
-      do: PlausibleWeb.MCP.TestTools.definition("test_error_handling", "Returns a tool error.")
+      do:
+        PlausibleWeb.MCP.TestTools.definition(
+          "test_error_handling",
+          "Error handling",
+          "Returns a tool error."
+        )
 
     @impl true
     def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
