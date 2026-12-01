@@ -9,9 +9,9 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
 
   setup [:create_user, :create_team]
 
-  test "assigns the user, team, role and granted scopes", %{user: user, team: team} do
+  test "assigns the user, team, role, granted scopes and credential", %{user: user, team: team} do
     access_token = Token.generate(:access).raw
-    insert(:oauth_grant, user: user, team: team, access_token: access_token)
+    grant = insert(:oauth_grant, user: user, team: team, access_token: access_token)
 
     conn = authorize(bypassed_conn(), access_token)
 
@@ -20,6 +20,8 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
     assert conn.assigns.current_team.id == team.id
     assert conn.assigns.current_team_role == :owner
     assert conn.assigns.oauth_scopes == ProtectedResources.mcp().scopes_supported
+    assert %Grant{} = conn.assigns.current_credential
+    assert conn.assigns.current_credential.id == grant.id
   end
 
   describe "recording when the grant was last used" do

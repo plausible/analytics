@@ -52,6 +52,9 @@ defmodule PlausibleWeb.MCP.Protocol do
   def error_response(id, %Error{} = error),
     do: %Response{status: error.status, body: error_response_body(id, error)}
 
+  def tool_success?(%Response{body: %{result: %{isError: false}}}), do: true
+  def tool_success?(%Response{}), do: false
+
   def invalid_request, do: %Error{status: 400, code: -32_600, message: "Invalid Request"}
   def method_not_found, do: %Error{status: 404, code: -32_601, message: "Method not found"}
   def unknown_tool, do: %Error{status: 400, code: -32_602, message: "Unknown tool"}

@@ -19,6 +19,7 @@ defmodule Plausible.ApiRequestLog.Entry do
           credential: ApiKey.t() | Grant.t(),
           interface: :rest | :mcp,
           operation: String.t(),
+          tool: String.t() | nil,
           status: non_neg_integer(),
           billable: boolean(),
           request_id: String.t(),
@@ -53,8 +54,11 @@ defmodule Plausible.ApiRequestLog.Entry do
     field :interface, Ch, type: "LowCardinality(String)"
 
     # What the caller invoked, for example `GET /api/v1/stats/aggregate` or
-    # `tools/call list_sites`.
+    # `tools/call`.
     field :operation, Ch, type: "LowCardinality(String)"
+
+    # The tool the request used, for example `query_stats`, or empty
+    field :tool, Ch, type: "LowCardinality(String)"
 
     # The HTTP status of the response
     field :status, Ch, type: "UInt16"
@@ -84,6 +88,7 @@ defmodule Plausible.ApiRequestLog.Entry do
       credential_label: credential_label,
       interface: Atom.to_string(interface),
       operation: attrs.operation,
+      tool: attrs.tool || "",
       status: attrs.status,
       billable: attrs.billable,
       request_id: truncate_utf8(attrs.request_id, @plug_request_id_max_bytes),

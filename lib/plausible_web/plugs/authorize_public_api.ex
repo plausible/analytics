@@ -24,6 +24,10 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
 
   All API requests are rate limited per API key, enforcing a given hourly request limit.
 
+  The router can also set an optional `:tool` assign, for example
+  `query_stats`. The plug adds it to the trace before the access checks, so
+  requests that fail authorization also carry it.
+
   ## Assigns
 
     * `:current_credential` - the API key. Set before the access checks, so
@@ -62,6 +66,10 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   def call(conn, _opts) do
     requested_scope = Map.fetch!(conn.assigns, :api_scope)
     context = conn.assigns[:api_context]
+
+    if tool = conn.assigns[:tool] do
+      Plausible.OpenTelemetry.add_tool_attribute(tool)
+    end
 
     with {:ok, token} <- get_bearer_token(conn),
          {:ok, api_key, limit_key, hourly_limit} <- find_api_key(conn, token, context),

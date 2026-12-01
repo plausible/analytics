@@ -9,6 +9,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
   - `:current_team`
   - `:current_team_role`
   - `:oauth_scopes`
+  - `:current_credential`
 
   A failure answers `401` with a
   [`WWW-Authenticate` header](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon)
@@ -37,6 +38,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
       |> assign(:current_team, grant.team)
       |> assign(:current_team_role, role)
       |> assign(:oauth_scopes, grant.scopes)
+      |> assign(:current_credential, grant)
     else
       {:error, :missing_token} ->
         Plausible.OpenTelemetry.add_error_attribute(:missing_api_key)
