@@ -8,9 +8,13 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
   import Plausible.Stats.Imported
   import Plausible.Stats.Util
 
-  alias Plausible.Stats.{Query, TableDecider, SQL, Sampling}
+  alias Plausible.Stats.{Query, TableDecider, SQL}
   alias Plausible.Stats.SQL.Expression
   alias Plausible.Stats.Legacy.TimeOnPage
+
+  on_ee do
+    alias Plausible.Stats.Sampling
+  end
 
   def build(query, site) do
     query

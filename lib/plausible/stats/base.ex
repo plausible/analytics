@@ -5,8 +5,13 @@ defmodule Plausible.Stats.Base do
 
   use Plausible
 
-  alias Plausible.Stats.{TableDecider, SQL, Sampling, Query}
   import Ecto.Query
+
+  alias Plausible.Stats.{TableDecider, SQL}
+
+  on_ee do
+    alias Plausible.Stats.{Sampling, Query}
+  end
 
   def base_event_query(query) do
     events_q = query_events(query)
