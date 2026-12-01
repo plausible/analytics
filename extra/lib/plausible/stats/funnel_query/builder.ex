@@ -4,7 +4,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
   """
 
   alias Plausible.{Funnel, Funnels, Segments}
-  alias Plausible.Stats.{Filters, FunnelQuery, QueryError, QueryPeriod}
+  alias Plausible.Stats.{Filters, FunnelQuery, QueryError, QueryPeriod, Sampling}
   alias Plausible.Stats.FunnelQuery.ParsedParams
 
   def build(site, params, debug_metadata \\ %{})
@@ -19,24 +19,27 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
          :ok <- validate_not_realtime(params.input_date_range) do
       now = params.now || DateTime.utc_now(:second)
 
-      {:ok,
-       %FunnelQuery{
-         site_id: site.id,
-         funnel: funnel,
-         input_date_range: params.input_date_range,
-         utc_time_range:
-           QueryPeriod.build_utc_range_for_site(
-             params.input_date_range,
-             site,
-             params.relative_date,
-             now
-           ),
-         filters: filters,
-         timezone: site.timezone,
-         now: now,
-         site_native_stats_start_at: site.native_stats_start_at,
-         debug_metadata: debug_metadata
-       }}
+      funnel_query = %FunnelQuery{
+        site_id: site.id,
+        funnel: funnel,
+        input_date_range: params.input_date_range,
+        utc_time_range:
+          QueryPeriod.build_utc_range_for_site(
+            params.input_date_range,
+            site,
+            params.relative_date,
+            now
+          ),
+        filters: filters,
+        timezone: site.timezone,
+        now: now,
+        site_native_stats_start_at: site.native_stats_start_at,
+        debug_metadata: debug_metadata
+      }
+
+      sample_rate = Sampling.sample_rate(FunnelQuery.to_scope(funnel_query))
+
+      {:ok, struct!(funnel_query, sample_rate: sample_rate)}
     end
   end
 
