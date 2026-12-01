@@ -8,9 +8,11 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
 
   @definition %{
     name: "list_sites",
+    title: "List sites",
     description:
       "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
-    inputSchema: %{type: "object", properties: %{}, additionalProperties: false}
+    inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
+    annotations: %{readOnlyHint: true}
   }
 
   @access_requirements %{

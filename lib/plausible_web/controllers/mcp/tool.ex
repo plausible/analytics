@@ -10,8 +10,12 @@ defmodule PlausibleWeb.MCP.Tool do
 
   @callback definition() :: %{
               required(:name) => String.t(),
+              required(:title) => String.t(),
               required(:description) => String.t(),
-              required(:inputSchema) => map()
+              required(:inputSchema) => map(),
+              required(:annotations) =>
+                %{required(:readOnlyHint) => true}
+                | %{required(:destructiveHint) => true, optional(atom()) => term()}
             }
 
   @callback access_requirements() :: %{
