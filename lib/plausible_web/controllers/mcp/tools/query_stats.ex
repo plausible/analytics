@@ -46,10 +46,10 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
            ) do
       # `QueryResult` only implements `Jason.Encoder`, so it is encoded here
       # rather than by `text_content/1`.
-      {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!()}
+      {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!(), conn}
     else
-      {:error, %QueryError{code: code, message: message}} -> {:error, code, message}
-      {:error, _code, _message} = error -> error
+      {:error, %QueryError{code: code, message: message}} -> {:error, code, message, conn}
+      {:error, code, message} -> {:error, code, message, conn}
     end
   end
 

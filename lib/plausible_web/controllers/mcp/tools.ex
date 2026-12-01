@@ -22,6 +22,8 @@ defmodule PlausibleWeb.MCP.Tools do
          :ok <- require_role(conn, requirements.roles),
          :ok <- maybe_require_unlocked_team(conn, requirements) do
       tool.call(conn, arguments)
+    else
+      {:error, code, message} -> {:error, code, message, conn}
     end
   end
 

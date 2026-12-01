@@ -24,6 +24,7 @@ defmodule PlausibleWeb.MCP.Tool do
               optional(:can_be_used_with_locked_team?) => boolean()
             }
 
-  @callback call(Plug.Conn.t(), arguments :: term()) ::
-              {:ok, term()} | {:error, atom(), String.t()}
+  @callback call(conn :: Plug.Conn.t(), arguments :: term()) ::
+              {:ok, value :: term(), conn :: Plug.Conn.t()}
+              | {:error, code :: atom(), message :: String.t(), conn :: Plug.Conn.t()}
 end

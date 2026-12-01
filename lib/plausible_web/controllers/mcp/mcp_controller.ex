@@ -150,13 +150,13 @@ defmodule PlausibleWeb.MCP.MCPController do
     case Tools.fetch(name) do
       {:ok, tool} ->
         case Tools.call(conn, tool, params["arguments"]) do
-          {:ok, value} ->
+          {:ok, value, _conn} ->
             Protocol.success_response(id, %{
               content: [Protocol.text_content(value)],
               isError: false
             })
 
-          {:error, :insufficient_scope, scope} ->
+          {:error, :insufficient_scope, scope, _conn} ->
             Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
 
             %Response{
@@ -167,7 +167,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
           # Re-authorizing cannot fix these errors, so they stay tool errors
           # that the model can relay to the user.
-          {:error, code, message} ->
+          {:error, code, message, _conn} ->
             Plausible.OpenTelemetry.add_error_attribute(code)
 
             Protocol.success_response(id, %{

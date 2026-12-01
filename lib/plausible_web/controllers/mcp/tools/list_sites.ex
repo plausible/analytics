@@ -34,6 +34,6 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
       |> Plausible.Sites.list_for_team_member(conn.assigns.current_team)
       |> Enum.map(&Map.take(&1, [:domain, :timezone]))
 
-    {:ok, %{sites: sites}}
+    {:ok, %{sites: sites}, conn}
   end
 end
