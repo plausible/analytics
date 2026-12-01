@@ -12,6 +12,10 @@ defmodule PlausibleWeb.BillingControllerTest do
 
   setup :verify_on_exit!
 
+  setup %{test_pid: test_pid} do
+    Plausible.Test.Support.Sentry.setup(test_pid)
+  end
+
   describe "GET /choose-plan" do
     setup [:create_user, :log_in]
 
@@ -456,6 +460,8 @@ defmodule PlausibleWeb.BillingControllerTest do
 
       assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
+
+      assert length(Sentry.Test.pop_sentry_reports()) == 1
     end
 
     @tag :skip_extra_billing_run

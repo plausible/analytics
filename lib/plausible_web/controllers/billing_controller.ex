@@ -161,7 +161,15 @@ defmodule PlausibleWeb.BillingController do
         {:ok, %{"urls" => %{"subscriptions" => [%{^destination => url}]}}} ->
           redirect(conn, external: url)
 
-        _ ->
+        other ->
+          Sentry.capture_message("Failed to obtain Paddle Billing portal session",
+            extra: %{
+              response: inspect(other),
+              team_id: team.id,
+              billing_subscription_id: subscription.billing_subscription_id
+            }
+          )
+
           conn
           |> put_flash(:error, "Failed to make redirect")
           |> redirect(to: ~p"/settings/billing/subscription")
