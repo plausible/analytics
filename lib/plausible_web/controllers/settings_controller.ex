@@ -211,7 +211,7 @@ defmodule PlausibleWeb.SettingsController do
 
       {:error, changeset} ->
         render(conn, "new_api_key.html",
-          changeset: changeset,
+          changeset: Ecto.Changeset.put_change(changeset, :type, type),
           sites_api_enabled?: sites_api_enabled?
         )
     end
