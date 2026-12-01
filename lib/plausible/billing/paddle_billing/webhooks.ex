@@ -346,7 +346,12 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   defp maybe_notify_cancellation(team, _kind, _existing, _subscription), do: team
 
-  defp subscription_attrs(data, occurred_at) do
+  @doc """
+  Maps a Paddle subscription, from an event or an API response, to the
+  attributes of the local subscription.
+  """
+  @spec subscription_attrs(map(), NaiveDateTime.t()) :: {:ok, map()} | {:error, any()}
+  def subscription_attrs(data, occurred_at) do
     with {:ok, status} <- status(data),
          {:ok, item} <- first_item(data),
          {:ok, interval} <- interval(item) do

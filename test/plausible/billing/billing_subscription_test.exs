@@ -35,6 +35,31 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
 
     defp yesterday(), do: Date.shift(Date.utc_today(), day: -1)
 
+    defp paddle_subscription(subscription, opts) do
+      price = %{
+        "id" => opts[:price_id],
+        "product_id" => opts[:product_id],
+        "unit_price" => %{"amount" => opts[:amount], "currency_code" => "USD"},
+        "unit_price_overrides" => [],
+        "billing_cycle" => %{"interval" => opts[:interval], "frequency" => 1}
+      }
+
+      Map.merge(PaddleBilling.WebhookFixtures.subscription_data(), %{
+        "id" => subscription.billing_subscription_id,
+        "customer_id" => subscription.billing_customer_id,
+        "next_billed_at" => opts[:next_billed_at],
+        "items" => [PaddleBilling.WebhookFixtures.item(%{"price" => price})]
+      })
+    end
+
+    defp paddle_response(data) do
+      %Finch.Response{
+        status: 200,
+        headers: [{"content-type", "application/json"}],
+        body: %{"data" => data}
+      }
+    end
+
     describe "static plan definitions" do
       test "every plan has Billing ids that are unique" do
         ids =
@@ -306,14 +331,48 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
         assert Teams.Billing.team_member_limit(team) == 7
       end
 
-      test "changing the plan of a Billing subscription is unsupported (remove once implemented)" do
+      test "changing the plan of a Billing subscription switches its Paddle price" do
         user = new_user() |> subscribe_to_billing_plan(growth_10k().billing_monthly_price_id)
         team = team_of(user)
         subscription = subscription_of(team)
         new_plan = plan(4, :growth, 100_000)
+        new_price_id = new_plan.billing_yearly_price_id
 
-        assert {:error, :change_plan_unsupported} =
-                 Teams.Billing.change_plan(team, new_plan.monthly_product_id)
+        Mox.expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+          assert url =~ "/subscriptions/#{subscription.billing_subscription_id}"
+          assert [%{price_id: ^new_price_id}] = params.items
+
+          {:ok,
+           paddle_response(
+             paddle_subscription(subscription,
+               price_id: new_price_id,
+               product_id: new_plan.billing_product_id,
+               interval: "year",
+               amount: "19000",
+               next_billed_at: "2027-12-01T10:00:00.000000Z"
+             )
+           )}
+        end)
+
+        assert {:ok, _} = Teams.Billing.change_plan(team, new_plan.yearly_product_id)
+
+        assert %Subscription{
+                 billing_price_id: ^new_price_id,
+                 billing_interval: :yearly,
+                 next_bill_amount: "190.00",
+                 next_bill_date: ~D[2027-12-01],
+                 status: :active
+               } = subscription_of(team)
+
+        assert Plans.get_subscription_plan(subscription_of(team)) == new_plan
+      end
+
+      test "changing a Billing subscription to a plan without a Billing price fails" do
+        user = new_user() |> subscribe_to_billing_plan(growth_10k().billing_monthly_price_id)
+        team = team_of(user)
+        subscription = subscription_of(team)
+
+        assert {:error, :no_billing_price} = Teams.Billing.change_plan(team, "no-such-plan")
 
         assert Repo.reload!(subscription) == subscription
       end

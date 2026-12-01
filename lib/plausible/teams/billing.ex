@@ -11,7 +11,7 @@ defmodule Plausible.Teams.Billing do
   alias Plausible.Teams
   alias Plausible.Workers.CheckUsage
 
-  alias Plausible.Billing.{EnterprisePlan, Feature, Plan, Plans, Quota}
+  alias Plausible.Billing.{EnterprisePlan, Feature, PaddleBilling, Plan, Plans, Quota}
   alias Plausible.Billing.Feature.{Goals, Props, SitesAPI, StatsAPI, SharedLinks, SSO}
 
   require Plausible.Billing.Subscription.Status
@@ -45,6 +45,26 @@ defmodule Plausible.Teams.Billing do
     Teams.with_subscription(team).subscription
   end
 
+  @doc """
+  Returns the Paddle integration a new subscription of the team goes through.
+  A team that already has a subscription keeps its type, so a Classic
+  subscription is never replaced by a Billing one. Other teams get Billing
+  when the `:billing_subscriptions` flag is enabled for them. Without a team
+  yet, only the flag's global state counts.
+  """
+  @spec new_subscription_type(Teams.Team.t() | nil) :: :classic | :billing
+  def new_subscription_type(team) do
+    case get_subscription(team) do
+      %Subscription{type: type} -> type
+      nil -> if billing_subscriptions?(team), do: :billing, else: :classic
+    end
+  end
+
+  defp billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
+
+  defp billing_subscriptions?(team),
+    do: FunWithFlags.enabled?(:billing_subscriptions, for: team)
+
   def change_plan(team, new_plan_id) do
     subscription = active_subscription_for(team)
     plan = Plausible.Billing.Plans.find(new_plan_id)
@@ -63,8 +83,31 @@ defmodule Plausible.Teams.Billing do
          do: do_change_plan(subscription, new_plan_id)
   end
 
-  defp do_change_plan(%Subscription{type: :billing}, _new_plan_id),
-    do: {:error, :change_plan_unsupported}
+  # The `subscription.updated` webhook brings the same change. Applying the
+  # API response now shows the new plan without waiting for it.
+  defp do_change_plan(%Subscription{type: :billing} = subscription, new_plan_id) do
+    with {:ok, price_id} <- Plausible.Billing.billing_price_id(subscription.team_id, new_plan_id),
+         {:ok, data} <-
+           PaddleBilling.api().change_subscription_price(
+             subscription.billing_subscription_id,
+             price_id
+           ),
+         {:ok, attrs} <-
+           PaddleBilling.Webhooks.subscription_attrs(data, NaiveDateTime.utc_now()) do
+      PaddleBilling.Subscription
+      |> Repo.get!(subscription.id)
+      |> PaddleBilling.Subscription.changeset(
+        Map.take(attrs, [
+          :billing_product_id,
+          :billing_price_id,
+          :billing_interval,
+          :next_bill_amount,
+          :next_bill_date
+        ])
+      )
+      |> Repo.update()
+    end
+  end
 
   defp do_change_plan(subscription, new_plan_id) do
     res =

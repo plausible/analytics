@@ -2,7 +2,21 @@
   <div class="text-lg mb-6 font-bold dark:text-gray-100">
     [Test Mode] Subscribe to plan {@plan_id}
   </div>
-  <div class="block text-gray-500 dark:text-gray-200 text-sm">
+  <div
+    :if={@subscription_type == :billing}
+    class="block text-gray-500 dark:text-gray-200 text-sm"
+  >
+    This creates a Paddle Billing subscription in the Paddle sandbox. Paddle bills a manually collected transaction, so no checkout or card is needed.<br /><br />
+    The <b><code>subscription.created</code></b>
+    event is then posted, signed, to the local webhook endpoint. It is the event Paddle sent to a notification destination, or one built from the sandbox subscription when no destination receives it.
+    <br /><br /> New subscriptions use Paddle Billing while the
+    <b><code>:billing_subscriptions</code></b>
+    flag is enabled. A team with a Paddle Classic subscription stays on Paddle Classic.
+  </div>
+  <div
+    :if={@subscription_type == :classic}
+    class="block text-gray-500 dark:text-gray-200 text-sm"
+  >
     To make subscriptions easier to handle on localhost, there's no integration with Paddle and everything works in-house instead.<br /><br />
     Normally when proceeding to upgrade to a plan from<b><code>/billing/choose-plan</code></b> you would go through a Paddle checkout flow:
     <br /><br />
