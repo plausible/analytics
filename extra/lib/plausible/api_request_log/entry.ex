@@ -54,7 +54,7 @@ defmodule Plausible.ApiRequestLog.Entry do
     field :interface, Ch, type: "LowCardinality(String)"
 
     # What the caller invoked, for example `GET /api/v1/stats/aggregate` or
-    # `tools/call list_sites`.
+    # `tools/call`.
     field :operation, Ch, type: "LowCardinality(String)"
 
     # The tool the request used, for example `query_stats`, or empty

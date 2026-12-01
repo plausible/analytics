@@ -199,6 +199,18 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       refute Map.has_key?(attributes, "plausible.tool")
     end
 
+    test "traces the tool of a call that fails authorization" do
+      attributes = trace_tool_call("invalid", "list_sites", 401, %{})
+
+      assert attributes["plausible.tool"] == "list_sites"
+    end
+
+    test "does not trace an unknown tool name of a call that fails authorization" do
+      attributes = trace_tool_call("invalid", "unknown_tool", 401, %{})
+
+      refute Map.has_key?(attributes, "plausible.tool")
+    end
+
     @tag :capture_log
     test "traces the credential and error code on rate-limited requests" do
       user = new_user(team: [hourly_api_request_limit: 0])

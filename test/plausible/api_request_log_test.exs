@@ -4,6 +4,8 @@ defmodule Plausible.ApiRequestLogTest do
   @moduletag :ee_only
 
   on_ee do
+    import ExUnit.CaptureLog
+
     alias Plausible.ApiRequestLog
     alias Plausible.ApiRequestLog.Entry
     alias Plausible.ApiRequestLog.WriteBuffer
@@ -68,7 +70,7 @@ defmodule Plausible.ApiRequestLogTest do
 
         :ok =
           ApiRequestLog.record(
-            entry_attrs(team, grant, interface: :mcp, operation: "tools/call list_sites")
+            entry_attrs(team, grant, interface: :mcp, operation: "tools/call", tool: "list_sites")
           )
 
         assert_matches [
@@ -78,7 +80,8 @@ defmodule Plausible.ApiRequestLogTest do
                            credential_id: ^grant.id,
                            credential_label: "Claude",
                            interface: "mcp",
-                           operation: "tools/call list_sites"
+                           operation: "tools/call",
+                           tool: "list_sites"
                          }
                        ] = recorded_entries(team)
       end
@@ -135,6 +138,19 @@ defmodule Plausible.ApiRequestLogTest do
         :ok = ApiRequestLog.record(entry_attrs(team, api_key, status: 200, billable: false))
 
         assert [%Entry{status: 200, billable: false}] = recorded_entries(team)
+      end
+
+      test "logs the error and returns :ok when recording fails", %{
+        team: team,
+        api_key: api_key
+      } do
+        log =
+          capture_log(fn ->
+            assert :ok = ApiRequestLog.record(entry_attrs(team, api_key, request_id: nil))
+          end)
+
+        assert log =~ "Failed to record API request"
+        assert recorded_entries(team) == []
       end
 
       for {field, max_bytes} <- [request_id: 200, user_agent: 256] do
