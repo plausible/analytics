@@ -511,7 +511,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
     end
 
     describe "notices" do
-      test "a past due Billing subscription has no link to update billing info" do
+      test "a past due Billing subscription has a link to update billing info" do
         subscription =
           subscription_of(
             new_user()
@@ -525,7 +525,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
           )
 
         assert html =~ "There was a problem with your latest payment"
-        refute html =~ "Update billing info"
+        assert html =~ "Update billing info"
       end
     end
 
