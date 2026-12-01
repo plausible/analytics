@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-D0959145.js"></script>
+    <script src="dist/sidebar_items-B625A6CD.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -138,7 +138,7 @@ Pages
 
 
     <section id="moduledoc">
-<p>Plug for authorizing requests that carry an OAuth 2.1 Bearer access token.</p><p>Modeled on <a href="PlausibleWeb.Plugs.AuthorizePublicAPI.html"><code class="inline">PlausibleWeb.Plugs.AuthorizePublicAPI</code></a>.</p><p>Assigns</p><ul><li><code class="inline">:current_user</code>,</li><li><code class="inline">:current_team</code></li><li><code class="inline">:current_team_role</code></li><li><code class="inline">:oauth_scopes</code></li></ul><p>A failure answers <code class="inline">401</code> with a
+<p>Plug for authorizing requests that carry an OAuth 2.1 Bearer access token.</p><p>Modeled on <a href="PlausibleWeb.Plugs.AuthorizePublicAPI.html"><code class="inline">PlausibleWeb.Plugs.AuthorizePublicAPI</code></a>.</p><p>Assigns</p><ul><li><code class="inline">:current_user</code>,</li><li><code class="inline">:current_team</code></li><li><code class="inline">:current_team_role</code></li><li><code class="inline">:oauth_scopes</code></li><li><code class="inline">:current_credential</code></li></ul><p>A failure answers <code class="inline">401</code> with a
 <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon"><code class="inline">WWW-Authenticate</code> header</a>
 pointing at the Protected Resource Metadata document, which is how a client
 discovers which authorization server to use.</p>
@@ -206,7 +206,7 @@ does not carry <code class="inline">scope</code>. See <a href="https://modelcont
     </a>
     <h1 class="signature" translate="no">call(conn, opts)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L28" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L29" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -226,7 +226,7 @@ does not carry <code class="inline">scope</code>. See <a href="https://modelcont
     </a>
     <h1 class="signature" translate="no">challenge(resource, scope)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L76" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L78" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -248,7 +248,7 @@ does not carry <code class="inline">scope</code>. See <a href="https://modelcont
   </a>
   <span class="text">Examples</span>
 </h2>
-<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="n">challenge</span><span class="p" data-group-id="7364404802-1">(</span><span class="nc">Plausible.OAuth.ProtectedResources</span><span class="o">.</span><span class="n">mcp</span><span class="p" data-group-id="7364404802-2">(</span><span class="p" data-group-id="7364404802-2">)</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;sites:read:*&quot;</span><span class="p" data-group-id="7364404802-1">)</span><span class="w">
+<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="n">challenge</span><span class="p" data-group-id="9172270505-1">(</span><span class="nc">Plausible.OAuth.ProtectedResources</span><span class="o">.</span><span class="n">mcp</span><span class="p" data-group-id="9172270505-2">(</span><span class="p" data-group-id="9172270505-2">)</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;sites:read:*&quot;</span><span class="p" data-group-id="9172270505-1">)</span><span class="w">
 </span><span class="s">~s(Bearer resource_metadata=&quot;http://localhost:8000/.well-known/oauth-protected-resource/mcp&quot;, scope=&quot;sites:read:*&quot;, error=&quot;insufficient_scope&quot;)</span></code></pre>
   </section>
 </section>
@@ -260,7 +260,7 @@ does not carry <code class="inline">scope</code>. See <a href="https://modelcont
     </a>
     <h1 class="signature" translate="no">init(opts)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L26" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/plugs/authorize_oauth_api.ex#L27" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
