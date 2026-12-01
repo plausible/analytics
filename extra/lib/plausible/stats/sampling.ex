@@ -22,7 +22,7 @@ defmodule Plausible.Stats.Sampling do
 
   import Ecto.Query
 
-  alias Plausible.Stats.{Query, QueryScope, SamplingCache}
+  alias Plausible.Stats.{QueryScope, SamplingCache}
 
   def default_sample_threshold(), do: @default_sample_threshold
 
@@ -47,24 +47,11 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec put_sample_rate(Plausible.Stats.Query.t(), Plausible.Site.t()) ::
-          Plausible.Stats.Query.t()
-  def put_sample_rate(query, site) do
-    Map.put(query, :sample_rate, decide_sample_rate(site, query))
-  end
-
-  defp decide_sample_rate(site, query) do
-    scope = Query.to_scope(query)
-
-    if Plausible.Sites.consolidated?(site) and not Enum.empty?(query.consolidated_site_ids) do
-      query.consolidated_site_ids
-      |> SamplingCache.consolidated_get()
-      |> fractional_sample_rate(scope)
-    else
-      site.id
-      |> SamplingCache.get()
-      |> fractional_sample_rate(scope)
-    end
+  @spec sample_rate(%QueryScope{}) :: float() | nil
+  def sample_rate(%QueryScope{} = scope) do
+    scope.site_ids
+    |> SamplingCache.consolidated_get()
+    |> fractional_sample_rate(scope)
   end
 
   def fractional_sample_rate(nil = _traffic_30_day, _scope),

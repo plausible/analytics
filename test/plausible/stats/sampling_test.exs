@@ -2,10 +2,41 @@ defmodule Plausible.Stats.SamplingTest do
   use Plausible.DataCase, async: false
 
   on_ee do
-    import Plausible.Stats.Sampling, only: [fractional_sample_rate: 2, queried_duration_days: 1]
+    import Plausible.Stats.Sampling,
+      only: [sample_rate: 1, fractional_sample_rate: 2, queried_duration_days: 1]
+
     alias Plausible.Stats.{DateTimeRange, QueryScope}
 
     @threshold Plausible.Stats.Sampling.default_sample_threshold()
+
+    describe "&sample_rate/1" do
+      @a_site_id 999_888
+      @another_site_id 999_777
+
+      setup do
+        Plausible.IngestRepo.query!("truncate ingest_counters")
+        on_exit(fn -> Plausible.IngestRepo.query!("truncate ingest_counters") end)
+      end
+
+      test "is nil without traffic" do
+        assert sample_rate(%{create_query_scope(30) | site_ids: [@a_site_id]}) == nil
+      end
+
+      test "is calculated from the traffic of the site" do
+        insert_traffic(@a_site_id, @threshold * 5)
+
+        assert sample_rate(%{create_query_scope(30) | site_ids: [@a_site_id]}) == 0.2
+      end
+
+      test "is calculated from the total traffic of all sites" do
+        insert_traffic(@a_site_id, @threshold * 2)
+        insert_traffic(@another_site_id, @threshold * 8)
+
+        scope = %{create_query_scope(30) | site_ids: [@a_site_id, @another_site_id]}
+
+        assert sample_rate(scope) == 0.1
+      end
+    end
 
     describe "&queried_duration_days/1" do
       test "handles 1 day range" do
@@ -142,6 +173,18 @@ defmodule Plausible.Stats.SamplingTest do
         scope = create_query_scope(~D[2026-06-15], ~D[2026-07-15], ~N[2026-07-12 00:00:00])
         assert fractional_sample_rate(30_000_000, scope) == 0.33
       end
+    end
+
+    defp insert_traffic(site_id, value) do
+      Plausible.IngestRepo.insert_all(Plausible.Ingestion.Counters.Record, [
+        %{
+          site_id: site_id,
+          domain: "#{site_id}.example.com",
+          value: value,
+          event_timebucket: DateTime.add(DateTime.utc_now(:second), -1, :day),
+          metric: "buffered"
+        }
+      ])
     end
 
     defp create_query_scope(duration, opts \\ []) do
