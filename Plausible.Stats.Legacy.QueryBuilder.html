@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-6008D77B.js"></script>
+    <script src="dist/sidebar_items-A7D02373.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -180,11 +180,11 @@ and v1 of our Stats API.</p><p>@deprecated</p>
 
       </div>
 
-        <div class="summary-synopsis"><h3>Examples:</h3><pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="1889384898-1">(</span><span class="no">nil</span><span class="p" data-group-id="1889384898-1">)</span><span class="w">
-</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="1889384898-2">(</span><span class="p" data-group-id="1889384898-2">)</span><span class="w">
+        <div class="summary-synopsis"><h3>Examples:</h3><pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="8271087949-1">(</span><span class="no">nil</span><span class="p" data-group-id="8271087949-1">)</span><span class="w">
+</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="8271087949-2">(</span><span class="p" data-group-id="8271087949-2">)</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="1889384898-3">(</span><span class="s">~s({&quot;total_rows&quot;: true})</span><span class="p" data-group-id="1889384898-3">)</span><span class="w">
-</span><span class="nc">Map</span><span class="o">.</span><span class="n">merge</span><span class="p" data-group-id="1889384898-4">(</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="1889384898-5">(</span><span class="p" data-group-id="1889384898-5">)</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="1889384898-6">%{</span><span class="ss">total_rows</span><span class="p">:</span><span class="w"> </span><span class="no">true</span><span class="p" data-group-id="1889384898-6">}</span><span class="p" data-group-id="1889384898-4">)</span></code></pre></div>
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="8271087949-3">(</span><span class="s">~s({&quot;total_rows&quot;: true})</span><span class="p" data-group-id="8271087949-3">)</span><span class="w">
+</span><span class="nc">Map</span><span class="o">.</span><span class="n">merge</span><span class="p" data-group-id="8271087949-4">(</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="8271087949-5">(</span><span class="p" data-group-id="8271087949-5">)</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="8271087949-6">%{</span><span class="ss">total_rows</span><span class="p">:</span><span class="w"> </span><span class="no">true</span><span class="p" data-group-id="8271087949-6">}</span><span class="p" data-group-id="8271087949-4">)</span></code></pre></div>
 
     </div>
 
@@ -194,29 +194,29 @@ and v1 of our Stats API.</p><p>@deprecated</p>
 
       </div>
 
-        <div class="summary-synopsis"><h3>Examples:</h3><pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-1">(</span><span class="no">nil</span><span class="p" data-group-id="2713497602-1">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-2">[</span><span class="p" data-group-id="2713497602-2">]</span><span class="w">
+        <div class="summary-synopsis"><h3>Examples:</h3><pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-1">(</span><span class="no">nil</span><span class="p" data-group-id="4050553120-1">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-2">[</span><span class="p" data-group-id="4050553120-2">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-3">(</span><span class="s">&quot;&quot;</span><span class="p" data-group-id="2713497602-3">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-4">[</span><span class="p" data-group-id="2713497602-4">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-3">(</span><span class="s">&quot;&quot;</span><span class="p" data-group-id="4050553120-3">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-4">[</span><span class="p" data-group-id="4050553120-4">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-5">(</span><span class="s">&quot;0&quot;</span><span class="p" data-group-id="2713497602-5">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-6">[</span><span class="p" data-group-id="2713497602-6">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-5">(</span><span class="s">&quot;0&quot;</span><span class="p" data-group-id="4050553120-5">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-6">[</span><span class="p" data-group-id="4050553120-6">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-7">(</span><span class="s">&quot;[}&quot;</span><span class="p" data-group-id="2713497602-7">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-8">[</span><span class="p" data-group-id="2713497602-8">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-7">(</span><span class="s">&quot;[}&quot;</span><span class="p" data-group-id="4050553120-7">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-8">[</span><span class="p" data-group-id="4050553120-8">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-9">(</span><span class="s">~s({&quot;any&quot;:&quot;object&quot;})</span><span class="p" data-group-id="2713497602-9">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-10">[</span><span class="p" data-group-id="2713497602-10">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-9">(</span><span class="s">~s({&quot;any&quot;:&quot;object&quot;})</span><span class="p" data-group-id="4050553120-9">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-10">[</span><span class="p" data-group-id="4050553120-10">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-11">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;invalid&quot;]])</span><span class="p" data-group-id="2713497602-11">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-12">[</span><span class="p" data-group-id="2713497602-12">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-11">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;invalid&quot;]])</span><span class="p" data-group-id="4050553120-11">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-12">[</span><span class="p" data-group-id="4050553120-12">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-13">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="2713497602-13">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-14">[</span><span class="p" data-group-id="2713497602-15">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="2713497602-15">}</span><span class="p" data-group-id="2713497602-14">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-13">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="4050553120-13">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-14">[</span><span class="p" data-group-id="4050553120-15">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="4050553120-15">}</span><span class="p" data-group-id="4050553120-14">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-16">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;asc&quot;],[&quot;visit:source&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="2713497602-16">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-17">[</span><span class="p" data-group-id="2713497602-18">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:asc</span><span class="p" data-group-id="2713497602-18">}</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="2713497602-19">{</span><span class="s">&quot;visit:source&quot;</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="2713497602-19">}</span><span class="p" data-group-id="2713497602-17">]</span></code></pre></div>
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-16">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;asc&quot;],[&quot;visit:source&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="4050553120-16">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-17">[</span><span class="p" data-group-id="4050553120-18">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:asc</span><span class="p" data-group-id="4050553120-18">}</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="4050553120-19">{</span><span class="s">&quot;visit:source&quot;</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="4050553120-19">}</span><span class="p" data-group-id="4050553120-17">]</span></code></pre></div>
 
     </div>
 
@@ -282,14 +282,14 @@ funnels, exploration and Google search terms.</li></ul><p>Returns an empty list 
   </a>
   <span class="text">Examples:</span>
 </h3>
-<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="2855916133-1">(</span><span class="s">&quot;visit:browser!=Chrome&quot;</span><span class="p" data-group-id="2855916133-1">)</span><span class="w">
-</span><span class="p" data-group-id="2855916133-2">[</span><span class="p" data-group-id="2855916133-3">[</span><span class="ss">:is_not</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;visit:browser&quot;</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="2855916133-4">[</span><span class="s">&quot;Chrome&quot;</span><span class="p" data-group-id="2855916133-4">]</span><span class="p" data-group-id="2855916133-3">]</span><span class="p" data-group-id="2855916133-2">]</span><span class="w">
+<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="6978120242-1">(</span><span class="s">&quot;visit:browser!=Chrome&quot;</span><span class="p" data-group-id="6978120242-1">)</span><span class="w">
+</span><span class="p" data-group-id="6978120242-2">[</span><span class="p" data-group-id="6978120242-3">[</span><span class="ss">:is_not</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;visit:browser&quot;</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="6978120242-4">[</span><span class="s">&quot;Chrome&quot;</span><span class="p" data-group-id="6978120242-4">]</span><span class="p" data-group-id="6978120242-3">]</span><span class="p" data-group-id="6978120242-2">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="2855916133-5">(</span><span class="s">~s([[&quot;is&quot;,&quot;visit:browser&quot;,[&quot;Chrome&quot;]]])</span><span class="p" data-group-id="2855916133-5">)</span><span class="w">
-</span><span class="p" data-group-id="2855916133-6">[</span><span class="p" data-group-id="2855916133-7">[</span><span class="ss">:is</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;visit:browser&quot;</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="2855916133-8">[</span><span class="s">&quot;Chrome&quot;</span><span class="p" data-group-id="2855916133-8">]</span><span class="p" data-group-id="2855916133-7">]</span><span class="p" data-group-id="2855916133-6">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="6978120242-5">(</span><span class="s">~s([[&quot;is&quot;,&quot;visit:browser&quot;,[&quot;Chrome&quot;]]])</span><span class="p" data-group-id="6978120242-5">)</span><span class="w">
+</span><span class="p" data-group-id="6978120242-6">[</span><span class="p" data-group-id="6978120242-7">[</span><span class="ss">:is</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;visit:browser&quot;</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="6978120242-8">[</span><span class="s">&quot;Chrome&quot;</span><span class="p" data-group-id="6978120242-8">]</span><span class="p" data-group-id="6978120242-7">]</span><span class="p" data-group-id="6978120242-6">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="2855916133-9">(</span><span class="no">nil</span><span class="p" data-group-id="2855916133-9">)</span><span class="w">
-</span><span class="p" data-group-id="2855916133-10">[</span><span class="p" data-group-id="2855916133-10">]</span></code></pre>
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_filters</span><span class="p" data-group-id="6978120242-9">(</span><span class="no">nil</span><span class="p" data-group-id="6978120242-9">)</span><span class="w">
+</span><span class="p" data-group-id="6978120242-10">[</span><span class="p" data-group-id="6978120242-10">]</span></code></pre>
   </section>
 </section>
 <section class="detail" id="parse_include/1">
@@ -315,11 +315,11 @@ funnels, exploration and Google search terms.</li></ul><p>Returns an empty list 
   </a>
   <span class="text">Examples:</span>
 </h3>
-<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="1889384898-1">(</span><span class="no">nil</span><span class="p" data-group-id="1889384898-1">)</span><span class="w">
-</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="1889384898-2">(</span><span class="p" data-group-id="1889384898-2">)</span><span class="w">
+<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="8271087949-1">(</span><span class="no">nil</span><span class="p" data-group-id="8271087949-1">)</span><span class="w">
+</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="8271087949-2">(</span><span class="p" data-group-id="8271087949-2">)</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="1889384898-3">(</span><span class="s">~s({&quot;total_rows&quot;: true})</span><span class="p" data-group-id="1889384898-3">)</span><span class="w">
-</span><span class="nc">Map</span><span class="o">.</span><span class="n">merge</span><span class="p" data-group-id="1889384898-4">(</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="1889384898-5">(</span><span class="p" data-group-id="1889384898-5">)</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="1889384898-6">%{</span><span class="ss">total_rows</span><span class="p">:</span><span class="w"> </span><span class="no">true</span><span class="p" data-group-id="1889384898-6">}</span><span class="p" data-group-id="1889384898-4">)</span></code></pre>
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">Plausible.Stats.Legacy.QueryBuilder</span><span class="o">.</span><span class="n">parse_include</span><span class="p" data-group-id="8271087949-3">(</span><span class="s">~s({&quot;total_rows&quot;: true})</span><span class="p" data-group-id="8271087949-3">)</span><span class="w">
+</span><span class="nc">Map</span><span class="o">.</span><span class="n">merge</span><span class="p" data-group-id="8271087949-4">(</span><span class="nc">Plausible.Stats.Query.ApiParser</span><span class="o">.</span><span class="n">default_include</span><span class="p" data-group-id="8271087949-5">(</span><span class="p" data-group-id="8271087949-5">)</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="8271087949-6">%{</span><span class="ss">total_rows</span><span class="p">:</span><span class="w"> </span><span class="no">true</span><span class="p" data-group-id="8271087949-6">}</span><span class="p" data-group-id="8271087949-4">)</span></code></pre>
   </section>
 </section>
 <section class="detail" id="parse_order_by/1">
@@ -345,29 +345,29 @@ funnels, exploration and Google search terms.</li></ul><p>Returns an empty list 
   </a>
   <span class="text">Examples:</span>
 </h3>
-<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-1">(</span><span class="no">nil</span><span class="p" data-group-id="2713497602-1">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-2">[</span><span class="p" data-group-id="2713497602-2">]</span><span class="w">
+<pre><code class="makeup elixir" translate="no"><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-1">(</span><span class="no">nil</span><span class="p" data-group-id="4050553120-1">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-2">[</span><span class="p" data-group-id="4050553120-2">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-3">(</span><span class="s">&quot;&quot;</span><span class="p" data-group-id="2713497602-3">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-4">[</span><span class="p" data-group-id="2713497602-4">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-3">(</span><span class="s">&quot;&quot;</span><span class="p" data-group-id="4050553120-3">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-4">[</span><span class="p" data-group-id="4050553120-4">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-5">(</span><span class="s">&quot;0&quot;</span><span class="p" data-group-id="2713497602-5">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-6">[</span><span class="p" data-group-id="2713497602-6">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-5">(</span><span class="s">&quot;0&quot;</span><span class="p" data-group-id="4050553120-5">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-6">[</span><span class="p" data-group-id="4050553120-6">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-7">(</span><span class="s">&quot;[}&quot;</span><span class="p" data-group-id="2713497602-7">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-8">[</span><span class="p" data-group-id="2713497602-8">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-7">(</span><span class="s">&quot;[}&quot;</span><span class="p" data-group-id="4050553120-7">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-8">[</span><span class="p" data-group-id="4050553120-8">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-9">(</span><span class="s">~s({&quot;any&quot;:&quot;object&quot;})</span><span class="p" data-group-id="2713497602-9">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-10">[</span><span class="p" data-group-id="2713497602-10">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-9">(</span><span class="s">~s({&quot;any&quot;:&quot;object&quot;})</span><span class="p" data-group-id="4050553120-9">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-10">[</span><span class="p" data-group-id="4050553120-10">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-11">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;invalid&quot;]])</span><span class="p" data-group-id="2713497602-11">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-12">[</span><span class="p" data-group-id="2713497602-12">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-11">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;invalid&quot;]])</span><span class="p" data-group-id="4050553120-11">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-12">[</span><span class="p" data-group-id="4050553120-12">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-13">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="2713497602-13">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-14">[</span><span class="p" data-group-id="2713497602-15">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="2713497602-15">}</span><span class="p" data-group-id="2713497602-14">]</span><span class="w">
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-13">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="4050553120-13">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-14">[</span><span class="p" data-group-id="4050553120-15">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="4050553120-15">}</span><span class="p" data-group-id="4050553120-14">]</span><span class="w">
 
-</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="2713497602-16">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;asc&quot;],[&quot;visit:source&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="2713497602-16">)</span><span class="w">
-</span><span class="p" data-group-id="2713497602-17">[</span><span class="p" data-group-id="2713497602-18">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:asc</span><span class="p" data-group-id="2713497602-18">}</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="2713497602-19">{</span><span class="s">&quot;visit:source&quot;</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="2713497602-19">}</span><span class="p" data-group-id="2713497602-17">]</span></code></pre>
+</span><span class="gp unselectable">iex&gt; </span><span class="nc">QueryBuilder</span><span class="o">.</span><span class="n">parse_order_by</span><span class="p" data-group-id="4050553120-16">(</span><span class="s">~s([[&quot;visitors&quot;,&quot;asc&quot;],[&quot;visit:source&quot;,&quot;desc&quot;]])</span><span class="p" data-group-id="4050553120-16">)</span><span class="w">
+</span><span class="p" data-group-id="4050553120-17">[</span><span class="p" data-group-id="4050553120-18">{</span><span class="ss">:visitors</span><span class="p">,</span><span class="w"> </span><span class="ss">:asc</span><span class="p" data-group-id="4050553120-18">}</span><span class="p">,</span><span class="w"> </span><span class="p" data-group-id="4050553120-19">{</span><span class="s">&quot;visit:source&quot;</span><span class="p">,</span><span class="w"> </span><span class="ss">:desc</span><span class="p" data-group-id="4050553120-19">}</span><span class="p" data-group-id="4050553120-17">]</span></code></pre>
   </section>
 </section>
 
