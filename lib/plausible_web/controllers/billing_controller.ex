@@ -155,7 +155,7 @@ defmodule PlausibleWeb.BillingController do
     if subscription && subscription.type == :billing &&
          Plausible.Billing.Subscriptions.resumable?(subscription) do
       case Plausible.Billing.PaddleBilling.api().create_portal_session(
-             team.billing_customer_id,
+             subscription.billing_customer_id,
              subscription.billing_subscription_id
            ) do
         {:ok, %{"urls" => %{"subscriptions" => [%{^destination => url}]}}} ->
