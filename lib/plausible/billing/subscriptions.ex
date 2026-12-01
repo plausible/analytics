@@ -1,8 +1,6 @@
 defmodule Plausible.Billing.Subscriptions do
   @moduledoc false
 
-  use PlausibleWeb.VerifiedRoutes
-
   require Plausible.Billing.Subscription.Status
   alias Plausible.Billing.Subscription
 
@@ -47,28 +45,5 @@ defmodule Plausible.Billing.Subscriptions do
       Subscription.Status.past_due(),
       Subscription.Status.paused()
     ])
-  end
-
-  # The Paddle portal link wrappers assume that subscriptions
-  # are always resolved in the scope of the current web session,
-  # where context already contains the relevant team and, by extension,
-  # the associated, last subscription.
-
-  @spec cancel_url(Subscription.t()) :: String.t() | nil
-  def cancel_url(%{type: :billing} = _subscription) do
-    ~p"/billing/portal/cancel_subscription"
-  end
-
-  def cancel_url(subscription) do
-    subscription.cancel_url
-  end
-
-  @spec update_url(Subscription.t()) :: String.t() | nil
-  def update_url(%{type: :billing} = _subscription) do
-    ~p"/billing/portal/update_subscription_payment_method"
-  end
-
-  def update_url(subscription) do
-    subscription.update_url
   end
 end
