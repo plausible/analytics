@@ -150,13 +150,7 @@ defmodule PlausibleWeb.MCP.MCPController do
       {:ok, tool} ->
         case Tools.call(conn, tool, params["arguments"]) do
           {:ok, value, conn} ->
-            conn =
-              Protocol.success_response(conn, id, %{
-                content: [Protocol.text_content(value)],
-                isError: false
-              })
-
-            {conn, true}
+            tool_response(conn, id, value, false)
 
           {:insufficient_scope, scope} ->
             Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
@@ -175,14 +169,7 @@ defmodule PlausibleWeb.MCP.MCPController do
           # that the model can relay to the user.
           {:error, code, message, conn} ->
             Plausible.OpenTelemetry.add_error_attribute(code)
-
-            conn =
-              Protocol.success_response(conn, id, %{
-                content: [Protocol.text_content(message)],
-                isError: true
-              })
-
-            {conn, false}
+            tool_response(conn, id, message, true)
         end
 
       :error ->
@@ -192,6 +179,16 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp dispatch(conn, %Request{id: id}, legacy?) do
     {Protocol.error_response(conn, id, Protocol.method_not_found(), legacy?), false}
+  end
+
+  defp tool_response(conn, id, text, error?) do
+    conn =
+      Protocol.success_response(conn, id, %{
+        content: [Protocol.text_content(text)],
+        isError: error?
+      })
+
+    {conn, not error?}
   end
 
   defp legacy_dispatch(conn, %Request{method: "initialize", id: id, params: params}) do
