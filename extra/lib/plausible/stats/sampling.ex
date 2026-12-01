@@ -54,24 +54,26 @@ defmodule Plausible.Stats.Sampling do
   end
 
   defp decide_sample_rate(site, query) do
+    scope = Query.to_scope(query)
+
     if Plausible.Sites.consolidated?(site) and not Enum.empty?(query.consolidated_site_ids) do
       query.consolidated_site_ids
       |> SamplingCache.consolidated_get()
-      |> fractional_sample_rate(query)
+      |> fractional_sample_rate(scope)
     else
       site.id
       |> SamplingCache.get()
-      |> fractional_sample_rate(query)
+      |> fractional_sample_rate(scope)
     end
   end
 
-  def fractional_sample_rate(nil = _traffic_30_day, _query),
+  def fractional_sample_rate(nil = _traffic_30_day, _scope),
     do: nil
 
-  def fractional_sample_rate(traffic_30_day, query) do
-    duration = queried_duration_days(Query.to_scope(query))
+  def fractional_sample_rate(traffic_30_day, %QueryScope{} = scope) do
+    duration = queried_duration_days(scope)
 
-    estimated_traffic = estimate_traffic(traffic_30_day, duration, query)
+    estimated_traffic = estimate_traffic(traffic_30_day, duration, scope)
 
     fraction =
       if(estimated_traffic > 0,
@@ -102,11 +104,11 @@ defmodule Plausible.Stats.Sampling do
 
   defp min_sample_rate(), do: 0.013
 
-  defp estimate_traffic(traffic_30_day, duration, %Query{} = query) do
+  defp estimate_traffic(traffic_30_day, duration, %QueryScope{} = scope) do
     daily_traffic =
-      traffic_30_day / days_of_traffic_in_30d_window(query.now, query.site_native_stats_start_at)
+      traffic_30_day / days_of_traffic_in_30d_window(scope.now, scope.site_native_stats_start_at)
 
-    estimate_by_filters(daily_traffic * duration, query.filters)
+    estimate_by_filters(daily_traffic * duration, scope.filters)
   end
 
   defp days_of_traffic_in_30d_window(now, native_stats_start_at) do
