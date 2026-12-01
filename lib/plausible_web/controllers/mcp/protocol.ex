@@ -3,10 +3,9 @@ defmodule PlausibleWeb.MCP.Protocol do
   The rules and the wire format of the Model Context Protocol (MCP).
   """
 
-  import Plug.Conn, only: [get_req_header: 2]
+  import Plug.Conn, only: [get_req_header: 2, put_resp_content_type: 2, resp: 3]
 
   alias PlausibleWeb.MCP.Message.Request
-  alias PlausibleWeb.MCP.Response
 
   defmodule Error do
     @moduledoc false
@@ -46,14 +45,19 @@ defmodule PlausibleWeb.MCP.Protocol do
     if requested in @legacy_versions, do: requested, else: hd(@legacy_versions)
   end
 
-  def success_response(id, result),
-    do: %Response{status: 200, body: success_response_body(id, result)}
+  def success_response(conn, id, result),
+    do: json_resp(conn, 200, success_response_body(id, result))
 
-  def error_response(id, %Error{} = error),
-    do: %Response{status: error.status, body: error_response_body(id, error)}
+  def error_response(conn, id, %Error{} = error, legacy?) do
+    status = if legacy?, do: 200, else: error.status
+    json_resp(conn, status, error_response_body(id, error))
+  end
 
-  def tool_success?(%Response{body: %{result: %{isError: false}}}), do: true
-  def tool_success?(%Response{}), do: false
+  def json_resp(conn, status, body) do
+    conn
+    |> put_resp_content_type("application/json")
+    |> resp(status, Phoenix.json_library().encode_to_iodata!(body))
+  end
 
   def invalid_request, do: %Error{status: 400, code: -32_600, message: "Invalid Request"}
   def method_not_found, do: %Error{status: 404, code: -32_601, message: "Method not found"}
