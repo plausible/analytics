@@ -22,7 +22,7 @@ defmodule Plausible.Stats.Sampling do
 
   import Ecto.Query
 
-  alias Plausible.Stats.{Query, SamplingCache}
+  alias Plausible.Stats.{Query, QueryScope, SamplingCache}
 
   def default_sample_threshold(), do: @default_sample_threshold
 
@@ -69,7 +69,7 @@ defmodule Plausible.Stats.Sampling do
     do: nil
 
   def fractional_sample_rate(traffic_30_day, query) do
-    duration = queried_duration_days(query)
+    duration = queried_duration_days(Query.to_scope(query))
 
     estimated_traffic = estimate_traffic(traffic_30_day, duration, query)
 
@@ -93,8 +93,10 @@ defmodule Plausible.Stats.Sampling do
   begin date (traffic before that isn't queried, so it shouldn't figure in the
   traffic estimation).
   """
-  def queried_duration_days(%Query{} = query) do
-    {first, last} = Plausible.Stats.Time.utc_boundaries(query)
+  def queried_duration_days(%QueryScope{} = scope) do
+    {first, last} =
+      Plausible.Stats.Time.utc_boundaries(scope.utc_time_range, scope.site_native_stats_start_at)
+
     days_in_range(first, last)
   end
 

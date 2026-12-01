@@ -11,26 +11,26 @@ defmodule Plausible.Stats.SamplingTest do
       test "handles 1 day range" do
         query = range_query(~D[2026-07-20], ~D[2026-07-20], ~N[2000-01-01 00:00:00])
 
-        assert queried_duration_days(query) == 1
+        assert queried_duration_days(Query.to_scope(query)) == 1
       end
 
       test "handles range in non-leap year" do
         query = range_query(~D[2025-01-01], ~D[2025-12-31], ~N[2000-01-01 00:00:00])
 
-        assert queried_duration_days(query) == 365
+        assert queried_duration_days(Query.to_scope(query)) == 365
       end
 
       test "handles range in leap year" do
         query = range_query(~D[2024-01-01], ~D[2024-12-31], ~N[2000-01-01 00:00:00])
 
-        assert queried_duration_days(query) == 366
+        assert queried_duration_days(Query.to_scope(query)) == 366
       end
 
       test "is clamped to the site's native stats start for a range extending beyond native stats start" do
         query = range_query(~D[2026-07-01], ~D[2026-07-10], ~N[2026-07-08 00:00:00])
 
         # Stats begin Jul 8, range ends Jul 10 -> Jul 8, 9, 10 = 3 days.
-        assert queried_duration_days(query) == 3
+        assert queried_duration_days(Query.to_scope(query)) == 3
       end
     end
 
