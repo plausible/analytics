@@ -410,6 +410,21 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
                  recorded_entries(team)
       end
 
+      test "records a tools/call of a super admin as not billable", %{
+        user: user,
+        team: team,
+        token: token
+      } do
+        patch_env(:super_admin_user_ids, [user.id])
+
+        conn = mcp_post(token, "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 200)["result"]["isError"] == false
+
+        assert [%Entry{tool: "list_sites", status: 200, billable: false}] =
+                 recorded_entries(team)
+      end
+
       test "records an invalid query as not billable", %{
         site: site,
         team: team,

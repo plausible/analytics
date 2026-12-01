@@ -6,14 +6,12 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
   The request is recorded under the team of `:current_credential`. A
   legacy key has no team, so it uses the team of the verified `:site`.
   Without a team, the request is recorded with team `0`. The verified
-  `:site` is recorded too, or `0` without one. A 2xx is billable, unless a
-  super admin made it.
+  `:site` is recorded too, or `0` without one. A 2xx response succeeded.
   """
 
   import Plug.Conn
 
   alias Plausible.ApiRequestLog
-  alias Plausible.Auth
 
   def init(opts), do: opts
 
@@ -30,7 +28,7 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
       operation: operation(conn),
       tool: conn.assigns[:tool],
       status: conn.status,
-      billable: conn.status in 200..299 and not Auth.super_admin?(credential.user_id),
+      succeeded: conn.status in 200..299,
       request_id: conn |> get_resp_header("x-request-id") |> List.first(),
       user_agent: conn |> get_req_header("user-agent") |> List.first("")
     })

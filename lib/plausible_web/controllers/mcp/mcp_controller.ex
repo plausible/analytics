@@ -29,12 +29,12 @@ defmodule PlausibleWeb.MCP.MCPController do
     with {:ok, message} <- Message.parse(conn.body_params),
          conn = assign_tool(conn, message),
          {:ok, conn} <- authorize_and_rate_limit(conn, message) do
-      {conn, billable?} =
+      {conn, succeeded?} =
         if Protocol.legacy?(conn, message),
           do: handle_legacy_message(conn, message),
           else: handle_message(conn, message)
 
-      record_request(conn, message, billable?)
+      record_request(conn, message, succeeded?)
       send_resp(conn)
     else
       {:error, :invalid_message} ->
@@ -85,7 +85,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   on_ee do
-    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, billable?) do
+    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, succeeded?) do
       Plausible.ApiRequestLog.record(%{
         team_id: grant.team_id,
         site_id: site_id(conn),
@@ -94,18 +94,18 @@ defmodule PlausibleWeb.MCP.MCPController do
         operation: message.method,
         tool: conn.assigns[:tool],
         status: conn.status,
-        billable: billable?,
+        succeeded: succeeded?,
         request_id: conn |> get_resp_header("x-request-id") |> List.first(),
         user_agent: conn |> get_req_header("user-agent") |> List.first("")
       })
     end
 
-    defp record_request(_conn, _message, _billable?), do: :ok
+    defp record_request(_conn, _message, _succeeded?), do: :ok
 
     defp site_id(%{assigns: %{site: site}}), do: site.id
     defp site_id(_conn), do: nil
   else
-    defp record_request(_conn, _message, _billable?), do: :ok
+    defp record_request(_conn, _message, _succeeded?), do: :ok
   end
 
   defp handle_message(conn, %Request{} = request) do
@@ -130,17 +130,17 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp handle_legacy_message(conn, %Notification{}) do
     case Protocol.validate_legacy_request(conn) do
-      :ok -> {resp(conn, 202, ""), false}
+      :ok -> {resp(conn, 202, ""), true}
       {:error, error} -> {Protocol.error_response(conn, nil, error, false), false}
     end
   end
 
   defp dispatch(conn, %Request{method: "server/discover", id: id}, _legacy?) do
-    {Protocol.success_response(conn, id, cacheable(discover_result())), false}
+    {Protocol.success_response(conn, id, cacheable(discover_result())), true}
   end
 
   defp dispatch(conn, %Request{method: "tools/list", id: id}, _legacy?) do
-    {Protocol.success_response(conn, id, cacheable(%{tools: Tools.list()})), false}
+    {Protocol.success_response(conn, id, cacheable(%{tools: Tools.list()})), true}
   end
 
   defp dispatch(conn, %Request{method: "tools/call", id: id, params: params}, legacy?) do
@@ -205,11 +205,11 @@ defmodule PlausibleWeb.MCP.MCPController do
         instructions: instructions()
       })
 
-    {conn, false}
+    {conn, true}
   end
 
   defp legacy_dispatch(conn, %Request{method: "ping", id: id}),
-    do: {Protocol.json_resp(conn, 200, %{jsonrpc: "2.0", id: id, result: %{}}), false}
+    do: {Protocol.json_resp(conn, 200, %{jsonrpc: "2.0", id: id, result: %{}}), true}
 
   # Legacy clients treat any non-2xx status as a transport error, so JSON-RPC errors go out with 200.
   defp legacy_dispatch(conn, request), do: dispatch(conn, request, true)

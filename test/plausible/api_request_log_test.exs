@@ -38,7 +38,7 @@ defmodule Plausible.ApiRequestLogTest do
             operation: "POST /api/v2/query",
             tool: "query_stats",
             status: 200,
-            billable: true,
+            succeeded: true,
             request_id: "F-request-id",
             user_agent: "python-requests/2.32.3"
           })
@@ -131,13 +131,50 @@ defmodule Plausible.ApiRequestLogTest do
         assert recorded_entries(team) == []
       end
 
-      test "records a 2xx that the caller marks as not billable", %{
+      test "records a 2xx that did not succeed as not billable", %{
         team: team,
         api_key: api_key
       } do
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, status: 200, billable: false))
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, status: 200, succeeded: false))
 
         assert [%Entry{status: 200, billable: false}] = recorded_entries(team)
+      end
+
+      test "records an MCP request other than tools/call as not billable", %{
+        user: user,
+        team: team
+      } do
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        :ok =
+          ApiRequestLog.record(
+            entry_attrs(team, grant, interface: :mcp, operation: "tools/list", tool: nil)
+          )
+
+        assert [%Entry{operation: "tools/list", billable: false}] = recorded_entries(team)
+      end
+
+      test "records an MCP tools/call as billable", %{user: user, team: team} do
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        :ok =
+          ApiRequestLog.record(
+            entry_attrs(team, grant, interface: :mcp, operation: "tools/call", tool: "list_sites")
+          )
+
+        assert [%Entry{operation: "tools/call", billable: true}] = recorded_entries(team)
+      end
+
+      test "records a request of a super admin as not billable", %{
+        user: user,
+        team: team,
+        api_key: api_key
+      } do
+        patch_env(:super_admin_user_ids, [user.id])
+
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
+
+        assert [%Entry{billable: false}] = recorded_entries(team)
       end
 
       test "logs the error and returns :ok when recording fails", %{
@@ -185,7 +222,7 @@ defmodule Plausible.ApiRequestLogTest do
         operation: "POST /api/v2/query",
         tool: "query_stats",
         status: 200,
-        billable: true,
+        succeeded: true,
         request_id: "F-request-id",
         user_agent: "python-requests/2.32.3"
       })
