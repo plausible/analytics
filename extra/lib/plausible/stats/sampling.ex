@@ -29,9 +29,6 @@ defmodule Plausible.Stats.Sampling do
   @spec add_query_hint(Ecto.Query.t(), Plausible.Stats.Query.t()) :: Ecto.Query.t()
   def add_query_hint(%Ecto.Query{} = db_query, %Plausible.Stats.Query{} = query) do
     case query.sample_rate do
-      :no_sampling ->
-        db_query
-
       nil ->
         db_query
 
@@ -69,7 +66,7 @@ defmodule Plausible.Stats.Sampling do
   end
 
   def fractional_sample_rate(nil = _traffic_30_day, _query),
-    do: :no_sampling
+    do: nil
 
   def fractional_sample_rate(traffic_30_day, query) do
     duration = queried_duration_days(query)
@@ -84,9 +81,9 @@ defmodule Plausible.Stats.Sampling do
 
     cond do
       # Don't sample small time ranges
-      duration < 1 -> :no_sampling
+      duration < 1 -> nil
       # If sampling doesn't have a significant effect, don't sample
-      fraction > 0.4 -> :no_sampling
+      fraction > 0.4 -> nil
       true -> max(fraction, min_sample_rate())
     end
   end

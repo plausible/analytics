@@ -36,18 +36,18 @@ defmodule Plausible.Stats.SamplingTest do
 
     describe "&fractional_sample_rate/2 for date ranges of different lengths" do
       test "no traffic estimate" do
-        assert fractional_sample_rate(nil, query(30)) == :no_sampling
+        assert fractional_sample_rate(nil, query(30)) == nil
       end
 
       test "scales sampling rate according to query duration" do
         for n <- [1, 100, 1000, 10_000, 100_000, 1_000_000, 7_000_000] do
-          assert {n, fractional_sample_rate(n, query(1))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(5))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(10))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(15))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(30))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(60))} == {n, :no_sampling}
-          assert {n, fractional_sample_rate(n, query(100))} == {n, :no_sampling}
+          assert {n, fractional_sample_rate(n, query(1))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(5))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(10))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(15))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(30))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(60))} == {n, nil}
+          assert {n, fractional_sample_rate(n, query(100))} == {n, nil}
         end
 
         assert fractional_sample_rate(6_000_000, query(300)) == 0.17
@@ -56,25 +56,25 @@ defmodule Plausible.Stats.SamplingTest do
         assert fractional_sample_rate(7_500_000, query(900)) == 0.04
         assert fractional_sample_rate(7_500_000, query(2900)) == 0.013
 
-        assert fractional_sample_rate(@threshold * 2, query(30)) == :no_sampling
+        assert fractional_sample_rate(@threshold * 2, query(30)) == nil
         assert fractional_sample_rate(@threshold * 2, query(60)) == 0.25
         assert fractional_sample_rate(@threshold * 2, query(100)) == 0.15
 
-        assert fractional_sample_rate(@threshold * 5, query(1)) == :no_sampling
-        assert fractional_sample_rate(@threshold * 5, query(5)) == :no_sampling
-        assert fractional_sample_rate(@threshold * 5, query(10)) == :no_sampling
+        assert fractional_sample_rate(@threshold * 5, query(1)) == nil
+        assert fractional_sample_rate(@threshold * 5, query(5)) == nil
+        assert fractional_sample_rate(@threshold * 5, query(10)) == nil
         assert fractional_sample_rate(@threshold * 5, query(15)) == 0.40
         assert fractional_sample_rate(@threshold * 5, query(30)) == 0.20
         assert fractional_sample_rate(@threshold * 5, query(60)) == 0.10
         assert fractional_sample_rate(@threshold * 5, query(100)) == 0.06
 
-        assert fractional_sample_rate(@threshold * 15, query(2)) == :no_sampling
+        assert fractional_sample_rate(@threshold * 15, query(2)) == nil
         assert fractional_sample_rate(@threshold * 15, query(5)) == 0.40
         assert fractional_sample_rate(@threshold * 15, query(10)) == 0.20
       end
 
       test "short durations" do
-        assert fractional_sample_rate(@threshold * 15, query(1, unit: :hour)) == :no_sampling
+        assert fractional_sample_rate(@threshold * 15, query(1, unit: :hour)) == nil
       end
 
       test "very low sampling rate" do
@@ -95,7 +95,7 @@ defmodule Plausible.Stats.SamplingTest do
                ) == 0.32
 
         assert fractional_sample_rate(@threshold * 10, query(30, filters: [@filter, @filter])) ==
-                 :no_sampling
+                 nil
       end
     end
 
