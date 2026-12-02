@@ -273,6 +273,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert checkout["customData"] == %{"team_id" => team.id, "user_id" => user.id}
     end
 
+    @tag :skip_extra_billing_run
     test "disables the checkout when the enterprise plan has no Billing price", %{
       conn: conn,
       user: user
