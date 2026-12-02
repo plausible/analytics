@@ -19,10 +19,10 @@ defmodule Plausible.Stats.TableDecider do
     session_dims_in_filters? =
       query.filters
       |> dimensions_used_in_filters()
-      |> Enum.any?(&(dimension_partitioner(query, &1) == :session))
+      |> Enum.any?(&(dimension_partitioner(&1) == :session))
 
     session_dims? =
-      Enum.any?(query.dimensions, &(dimension_partitioner(query, &1) == :session))
+      Enum.any?(query.dimensions, &(dimension_partitioner(&1) == :session))
 
     session_dims? or session_dims_in_filters?
   end
@@ -30,7 +30,7 @@ defmodule Plausible.Stats.TableDecider do
   def sessions_join_events?(query) do
     query.filters
     |> dimensions_used_in_filters()
-    |> Enum.any?(&(dimension_partitioner(query, &1) == :event))
+    |> Enum.any?(&(dimension_partitioner(&1) == :event))
   end
 
   @doc """
@@ -43,10 +43,10 @@ defmodule Plausible.Stats.TableDecider do
   """
   def validate_no_metrics_dimensions_conflict(query) do
     %{event: event_only_metrics, session: session_only_metrics} =
-      partition(query.metrics, query, &metric_partitioner/2)
+      partition_metrics(query.metrics, query)
 
     %{event: event_only_dimensions, session: session_only_dimensions} =
-      partition(query.dimensions, query, &dimension_partitioner/2)
+      partition_dimensions(query.dimensions)
 
     conflicting_event_metrics = event_only_metrics -- @revenue_metrics
 
@@ -78,7 +78,7 @@ defmodule Plausible.Stats.TableDecider do
   end
 
   def session_only_dimensions(query) do
-    Enum.filter(query.dimensions, &(dimension_partitioner(query, &1) == :session))
+    Enum.filter(query.dimensions, &(dimension_partitioner(&1) == :session))
   end
 
   @type table_type() :: :events | :sessions
@@ -86,14 +86,14 @@ defmodule Plausible.Stats.TableDecider do
 
   @spec metric_split(list(metric()), Query.t()) :: list({table_type(), list(metric())})
   def metric_split(requested_metrics, query) do
-    metrics = partition(requested_metrics, query, &metric_partitioner/2)
+    metrics = partition_metrics(requested_metrics, query)
 
     filters =
       query.filters
       |> dimensions_used_in_filters()
-      |> partition(query, &dimension_partitioner/2)
+      |> partition_dimensions()
 
-    dimensions = partition(query.dimensions, query, &dimension_partitioner/2)
+    dimensions = partition_dimensions(query.dimensions)
 
     cond do
       # Only one table needs to be queried
@@ -177,21 +177,29 @@ defmodule Plausible.Stats.TableDecider do
   # Sample percentage is included in both tables if queried.
   defp metric_partitioner(_, :sample_percent), do: :sample_percent
 
-  defp dimension_partitioner(_, "event:" <> _), do: :event
-  defp dimension_partitioner(_, "visit:entry_page"), do: :session
-  defp dimension_partitioner(_, "visit:entry_page_hostname"), do: :session
-  defp dimension_partitioner(_, "visit:exit_page"), do: :session
-  defp dimension_partitioner(_, "visit:exit_page_hostname"), do: :session
+  defp dimension_partitioner("event:" <> _), do: :event
+  defp dimension_partitioner("visit:entry_page"), do: :session
+  defp dimension_partitioner("visit:entry_page_hostname"), do: :session
+  defp dimension_partitioner("visit:exit_page"), do: :session
+  defp dimension_partitioner("visit:exit_page_hostname"), do: :session
 
-  defp dimension_partitioner(_, "visit:" <> _), do: :either
+  defp dimension_partitioner("visit:" <> _), do: :either
 
-  defp dimension_partitioner(_, _), do: :either
+  defp dimension_partitioner(_), do: :either
 
-  @default %{event: [], session: [], either: [], other: [], sample_percent: []}
-  defp partition(values, query, partitioner) do
-    Enum.reduce(values, @default, fn value, acc ->
-      key = partitioner.(query, value)
-      Map.put(acc, key, Map.fetch!(acc, key) ++ [value])
+  @empty_dimension_partition %{event: [], session: [], either: []}
+  defp partition_dimensions(dimensions) do
+    Enum.reduce(dimensions, @empty_dimension_partition, fn dimension, acc ->
+      key = dimension_partitioner(dimension)
+      Map.put(acc, key, Map.fetch!(acc, key) ++ [dimension])
+    end)
+  end
+
+  @empty_metric_partition %{event: [], session: [], either: [], other: [], sample_percent: []}
+  defp partition_metrics(metrics, query) do
+    Enum.reduce(metrics, @empty_metric_partition, fn metric, acc ->
+      key = metric_partitioner(query, metric)
+      Map.put(acc, key, Map.fetch!(acc, key) ++ [metric])
     end)
   end
 
