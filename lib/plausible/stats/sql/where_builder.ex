@@ -4,10 +4,12 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
   """
 
   import Ecto.Query
-  import Plausible.Stats.Time, only: [utc_boundaries: 1]
+  import Plausible.Stats.Time, only: [utc_boundaries: 2]
   import Plausible.Stats.Filters.Utils, only: [page_regex: 1]
 
   use Plausible.Stats.SQL.Fragments
+
+  alias Plausible.Stats.{Query, QueryCore}
 
   require Logger
 
@@ -51,7 +53,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
 
   @doc "Builds WHERE clause for a given Query against sessions or events table"
   def build(table, query) do
-    base_condition = filter_site_time_range(table, query)
+    base_condition = filter_site_time_range(table, Query.to_core(query))
 
     query.filters
     |> Enum.map(&add_filter(table, query, &1))
@@ -72,27 +74,30 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     end
   end
 
-  defp filter_site_time_range(table, query) do
-    dynamic([], ^filter_site_id(query) and ^filter_time_range(table, query))
+  defp filter_site_time_range(table, %QueryCore{} = query_core) do
+    dynamic([], ^filter_site_id(query_core) and ^filter_time_range(table, query_core))
   end
 
-  defp filter_site_id(query) do
-    case query.consolidated_site_ids do
-      nil ->
-        dynamic([x], x.site_id == ^query.site_id)
+  defp filter_site_id(%QueryCore{site_ids: site_ids}) do
+    case site_ids do
+      [site_id] ->
+        dynamic([x], x.site_id == ^site_id)
 
-      [_ | _] = ids ->
+      [_, _ | _] = ids ->
         dynamic([x], fragment("? in ?", x.site_id, ^ids))
     end
   end
 
-  defp filter_time_range(:events, query) do
-    {first_datetime, last_datetime} = utc_boundaries(query)
+  defp filter_time_range(:events, query_core) do
+    {first_datetime, last_datetime} =
+      utc_boundaries(query_core.utc_time_range, query_core.site_native_stats_start_at)
+
     dynamic([e], e.timestamp >= ^first_datetime and e.timestamp <= ^last_datetime)
   end
 
-  defp filter_time_range(:sessions, query) do
-    {first_datetime, last_datetime} = utc_boundaries(query)
+  defp filter_time_range(:sessions, query_core) do
+    {first_datetime, last_datetime} =
+      utc_boundaries(query_core.utc_time_range, query_core.site_native_stats_start_at)
 
     # Counts each _active_ session in time range even if they started before
     dynamic(
@@ -135,7 +140,11 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
 
   defp add_filter(_table, query, [:has_done, filter]) do
     condition =
-      dynamic([], ^filter_site_time_range(:events, query) and ^add_filter(:events, query, filter))
+      dynamic(
+        [],
+        ^filter_site_time_range(:events, Query.to_core(query)) and
+          ^add_filter(:events, query, filter)
+      )
 
     dynamic(
       [t],
