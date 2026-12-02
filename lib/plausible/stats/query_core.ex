@@ -11,7 +11,9 @@ defmodule Plausible.Stats.QueryCore do
     :site_native_stats_start_at,
     :now,
     :filters,
-    :sample_rate
+    :sample_rate,
+    :timezone,
+    :input_date_range
   ]
 
   defstruct @enforce_keys

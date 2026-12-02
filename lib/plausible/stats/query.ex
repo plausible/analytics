@@ -121,7 +121,9 @@ defmodule Plausible.Stats.Query do
       site_native_stats_start_at: query.site_native_stats_start_at,
       now: query.now,
       filters: query.filters,
-      sample_rate: query.sample_rate
+      sample_rate: query.sample_rate,
+      timezone: query.timezone,
+      input_date_range: query.input_date_range
     }
   end
 

@@ -23,7 +23,9 @@ defmodule Plausible.Stats.FunnelQuery do
       site_native_stats_start_at: funnel_query.site_native_stats_start_at,
       now: funnel_query.now,
       filters: funnel_query.filters,
-      sample_rate: funnel_query.sample_rate
+      sample_rate: funnel_query.sample_rate,
+      timezone: funnel_query.timezone,
+      input_date_range: funnel_query.input_date_range
     }
   end
 end
