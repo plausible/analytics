@@ -5,5 +5,6 @@ defmodule Plausible.Stats.FunnelQuery.ParsedParams do
             input_date_range: nil,
             relative_date: nil,
             filters: [],
+            include: %Plausible.Stats.FunnelQuery.Include{},
             now: nil
 end
