@@ -273,6 +273,58 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @doc """
+  Previews switching the subscription to another price, prorated and billed
+  immediately. Returns the subscription as it would be after the change, with
+  `update_summary` and `recurring_transaction_details`.
+  """
+  @spec preview_subscription_price_change(String.t(), String.t()) ::
+          {:ok, map()} | {:error, any()}
+  def preview_subscription_price_change(subscription_id, price_id) do
+    subscription_id
+    |> subscription_url()
+    |> Path.join("/preview")
+    |> patch_subscription(price_change_params(price_id))
+  end
+
+  @doc """
+  Switches the subscription to another price, prorated and billed immediately.
+  Returns the updated subscription.
+  """
+  @spec change_subscription_price(String.t(), String.t()) :: {:ok, map()} | {:error, any()}
+  def change_subscription_price(subscription_id, price_id) do
+    subscription_id
+    |> subscription_url()
+    |> patch_subscription(price_change_params(price_id))
+  end
+
+  defp price_change_params(price_id) do
+    %{
+      items: [%{price_id: price_id, quantity: 1}],
+      proration_billing_mode: "prorated_immediately"
+    }
+  end
+
+  defp patch_subscription(url, params) do
+    case HTTPClient.impl().patch(url, req_headers(), params) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        {:ok, data}
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
+  defp subscription_url(subscription_id) when is_binary(subscription_id) do
+    Path.join([api_domain(), "/subscriptions", subscription_id])
+  end
+
   @spec create_portal_session(String.t(), String.t()) :: {:ok, map()} | {:error, any()}
   def create_portal_session(billing_customer_id, billing_subscription_id)
       when is_binary(billing_customer_id) and is_binary(billing_subscription_id) do

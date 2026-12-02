@@ -383,6 +383,60 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
     end
   end
 
+  describe "preview_subscription_price_change/2" do
+    test "previews the new price, prorated and billed immediately" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456/preview"
+
+        assert json_map(params) == %{
+                 "items" => [%{"price_id" => @price_id, "quantity" => 1}],
+                 "proration_billing_mode" => "prorated_immediately"
+               }
+
+        {:ok, ok(%{"id" => "sub_456", "update_summary" => %{}})}
+      end)
+
+      assert {:ok, %{"id" => "sub_456", "update_summary" => %{}}} =
+               Api.preview_subscription_price_change("sub_456", @price_id)
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:error, non_200(400, %{"error" => %{"code" => "bad_request"}})}
+      end)
+
+      assert {:error, %{"code" => "bad_request"}} =
+               Api.preview_subscription_price_change("sub_456", @price_id)
+    end
+  end
+
+  describe "change_subscription_price/2" do
+    test "switches the subscription to the new price, prorated and billed immediately" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456"
+
+        assert json_map(params) == %{
+                 "items" => [%{"price_id" => @price_id, "quantity" => 1}],
+                 "proration_billing_mode" => "prorated_immediately"
+               }
+
+        {:ok, ok(%{"id" => "sub_456", "status" => "active"})}
+      end)
+
+      assert {:ok, %{"id" => "sub_456", "status" => "active"}} =
+               Api.change_subscription_price("sub_456", @price_id)
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:error, non_200(400, %{"error" => %{"code" => "subscription_locked_pending_changes"}})}
+      end)
+
+      assert {:error, %{"code" => "subscription_locked_pending_changes"}} =
+               Api.change_subscription_price("sub_456", @price_id)
+    end
+  end
+
   describe "create_portal_session/2" do
     test "requests session portal for a particular customer and subscription IDs" do
       expect(Plausible.HTTPClient.Mock, :post, fn url, _headers, params ->
