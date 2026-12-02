@@ -39,6 +39,7 @@ defmodule Plausible.Stats.FunnelQuery.BuilderTest do
                timezone: "Europe/Tallinn",
                now: ^now,
                sample_rate: nil,
+               comparison_utc_time_range: nil,
                debug_metadata: %{foo: "bar"}
              } = funnel_query
 
@@ -57,6 +58,19 @@ defmodule Plausible.Stats.FunnelQuery.BuilderTest do
 
       assert funnel_query.utc_time_range ==
                DateTimeRange.new!(~U[2025-05-31 21:00:00Z], ~U[2025-06-01 20:59:59Z])
+    end
+
+    test "builds the comparison time range", %{site: site, funnel: funnel} do
+      assert {:ok, funnel_query} =
+               FunnelQuery.Builder.build(site,
+                 funnel_id: funnel.id,
+                 input_date_range: {:date_range, ~D[2026-01-08], ~D[2026-01-14]},
+                 include: %FunnelQuery.Include{compare: :previous_period},
+                 now: ~U[2026-01-20 12:00:00Z]
+               )
+
+      assert funnel_query.comparison_utc_time_range ==
+               DateTimeRange.new!(~U[2025-12-31 22:00:00Z], ~U[2026-01-07 21:59:59Z])
     end
 
     test "resolves segments in filters", %{site: site, funnel: funnel} do

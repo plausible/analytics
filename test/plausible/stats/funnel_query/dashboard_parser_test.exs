@@ -76,5 +76,29 @@ defmodule Plausible.Stats.FunnelQuery.DashboardParserTest do
       assert {:error, %QueryError{code: :invalid_filters}} =
                FunnelQuery.DashboardParser.parse(params)
     end
+
+    test "parses valid include.compare and include.compare_match_day_of_week" do
+      params =
+        Map.put(@base_params, "include", %{
+          "compare" => "previous_period",
+          "compare_match_day_of_week" => true
+        })
+
+      assert {:ok, %ParsedParams{include: include}} = FunnelQuery.DashboardParser.parse(params)
+
+      assert include == %FunnelQuery.Include{
+               compare: :previous_period,
+               compare_match_day_of_week: true
+             }
+    end
+
+    test "rejects an invalid include.compare" do
+      params = Map.put(@base_params, "include", %{"compare" => "foo"})
+
+      assert {:error, %QueryError{code: :invalid_include, message: message}} =
+               FunnelQuery.DashboardParser.parse(params)
+
+      assert message == "Invalid include.compare '\"foo\"'"
+    end
   end
 end

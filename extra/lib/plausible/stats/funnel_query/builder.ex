@@ -4,7 +4,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
   """
 
   alias Plausible.{Funnel, Funnels, Segments}
-  alias Plausible.Stats.{Filters, FunnelQuery, QueryError, QueryPeriod, Sampling}
+  alias Plausible.Stats.{Comparisons, Filters, FunnelQuery, QueryError, QueryPeriod, Sampling}
   alias Plausible.Stats.FunnelQuery.ParsedParams
 
   def build(site, params, debug_metadata \\ %{})
@@ -31,6 +31,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
             now
           ),
         filters: filters,
+        include: params.include,
         timezone: site.timezone,
         now: now,
         site_native_stats_start_at: site.native_stats_start_at,
@@ -39,7 +40,11 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
 
       sample_rate = Sampling.sample_rate(FunnelQuery.to_core(funnel_query))
 
-      {:ok, struct!(funnel_query, sample_rate: sample_rate)}
+      {:ok,
+       struct!(funnel_query,
+         sample_rate: sample_rate,
+         comparison_utc_time_range: comparison_utc_time_range(funnel_query)
+       )}
     end
   end
 
@@ -115,4 +120,14 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
   end
 
   defp validate_not_realtime(_input_date_range), do: :ok
+
+  defp comparison_utc_time_range(%FunnelQuery{include: %{compare: nil}}), do: nil
+
+  defp comparison_utc_time_range(%FunnelQuery{include: include} = funnel_query) do
+    Comparisons.get_comparison_utc_time_range(
+      FunnelQuery.to_core(funnel_query),
+      include.compare,
+      include.compare_match_day_of_week
+    )
+  end
 end
