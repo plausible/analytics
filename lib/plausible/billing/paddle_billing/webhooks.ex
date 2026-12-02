@@ -112,30 +112,30 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   defp process(_kind, _event), do: {:error, :invalid_event}
 
   defp lock_team_or_user(kind, data, attrs) do
-    if lock_id = id_to_lock(kind, data, attrs) do
-      Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [lock_id])
+    if entity = entity_to_lock(kind, data, attrs) do
+      Plausible.Billing.lock_team_or_user(entity)
     end
 
     :ok
   end
 
-  defp id_to_lock(:created, %{"custom_data" => %{} = custom_data}, _attrs) do
+  defp entity_to_lock(:created, %{"custom_data" => %{} = custom_data}, _attrs) do
     team_id = parse_id(custom_data["team_id"])
     user_id = parse_id(custom_data["user_id"])
 
     case {team_id, user_id} do
       {nil, nil} -> nil
-      {nil, user_id} -> "paddle_billing_user:#{user_id}"
-      {team_id, _} -> "paddle_billing_team:#{team_id}"
+      {nil, user_id} -> {:user, user_id}
+      {team_id, _} -> {:team, team_id}
     end
   end
 
-  defp id_to_lock(:created, _data, _attrs), do: nil
+  defp entity_to_lock(:created, _data, _attrs), do: nil
 
-  defp id_to_lock(:updated, _data, attrs) do
+  defp entity_to_lock(:updated, _data, attrs) do
     case find_existing(:updated, attrs.billing_subscription_id) do
-      {:ok, %Subscription{team_id: team_id}} -> "paddle_billing_team:#{team_id}"
-      {:ok, {:replaced, team_id}} -> "paddle_billing_team:#{team_id}"
+      {:ok, %Subscription{team_id: team_id}} -> {:team, team_id}
+      {:ok, {:replaced, team_id}} -> {:team, team_id}
       {:error, :subscription_not_found} -> nil
     end
   end

@@ -427,4 +427,14 @@ defmodule Plausible.TestUtils do
     |> Map.put(:secret_key_base, secret_key_base())
     |> Plug.Conn.put_req_header("x-forwarded-for", random_ip())
   end
+
+  # Locks last until the end of the transaction, which is the test's transaction.
+  def advisory_locks() do
+    %{rows: [[count]]} =
+      Repo.query!(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+      )
+
+    count
+  end
 end

@@ -355,6 +355,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
         end)
 
         assert {:ok, _} = Teams.Billing.change_plan(team, new_plan.yearly_product_id)
+        assert advisory_locks() == 1
 
         assert %Subscription{
                  billing_price_id: ^new_price_id,

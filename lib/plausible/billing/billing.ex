@@ -7,6 +7,8 @@ defmodule Plausible.Billing do
   use Plausible
   use Plausible.Repo
 
+  alias Plausible.Auth
+
   alias Plausible.Billing.{
     EnterprisePlan,
     PaddleBilling,
@@ -17,6 +19,11 @@ defmodule Plausible.Billing do
     Subscriptions,
     SubscriptionState
   }
+
+  alias Plausible.Teams
+
+  @team_lock_prefix "paddle_billing_team:"
+  @user_lock_prefix "paddle_billing_user:"
 
   defmacro allowed_roles(), do: [:owner, :billing]
 
@@ -137,6 +144,29 @@ defmodule Plausible.Billing do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  @spec lock_team_or_user({:team | :user, pos_integer()} | Teams.Team.t() | Auth.User.t()) :: :ok
+  def lock_team_or_user(team_or_user) do
+    id =
+      case team_or_user do
+        {_, id} when is_integer(id) and id > 0 -> id
+        %{id: id} when is_integer(id) and id > 0 -> id
+      end
+
+    prefix =
+      case team_or_user do
+        {:team, _} -> @team_lock_prefix
+        %Teams.Team{} -> @team_lock_prefix
+        {:user, _} -> @user_lock_prefix
+        %Auth.User{} -> @user_lock_prefix
+      end
+
+    lock_id = prefix <> to_string(id)
+
+    Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [lock_id])
+
+    :ok
   end
 
   # Same shape as the Paddle Classic preview, which the preview page renders.

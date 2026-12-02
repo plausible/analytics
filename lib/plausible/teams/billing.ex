@@ -87,27 +87,31 @@ defmodule Plausible.Teams.Billing do
   # The `subscription.updated` webhook brings the same change. Applying the
   # API response now shows the new plan without waiting for it.
   defp do_change_plan(%Subscription{type: :billing} = subscription, new_plan_id) do
-    with {:ok, price_id} <- Plausible.Billing.billing_price_id(subscription.team_id, new_plan_id),
-         {:ok, data} <-
-           PaddleBilling.api().change_subscription_price(
-             subscription.billing_subscription_id,
-             price_id
-           ),
-         {:ok, attrs} <-
-           PaddleBilling.Webhooks.subscription_attrs(data, NaiveDateTime.utc_now()) do
-      PaddleBilling.Subscription
-      |> Repo.get!(subscription.id)
-      |> PaddleBilling.Subscription.changeset(
-        Map.take(attrs, [
-          :billing_product_id,
-          :billing_price_id,
-          :billing_interval,
-          :next_bill_amount,
-          :next_bill_date
-        ])
-      )
-      |> Repo.update()
-    end
+    Repo.transact(fn ->
+      with {:ok, price_id} <-
+             Plausible.Billing.billing_price_id(subscription.team_id, new_plan_id),
+           :ok <- Plausible.Billing.lock_team_or_user({:team, subscription.team_id}),
+           {:ok, data} <-
+             PaddleBilling.api().change_subscription_price(
+               subscription.billing_subscription_id,
+               price_id
+             ),
+           {:ok, attrs} <-
+             PaddleBilling.Webhooks.subscription_attrs(data, NaiveDateTime.utc_now()) do
+        PaddleBilling.Subscription
+        |> Repo.get!(subscription.id)
+        |> PaddleBilling.Subscription.changeset(
+          Map.take(attrs, [
+            :billing_product_id,
+            :billing_price_id,
+            :billing_interval,
+            :next_bill_amount,
+            :next_bill_date
+          ])
+        )
+        |> Repo.update()
+      end
+    end)
   end
 
   defp do_change_plan(subscription, new_plan_id) do
