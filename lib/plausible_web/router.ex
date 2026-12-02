@@ -342,7 +342,7 @@ defmodule PlausibleWeb.Router do
     } do
     pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
 
-    post "/query", ExternalQueryApiController, :query
+    post "/query", ExternalQueryApiController, :query, assigns: %{tool: "query_stats"}
   end
 
   scope "/api/docs", PlausibleWeb.Api do
@@ -362,7 +362,7 @@ defmodule PlausibleWeb.Router do
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        get "/", ExternalSitesController, :index
+        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
         get "/teams", ExternalSitesController, :teams_index
 
         scope assigns: %{api_context: :site} do
@@ -614,6 +614,7 @@ defmodule PlausibleWeb.Router do
     get "/billing/upgrade-to-enterprise-plan", BillingController, :upgrade_to_enterprise_plan
     get "/billing/upgrade-success", BillingController, :upgrade_success
     get "/billing/subscription/ping", BillingController, :ping_subscription
+    get "/billing/portal/:destination", BillingController, :redirect_billing_portal
 
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [:app_layout, PlausibleWeb.RequireAccountPlug]

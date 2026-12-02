@@ -1354,6 +1354,38 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert html_response(conn2, 200) =~ "has already been taken"
     end
 
+    # Retrying after a failed attempt used to crash with a `400` because no radio button
+    # was checked on the re-rendered form, so the next submit had no `type` param.
+    for type <- ["stats_api", "sites_api"] do
+      @tag :ee_only
+      test "keeps the #{type} key type selected when the form is re-rendered after an error",
+           %{conn: conn, user: user} do
+        subscribe_to_enterprise_plan(user,
+          features: [Plausible.Billing.Feature.StatsAPI, Plausible.Billing.Feature.SitesAPI]
+        )
+
+        new_site(owner: user)
+
+        params = %{
+          "api_key" => %{"name" => "duplicate", "key" => "swordfish", "type" => unquote(type)}
+        }
+
+        assert conn |> post(~p"/settings/api-keys", params) |> redirected_to(302)
+
+        html = conn |> post(~p"/settings/api-keys", params) |> html_response(200)
+
+        assert html =~ "has already been taken"
+
+        selected_types =
+          html
+          |> LazyHTML.from_document()
+          |> find(~s|input[type="radio"][name="api_key[type]"][checked]|)
+          |> LazyHTML.attribute("value")
+
+        assert selected_types == [unquote(type)]
+      end
+    end
+
     test "can't create api key into another site", %{conn: conn, user: me} do
       _my_site = new_site(owner: me)
       other_user = new_user()

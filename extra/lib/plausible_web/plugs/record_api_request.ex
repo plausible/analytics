@@ -8,14 +8,9 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
   Without a team, the request is recorded with team `0`. The verified
   `:site` is recorded too, or `0` without one. A 2xx is billable, unless a
   super admin made it.
-
-  Recording is best-effort. A failure is logged and never changes the
-  response.
   """
 
   import Plug.Conn
-
-  require Logger
 
   alias Plausible.ApiRequestLog
   alias Plausible.Auth
@@ -33,6 +28,7 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
       credential: credential,
       interface: :rest,
       operation: operation(conn),
+      tool: conn.assigns[:tool],
       status: conn.status,
       billable: conn.status in 200..299 and not Auth.super_admin?(credential.user_id),
       request_id: conn |> get_resp_header("x-request-id") |> List.first(),
@@ -40,11 +36,6 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
     })
 
     conn
-  rescue
-    e ->
-      log = "Failed to record API request:\n\n  " <> Exception.format(:error, e, __STACKTRACE__)
-      Logger.error(log, crash_reason: {e, __STACKTRACE__})
-      conn
   end
 
   defp record(conn), do: conn

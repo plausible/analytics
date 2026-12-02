@@ -1,11 +1,20 @@
 defmodule PlausibleWeb.BillingControllerTest do
   use PlausibleWeb.ConnCase, async: true
 
+  import Mox
+
   require Plausible.Billing.Subscription.Status
+
   alias Plausible.Billing.Subscription
 
   @v4_growth_plan "857097"
   @v4_business_plan "857105"
+
+  setup :verify_on_exit!
+
+  setup %{test_pid: test_pid} do
+    Plausible.Test.Support.Sentry.setup(test_pid)
+  end
 
   describe "GET /choose-plan" do
     setup [:create_user, :log_in]
@@ -382,6 +391,121 @@ defmodule PlausibleWeb.BillingControllerTest do
                "theme" => "none"
              } == get_paddle_checkout_params(find(doc, "#paddle-button"))
     end
+  end
+
+  describe "GET /billing/portal/:destination" do
+    setup [:create_user, :log_in]
+
+    for {destination, url} <- [
+          {"cancel_subscription", "https://example.com/cancel"},
+          {"update_subscription_payment_method", "https://example.com/update"}
+        ] do
+      test "redirects to Billing portal for active Billing subscription for #{destination}", %{
+        conn: conn,
+        user: user
+      } do
+        plan = plan(4, :growth, 10_000)
+        subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+        {:ok, team} = Plausible.Teams.get_by_owner(user)
+        subscription = Plausible.Teams.Billing.get_subscription(team)
+
+        expect(Plausible.HTTPClient.Mock, :post, fn url, _headers, params ->
+          assert url ==
+                   "https://sandbox-api.paddle.com/customers/#{team.billing_customer_id}/portal-sessions"
+
+          assert json_map(params) == %{
+                   "subscription_ids" => [subscription.billing_subscription_id]
+                 }
+
+          {:ok,
+           %Finch.Response{
+             status: 201,
+             headers: [{"content-type", "application/json"}],
+             body: %{
+               "data" => %{
+                 "urls" => %{
+                   "subscriptions" => [
+                     %{
+                       "cancel_subscription" => "https://example.com/cancel",
+                       "update_subscription_payment_method" => "https://example.com/update"
+                     }
+                   ]
+                 }
+               },
+               "meta" => %{}
+             }
+           }}
+        end)
+
+        conn = get(conn, ~p"/billing/portal/#{unquote(destination)}")
+
+        assert redirected_to(conn, 302) == unquote(url)
+      end
+    end
+
+    test "redirects with error on failed API fetch", %{conn: conn, user: user} do
+      plan = plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+
+      expect(Plausible.HTTPClient.Mock, :post, fn _url, _headers, _params ->
+        {:error,
+         Plausible.HTTPClient.Non200Error.new(%Finch.Response{
+           status: 403,
+           headers: [{"content-type", "application/json"}],
+           body: %{"error" => %{"code" => "forbidden"}}
+         })}
+      end)
+
+      conn = get(conn, ~p"/billing/portal/cancel_subscription")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
+
+      assert length(Sentry.Test.pop_sentry_reports()) == 1
+    end
+
+    @tag :skip_extra_billing_run
+    test "redirects with error on Classic subscription", %{conn: conn, user: user} do
+      subscribe_to_growth_plan(user)
+
+      conn = get(conn, ~p"/billing/portal/cancel_subscription")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "No active subscription"
+    end
+
+    test "redirects with error on inactive subscription", %{conn: conn, user: user} do
+      plan = plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+      {:ok, team} = Plausible.Teams.get_by_owner(user)
+      subscription = Plausible.Teams.Billing.get_subscription(team)
+
+      Plausible.Billing.PaddleBilling.Subscription
+      |> Plausible.Repo.get_by!(billing_subscription_id: subscription.billing_subscription_id)
+      |> Ecto.Changeset.change(status: :deleted)
+      |> Plausible.Repo.update!()
+
+      conn = get(conn, ~p"/billing/portal/cancel_subscription")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "No active subscription"
+    end
+
+    test "redirects with error on no subscription", %{conn: conn} do
+      conn = get(conn, ~p"/billing/portal/cancel_subscription")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "No active subscription"
+    end
+  end
+
+  defp json_map(params), do: params |> Jason.encode!() |> Jason.decode!()
+
+  defp plan(generation, kind, limit) do
+    Enum.find(
+      Plausible.Billing.Plans.all(),
+      &(&1.generation == generation and &1.kind == kind and &1.monthly_pageview_limit == limit)
+    )
   end
 
   defp configure_enterprise_plan(%{user: user}) do

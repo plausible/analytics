@@ -3,6 +3,8 @@ defmodule PlausibleWeb.MCP.Tools do
   The tools the MCP server offers, and how to call them.
   """
 
+  import Plug.Conn, only: [assign: 3]
+
   alias PlausibleWeb.MCP.Tools.{ListSites, QueryStats}
 
   @test_tools Application.compile_env(:plausible, [__MODULE__, :test_tools], [])
@@ -15,13 +17,55 @@ defmodule PlausibleWeb.MCP.Tools do
 
   def fetch(name), do: Map.fetch(@tools_by_name, name)
 
+  def assign_site(conn, tool, %{"site_id" => domain}) when is_binary(domain) do
+    with true <- Map.get(tool.access_requirements(), :site_scoped?, false),
+         %Plausible.Site{} = site <-
+           Plausible.Sites.get_for_team_member(
+             conn.assigns.current_user,
+             conn.assigns.current_team,
+             domain
+           ) do
+      Plausible.OpenTelemetry.add_site_attributes(site)
+      assign(conn, :site, site)
+    else
+      _ -> conn
+    end
+  end
+
+  def assign_site(conn, _tool, _arguments), do: conn
+
   def call(conn, tool, arguments) do
     requirements = tool.access_requirements()
 
     with :ok <- require_scope(conn, requirements.scope),
          :ok <- require_role(conn, requirements.roles),
-         :ok <- maybe_require_unlocked_team(conn, requirements) do
+         :ok <- maybe_require_unlocked_team(conn, requirements),
+         :ok <- validate_arguments(arguments),
+         :ok <- maybe_require_site(conn, requirements, arguments) do
       tool.call(conn, arguments)
+    end
+  end
+
+  defp validate_arguments(arguments) when is_map(arguments) or is_nil(arguments), do: :ok
+
+  defp validate_arguments(_arguments),
+    do: {:error, :failed_schema_validation, "Tool arguments must be an object"}
+
+  defp maybe_require_site(conn, requirements, arguments) do
+    cond do
+      not Map.get(requirements, :site_scoped?, false) ->
+        :ok
+
+      conn.assigns[:site] ->
+        :ok
+
+      is_binary(arguments["site_id"]) ->
+        {:error, :site_not_found,
+         "Site #{arguments["site_id"]} not found. Use list_sites to see the sites you can query."}
+
+      true ->
+        {:error, :missing_site_id,
+         "Missing site_id. Use list_sites to see the sites you can query."}
     end
   end
 

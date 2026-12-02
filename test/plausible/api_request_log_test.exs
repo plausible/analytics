@@ -4,6 +4,8 @@ defmodule Plausible.ApiRequestLogTest do
   @moduletag :ee_only
 
   on_ee do
+    import ExUnit.CaptureLog
+
     alias Plausible.ApiRequestLog
     alias Plausible.ApiRequestLog.Entry
     alias Plausible.ApiRequestLog.WriteBuffer
@@ -34,6 +36,7 @@ defmodule Plausible.ApiRequestLogTest do
             credential: api_key,
             interface: :rest,
             operation: "POST /api/v2/query",
+            tool: "query_stats",
             status: 200,
             billable: true,
             request_id: "F-request-id",
@@ -51,6 +54,7 @@ defmodule Plausible.ApiRequestLogTest do
                            credential_label: ^api_key.key_prefix,
                            interface: "rest",
                            operation: "POST /api/v2/query",
+                           tool: "query_stats",
                            status: 200,
                            billable: true,
                            request_id: "F-request-id",
@@ -66,7 +70,7 @@ defmodule Plausible.ApiRequestLogTest do
 
         :ok =
           ApiRequestLog.record(
-            entry_attrs(team, grant, interface: :mcp, operation: "tools/call list_sites")
+            entry_attrs(team, grant, interface: :mcp, operation: "tools/call", tool: "list_sites")
           )
 
         assert_matches [
@@ -76,7 +80,8 @@ defmodule Plausible.ApiRequestLogTest do
                            credential_id: ^grant.id,
                            credential_label: "Claude",
                            interface: "mcp",
-                           operation: "tools/call list_sites"
+                           operation: "tools/call",
+                           tool: "list_sites"
                          }
                        ] = recorded_entries(team)
       end
@@ -91,6 +96,15 @@ defmodule Plausible.ApiRequestLogTest do
 
         assert [%Entry{credential_label: "https://client.example.com/oauth-metadata"}] =
                  recorded_entries(team)
+      end
+
+      test "records an empty tool when the request used no tool", %{
+        team: team,
+        api_key: api_key
+      } do
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, tool: nil))
+
+        assert [%Entry{tool: ""}] = recorded_entries(team)
       end
 
       test "records site 0 when the request has no site", %{team: team, api_key: api_key} do
@@ -126,6 +140,19 @@ defmodule Plausible.ApiRequestLogTest do
         assert [%Entry{status: 200, billable: false}] = recorded_entries(team)
       end
 
+      test "logs the error and returns :ok when recording fails", %{
+        team: team,
+        api_key: api_key
+      } do
+        log =
+          capture_log(fn ->
+            assert :ok = ApiRequestLog.record(entry_attrs(team, api_key, request_id: nil))
+          end)
+
+        assert log =~ "Failed to record API request"
+        assert recorded_entries(team) == []
+      end
+
       for {field, max_bytes} <- [request_id: 200, user_agent: 256] do
         @field field
         @max_bytes max_bytes
@@ -156,6 +183,7 @@ defmodule Plausible.ApiRequestLogTest do
         credential: credential,
         interface: :rest,
         operation: "POST /api/v2/query",
+        tool: "query_stats",
         status: 200,
         billable: true,
         request_id: "F-request-id",

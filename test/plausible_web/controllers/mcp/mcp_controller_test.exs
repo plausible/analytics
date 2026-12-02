@@ -480,21 +480,25 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "tools" => [
                    %{
                      "name" => "list_sites",
+                     "title" => "List sites",
                      "description" =>
                        "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
                      "inputSchema" => %{
                        "type" => "object",
                        "properties" => %{},
                        "additionalProperties" => false
-                     }
+                     },
+                     "annotations" => %{"readOnlyHint" => true}
                    },
                    %{
                      "name" => "query_stats",
+                     "title" => "Query stats",
                      "description" =>
                        "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
                          "(POST /api/v2/query): `site_id` is a domain from list_sites. Returns the results, " <>
                          "along with the query as it was interpreted.",
-                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema())
+                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema()),
+                     "annotations" => %{"readOnlyHint" => true}
                    }
                  ],
                  "resultType" => "complete",
@@ -568,6 +572,23 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "_meta" => @expected_meta
                }
              }
+    end
+
+    test "non-object arguments are a tool error", %{conn: conn, token: t} do
+      resp =
+        conn
+        |> put_req_header("authorization", "Bearer " <> t)
+        |> put_req_header("mcp-protocol-version", @version)
+        |> put_req_header("mcp-method", "tools/call")
+        |> put_req_header("mcp-name", "list_sites")
+        |> post("/mcp", put_in(@list_sites_request, ["params", "arguments"], "not an object"))
+        |> json_response(200)
+
+      assert resp["result"]["isError"] == true
+
+      assert resp["result"]["content"] == [
+               %{"type" => "text", "text" => "Tool arguments must be an object"}
+             ]
     end
 
     test "returns an empty list when the team has no sites", %{conn: conn, token: t} do
@@ -870,6 +891,21 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "_meta" => @expected_meta
                }
              }
+    end
+
+    test "missing arguments are a missing site_id error", %{conn: conn, token: t} do
+      resp =
+        call_query_stats(conn, t, nil)
+        |> json_response(200)
+
+      assert resp["result"]["isError"] == true
+
+      assert resp["result"]["content"] == [
+               %{
+                 "type" => "text",
+                 "text" => "Missing site_id. Use list_sites to see the sites you can query."
+               }
+             ]
     end
 
     test "non-object arguments are a tool error", %{conn: conn, token: t} do

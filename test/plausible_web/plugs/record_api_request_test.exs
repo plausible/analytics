@@ -6,11 +6,8 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
   @moduletag :ee_only
 
   on_ee do
-    import ExUnit.CaptureLog
-
     alias Plausible.ApiRequestLog.Entry
     alias Plausible.ApiRequestLog.WriteBuffer
-    alias PlausibleWeb.Plugs.RecordApiRequest
 
     setup [:create_user, :create_site]
 
@@ -53,6 +50,7 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
                    credential_label: credential_label,
                    interface: "rest",
                    operation: "POST /api/v2/query",
+                   tool: "query_stats",
                    status: 200,
                    billable: true,
                    request_id: ^request_id,
@@ -127,6 +125,26 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
 
         assert [%Entry{operation: "GET /api/v1/stats/aggregate", status: 200, billable: true}] =
                  recorded_entries(team)
+      end
+
+      test "with the tool of a Sites API list request", %{conn: conn, team: team} do
+        assert conn |> get("/api/v1/sites") |> json_response(200)
+
+        assert [%Entry{operation: "GET /api/v1/sites", tool: "list_sites", status: 200}] =
+                 recorded_entries(team)
+      end
+
+      @tag :capture_log
+      test "with the tool of a request that fails authorization", %{conn: conn, team: team} do
+        conn = post(conn, "/api/v2/query", v2_query(new_site(owner: new_user())))
+
+        assert json_response(conn, 401)
+        assert [%Entry{tool: "query_stats", status: 401}] = recorded_entries(team)
+      end
+
+      test "with an empty tool for a route without one", %{conn: conn, site: site, team: team} do
+        assert conn |> get("/api/v1/stats/aggregate", v1_aggregate(site)) |> json_response(200)
+        assert [%Entry{tool: ""}] = recorded_entries(team)
       end
 
       test "with the route pattern of a Sites API request", %{user: user, site: site, team: team} do
@@ -335,22 +353,192 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
       end
     end
 
-    describe "when recording fails" do
-      test "sends the response and logs the error", %{team: team, api_key: api_key} do
-        log =
-          capture_log(fn ->
-            conn =
-              Plug.Test.conn(:get, "/api/v1/stats/aggregate")
-              |> assign(:current_credential, api_key)
-              |> RecordApiRequest.call([])
-              |> send_resp(200, "ok")
+    describe "MCP" do
+      setup %{user: user, team: team} do
+        token = Plausible.OAuth.Token.generate(:access).raw
+        grant = insert(:oauth_grant, user: user, team: team, access_token: token)
 
-            assert response(conn, 200) == "ok"
-          end)
+        {:ok, token: token, grant: grant}
+      end
 
-        assert log =~ "Failed to record API request"
+      test "records a tools/call list_sites as billable", %{
+        user: user,
+        team: team,
+        token: token,
+        grant: grant
+      } do
+        conn = mcp_post(token, "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 200)["result"]["isError"] == false
+        [request_id] = get_resp_header(conn, "x-request-id")
+
+        assert [
+                 %Entry{
+                   team_id: team_id,
+                   site_id: 0,
+                   user_id: user_id,
+                   credential_type: "oauth_grant",
+                   credential_id: credential_id,
+                   interface: "mcp",
+                   operation: "tools/call",
+                   tool: "list_sites",
+                   status: 200,
+                   billable: true,
+                   request_id: ^request_id,
+                   user_agent: "claude-code/2.0"
+                 }
+               ] = recorded_entries(team)
+
+        assert team_id == team.id
+        assert user_id == user.id
+        assert credential_id == grant.id
+      end
+
+      test "records a tools/call query_stats as billable", %{
+        site: site,
+        team: team,
+        token: token
+      } do
+        conn =
+          mcp_post(token, "tools/call", %{"name" => "query_stats", "arguments" => v2_query(site)})
+
+        assert json_response(conn, 200)["result"]["isError"] == false
+
+        site_id = site.id
+
+        assert [%Entry{tool: "query_stats", site_id: ^site_id, status: 200, billable: true}] =
+                 recorded_entries(team)
+      end
+
+      test "records an invalid query as not billable", %{
+        site: site,
+        team: team,
+        token: token
+      } do
+        conn =
+          mcp_post(token, "tools/call", %{
+            "name" => "query_stats",
+            "arguments" => v2_query(site, %{"metrics" => ["invalid"]})
+          })
+
+        assert json_response(conn, 200)["result"]["isError"] == true
+
+        site_id = site.id
+
+        assert [%Entry{tool: "query_stats", site_id: ^site_id, status: 200, billable: false}] =
+                 recorded_entries(team)
+      end
+
+      test "records an unknown site as not billable, without a site", %{
+        site: site,
+        team: team,
+        token: token
+      } do
+        conn =
+          mcp_post(token, "tools/call", %{
+            "name" => "query_stats",
+            "arguments" => v2_query(site, %{"site_id" => "unknown.example.com"})
+          })
+
+        assert json_response(conn, 200)["result"]["isError"] == true
+
+        assert [%Entry{tool: "query_stats", site_id: 0, status: 200, billable: false}] =
+                 recorded_entries(team)
+      end
+
+      test "records another team's site as not billable, without a site", %{
+        site: site,
+        team: team,
+        token: token
+      } do
+        theirs = new_site(owner: new_user())
+
+        conn =
+          mcp_post(token, "tools/call", %{
+            "name" => "query_stats",
+            "arguments" => v2_query(site, %{"site_id" => theirs.domain})
+          })
+
+        assert json_response(conn, 200)["result"]["isError"] == true
+
+        assert [%Entry{tool: "query_stats", site_id: 0, status: 200, billable: false}] =
+                 recorded_entries(team)
+      end
+
+      @tag :capture_log
+      test "records no row for a rate-limited tool call", %{team: team, token: token} do
+        team |> Ecto.Changeset.change(hourly_api_request_limit: 0) |> Repo.update!()
+
+        conn = mcp_post(token, "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 200)["result"]["isError"] == true
         assert recorded_entries(team) == []
       end
+
+      test "records a tool call without the required scope as a 403", %{
+        user: user,
+        team: team
+      } do
+        token = Plausible.OAuth.Token.generate(:access).raw
+
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: token,
+          scopes: [Plausible.Auth.Scopes.stats_read()]
+        )
+
+        conn = mcp_post(token, "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 403)
+
+        assert [%Entry{tool: "list_sites", status: 403, billable: false}] =
+                 recorded_entries(team)
+      end
+
+      test "records tools/list without a tool, as not billable", %{team: team, token: token} do
+        assert token |> mcp_post("tools/list", %{}) |> json_response(200)
+
+        assert [
+                 %Entry{
+                   operation: "tools/list",
+                   tool: "",
+                   site_id: 0,
+                   status: 200,
+                   billable: false
+                 }
+               ] = recorded_entries(team)
+      end
+
+      test "records no row for an invalid token", %{team: team} do
+        conn = mcp_post("invalid", "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 401)
+        assert recorded_entries(team) == []
+      end
+    end
+
+    defp mcp_post(token, method, params) do
+      conn =
+        build_conn()
+        |> put_req_header("authorization", "Bearer #{token}")
+        |> put_req_header("user-agent", "claude-code/2.0")
+        |> put_req_header("mcp-protocol-version", "2026-07-28")
+        |> put_req_header("mcp-method", method)
+
+      conn =
+        if name = params["name"], do: put_req_header(conn, "mcp-name", name), else: conn
+
+      post(conn, "/mcp", %{
+        "jsonrpc" => "2.0",
+        "id" => 1,
+        "method" => method,
+        "params" =>
+          Map.put(params, "_meta", %{
+            "io.modelcontextprotocol/protocolVersion" => "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities" => %{}
+          })
+      })
     end
 
     defp api_conn(api_key) do
