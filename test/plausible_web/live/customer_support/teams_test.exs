@@ -1,5 +1,6 @@
 defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
-  use PlausibleWeb.ConnCase, async: false
+  # Some of the tests enable billing_subscription feature flag
+  use PlausibleWeb.ConnCase, async: true
   @moduletag :ee_only
 
   on_ee do
@@ -639,6 +640,16 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                )
       end
 
+      test "renders custom plan form with Billing fields", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        lv = open_custom_plan(conn, team)
+        html = render(lv)
+
+        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_product_id]"]|)
+        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_price_id]"]|)
+      end
+
       test "estimates the price", %{conn: conn, user: user} do
         lv = open_custom_plan(conn, team_of(user))
 
@@ -728,6 +739,68 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
       end
 
+      test "saves custom plan with Billing fields filled", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        lv = open_custom_plan(conn, team)
+
+        lv
+        |> element(~s|form#save-plan|)
+        |> render_change(%{
+          "enterprise_plan" => %{
+            "paddle_plan_id" => "1111",
+            "billing_product_id" => "pro_123",
+            "billing_price_id" => "pri_456",
+            "billing_interval" => "yearly",
+            "monthly_pageview_limit" => "20000000",
+            "site_limit" => "1000",
+            "team_member_limit" => "30",
+            "hourly_api_request_limit" => "1000",
+            "features[]" => %{
+              "stats_api" => "false",
+              "outbound_links" => "false",
+              "form_submissions" => "false",
+              "file_downloads" => "false",
+              "funnels" => "false",
+              "props" => "false",
+              "shared_segments" => "false",
+              "revenue_goals" => "false",
+              "site_segments" => "false",
+              "site_annotations" => "false",
+              "shared_links" => "true",
+              "sites_api" => "true",
+              "sso" => "false",
+              "consolidated_view" => "true"
+            }
+          }
+        })
+
+        lv |> element("form#save-plan") |> render_submit()
+        html = render(lv)
+        assert text(html) =~ "Plan saved"
+
+        team_id = team_of(user).id
+
+        assert [
+                 %Plausible.Billing.EnterprisePlan{
+                   billing_interval: :yearly,
+                   features: [
+                     Plausible.Billing.Feature.ConsolidatedView,
+                     Plausible.Billing.Feature.SharedLinks,
+                     Plausible.Billing.Feature.SitesAPI
+                   ],
+                   hourly_api_request_limit: 1000,
+                   monthly_pageview_limit: 20_000_000,
+                   paddle_plan_id: "1111",
+                   billing_product_id: "pro_123",
+                   billing_price_id: "pri_456",
+                   site_limit: 1000,
+                   team_id: ^team_id,
+                   team_member_limit: 30
+                 }
+               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+      end
+
       test "handles unlimited team members", %{conn: conn, user: user} do
         user |> subscribe_to_enterprise_plan(team_member_limit: :unlimited)
         lv = open_custom_plan(conn, team_of(user))
@@ -774,6 +847,39 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         html = render(lv)
 
         assert text(html) =~ "existing-plan-123"
+        assert text(html) =~ "yearly"
+        assert text(html) =~ "5,000,000"
+        assert text(html) =~ "200"
+        assert text(html) =~ "25"
+        assert text(html) =~ "2,000"
+
+        assert element_exists?(html, ~s|button[phx-click="edit-plan"][phx-value-id="#{plan.id}"]|)
+      end
+
+      test "displays existing custom Billing plan with edit button", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        plan =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "existing-plan-123",
+            billing_product_id: "pro_123",
+            billing_price_id: "pri_456",
+            billing_interval: :yearly,
+            monthly_pageview_limit: 5_000_000,
+            site_limit: 200,
+            team_member_limit: 25,
+            hourly_api_request_limit: 2000,
+            features: [Plausible.Billing.Feature.StatsAPI, Plausible.Billing.Feature.Funnels]
+          )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: "billing"))
+        html = render(lv)
+
+        assert text(html) =~ "existing-plan-123"
+        assert text(html) =~ "pro_123"
+        assert text(html) =~ "pri_456"
         assert text(html) =~ "yearly"
         assert text(html) =~ "5,000,000"
         assert text(html) =~ "200"
@@ -1038,6 +1144,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                  ~s|input[name="enterprise_plan[monthly_pageview_limit]"]|,
                  "value"
                ) == "5000000"
+      end
+
+      test "Billing plan product and price ID are shown in the list", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        _plan1 =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "plan-1",
+            billing_product_id: "pro_123",
+            billing_price_id: "pri_456",
+            monthly_pageview_limit: 1_000_000
+          )
+
+        _plan2 =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "plan-2",
+            monthly_pageview_limit: 5_000_000
+          )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+        html = render(lv)
+
+        assert text(html) =~ "plan-1"
+        assert text(html) =~ "pro_123"
+        assert text(html) =~ "pri_456"
+        assert text(html) =~ "plan-2"
+        assert text(html) =~ "1,000,000"
+        assert text(html) =~ "5,000,000"
       end
 
       test "current plan is annotated and delete button is available", %{conn: conn, user: user} do
