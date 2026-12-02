@@ -91,7 +91,7 @@ defmodule PlausibleWeb.Site.MembershipControllerTest do
       new_owner = new_user()
 
       {:ok, _invitation} =
-        Plausible.Teams.Invitations.InviteToSite.invite(site, user, new_owner.email, :owner)
+        Plausible.Teams.Sites.Transfer.initiate(site, user, new_owner.email)
 
       assert_site_transfer(site, new_owner.email)
 
@@ -168,22 +168,6 @@ defmodule PlausibleWeb.Site.MembershipControllerTest do
 
       assert html_response(conn, 200) =~
                "#{second_member.email} is already a member of #{site.domain}"
-    end
-
-    @tag :ee_only
-    test "renders form with error if the invitee has a disposable email domain", %{
-      conn: conn,
-      user: user
-    } do
-      site = new_site(owner: user)
-
-      conn =
-        post(conn, "/sites/#{site.domain}/memberships/invite", %{
-          email: "someone@mailinator.com",
-          role: "editor"
-        })
-
-      assert html_response(conn, 200) =~ "Disposable email addresses are not allowed"
     end
 
     test "handles repeat invitation gracefully", %{

@@ -211,15 +211,18 @@ defmodule Plausible.Application do
         end,
         Supervisor.child_spec(Plausible.Event.WriteBuffer, id: Plausible.Event.WriteBuffer),
         Supervisor.child_spec(Plausible.Session.WriteBuffer, id: Plausible.Session.WriteBuffer),
+        on_ee do
+          Supervisor.child_spec(Plausible.ApiRequestLog.WriteBuffer,
+            id: Plausible.ApiRequestLog.WriteBuffer
+          )
+        end,
         ReferrerBlocklist,
         {Plausible.RateLimit, clean_period: :timer.minutes(10)},
         {Finch, name: Plausible.Finch, pools: finch_pool_config()},
+        Plausible.SSRF,
         {Phoenix.PubSub, name: Plausible.PubSub},
         endpoint,
-        {Oban, Application.get_env(:plausible, Oban)},
-        on_ee do
-          help_scout_vault()
-        end
+        {Oban, Application.get_env(:plausible, Oban)}
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)
@@ -242,18 +245,6 @@ defmodule Plausible.Application do
   def config_change(changed, _new, removed) do
     PlausibleWeb.Endpoint.config_change(changed, removed)
     :ok
-  end
-
-  on_ee do
-    defp help_scout_vault() do
-      help_scout_vault_key =
-        :plausible
-        |> Application.fetch_env!(Plausible.HelpScout)
-        |> Keyword.fetch!(:vault_key)
-        |> Base.decode64!()
-
-      [{Plausible.HelpScout.Vault, key: help_scout_vault_key}]
-    end
   end
 
   defp totp_vault_key() do
@@ -385,7 +376,7 @@ defmodule Plausible.Application do
   end
 
   defp setup_opentelemetry() do
-    :opentelemetry_cowboy.setup()
+    :opentelemetry_cowboy.setup(%{public_endpoint: true})
     OpentelemetryPhoenix.setup(adapter: :cowboy2)
     OpentelemetryEcto.setup([:plausible, :repo], db_statement: :enabled)
     OpentelemetryEcto.setup([:plausible, :clickhouse_repo], db_statement: :enabled)

@@ -83,7 +83,7 @@ defmodule Plausible.Billing.QuotaTest do
         team = owner |> team_of()
 
         assert Plausible.Teams.Billing.site_limit(team) == :unlimited
-        assert Plausible.Teams.Invitations.ensure_can_take_ownership(other_site, team) == :ok
+        assert Plausible.Teams.Sites.Transfer.ensure_can_take_ownership(other_site, team) == :ok
       end
     end
   end
@@ -598,6 +598,53 @@ defmodule Plausible.Billing.QuotaTest do
 
       test "accounts only for sites the user owns" do
         assert [] == Plausible.Teams.Billing.features_usage(nil)
+      end
+    end
+  end
+
+  on_ee do
+    describe "mcp_hourly_request_limit/1" do
+      for {name, plan_id} <- [
+            {"v5 starter", @v5_10m_starter_plan_id},
+            {"v5 growth", @v5_10m_growth_plan_id},
+            {"v4 growth", @v4_1m_plan_id}
+          ] do
+        test "returns 300 for a #{name} plan that does not include Stats API access" do
+          team = new_user() |> subscribe_to_plan(unquote(plan_id)) |> team_of()
+
+          assert Plausible.Teams.Billing.mcp_hourly_request_limit(team) == 300
+        end
+      end
+
+      for {name, plan_id} <- [
+            {"v3 growth", @v3_plan_id},
+            {"v5 business", @v5_10m_business_plan_id},
+            {"free_10k", "free_10k"}
+          ] do
+        test "returns the team.hourly_api_request_limit on a #{name} plan that includes Stats API access" do
+          team = new_user() |> subscribe_to_plan(unquote(plan_id)) |> team_of()
+
+          assert Plausible.Teams.Billing.mcp_hourly_request_limit(team) ==
+                   team.hourly_api_request_limit
+        end
+      end
+
+      test "returns the team.hourly_api_request_limit for a trial" do
+        {:ok, team} = new_user() |> Plausible.Teams.get_or_create()
+
+        assert Plausible.Teams.Billing.mcp_hourly_request_limit(team) ==
+                 team.hourly_api_request_limit
+      end
+
+      test "returns the hourly_api_request_limit of an enterprise plan" do
+        team =
+          new_user()
+          |> subscribe_to_enterprise_plan(hourly_api_request_limit: 10_000)
+          |> team_of()
+          |> Ecto.Changeset.change(hourly_api_request_limit: 10_000)
+          |> Repo.update!()
+
+        assert Plausible.Teams.Billing.mcp_hourly_request_limit(team) == 10_000
       end
     end
   end
@@ -1312,6 +1359,24 @@ defmodule Plausible.Billing.QuotaTest do
 
       assert Plausible.Billing.Quota.usage_notification_type(team, usage) ==
                :traffic_exceeded_sustained
+    end
+
+    test "does not crash for a subscription whose plan is unknown" do
+      user = new_user()
+      subscribe_to_plan(user, "unknown-plan")
+      team = team_of(user)
+
+      usage = %{
+        monthly_pageviews: %{
+          current_cycle: %{total: 5000},
+          last_cycle: %{total: 5000},
+          penultimate_cycle: %{total: 5000}
+        },
+        sites: 1,
+        team_members: 1
+      }
+
+      assert Plausible.Billing.Quota.usage_notification_type(team, usage) == nil
     end
 
     test "returns :traffic_exceeded_sustained when last and current cycles both exceeded" do

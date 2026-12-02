@@ -23,6 +23,20 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   `stats:read:*`, where valid site ID is expected among parameters too.
 
   All API requests are rate limited per API key, enforcing a given hourly request limit.
+
+  The router can also set an optional `:tool` assign, for example
+  `query_stats`. The plug adds it to the trace before the access checks, so
+  requests that fail authorization also carry it.
+
+  ## Assigns
+
+    * `:current_credential` - the API key. Set before the access checks, so
+      error responses from this plug also carry it.
+    * `:current_user` and `:current_team` - set only when access is granted.
+    * `:site` - the site from the `site_id` param, set only when API access to
+      the site is verified. The plug does not check the site role. Controllers
+      check the role that each action needs. On the Stats API,
+      `completed_imports` is preloaded. On the Sites API, nothing is preloaded.
   """
 
   use Plausible.Repo
@@ -43,6 +57,8 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   # API key.
   @implicit_scopes ["stats:read:*", "sites:read:*"]
 
+  @access_denied_errors [:invalid_api_key, :site_not_found, :insufficient_scope]
+
   def init(opts) do
     opts
   end
@@ -51,15 +67,46 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     requested_scope = Map.fetch!(conn.assigns, :api_scope)
     context = conn.assigns[:api_context]
 
+    if tool = conn.assigns[:tool] do
+      Plausible.OpenTelemetry.add_tool_attribute(tool)
+    end
+
     with {:ok, token} <- get_bearer_token(conn),
          {:ok, api_key, limit_key, hourly_limit} <- find_api_key(conn, token, context),
-         :ok <- RateLimit.check_rate_limit(limit_key, hourly_limit),
-         {:ok, conn} <- verify_by_scope(conn, api_key, requested_scope) do
+         Plausible.OpenTelemetry.add_credential_attributes(api_key),
+         :ok <- check_rate_limit(limit_key, hourly_limit) do
       conn
-      |> assign(:current_user, api_key.user)
-      |> assign(:current_team, api_key.team)
+      |> assign(:current_credential, api_key)
+      |> authorize(api_key, requested_scope)
     else
       error -> send_error(conn, requested_scope, error)
+    end
+  end
+
+  defp check_rate_limit(limit_key, hourly_limit) do
+    case RateLimit.check_burst_and_hourly(limit_key, hourly_limit) do
+      :ok ->
+        :ok
+
+      {:error, :rate_limit_hourly} ->
+        {:error, :rate_limit_hourly,
+         "Too many API requests. The limit is #{hourly_limit} per hour. Please contact us to request more capacity."}
+
+      {:error, :rate_limit_burst} ->
+        {:error, :rate_limit_burst,
+         "Too many API requests in a short period of time. The limit is #{RateLimit.burst_request_limit()} per #{RateLimit.burst_period_seconds()} seconds. Please throttle your requests."}
+    end
+  end
+
+  defp authorize(conn, api_key, requested_scope) do
+    case verify_by_scope(conn, api_key, requested_scope) do
+      {:ok, conn} ->
+        conn
+        |> assign(:current_user, api_key.user)
+        |> assign(:current_team, api_key.team)
+
+      error ->
+        send_error(conn, requested_scope, error)
     end
   end
 
@@ -123,7 +170,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
              feature: Plausible.Billing.Feature.StatsAPI,
              allow_consolidated_views: conn.private[:allow_consolidated_views]
            ) do
-      Plausible.OpenTelemetry.add_site_attributes(site)
+      Plausible.OpenTelemetry.add_site_attributes(site, api_key)
       site = Plausible.Repo.preload(site, :completed_imports)
       {:ok, assign(conn, :site, site)}
     end
@@ -140,7 +187,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
       end
 
     with :ok <- check_scope(api_key, scope),
-         :ok <- maybe_verify_site_access(conn, api_key, feature),
+         {:ok, conn} <- maybe_verify_site_access(conn, api_key, feature),
          :ok <- maybe_verify_team_access(conn, api_key, feature) do
       {:ok, conn}
     end
@@ -167,7 +214,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     if found? do
       :ok
     else
-      {:error, :invalid_api_key}
+      {:error, :insufficient_scope}
     end
   end
 
@@ -186,15 +233,19 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   defp maybe_verify_site_access(conn, api_key, feature) do
     case find_site(conn.params["site_id"]) do
       {:ok, site} ->
-        verify_site_access(
-          site: site,
-          api_key: api_key,
-          feature: feature,
-          allow_consolidated_views: conn.private[:allow_consolidated_views]
-        )
+        with :ok <-
+               verify_site_access(
+                 site: site,
+                 api_key: api_key,
+                 feature: feature,
+                 allow_consolidated_views: conn.private[:allow_consolidated_views]
+               ) do
+          Plausible.OpenTelemetry.add_site_attributes(site, api_key)
+          {:ok, assign(conn, :site, site)}
+        end
 
       _ ->
-        :ok
+        {:ok, conn}
     end
   end
 
@@ -220,7 +271,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         {:ok, site}
 
       nil ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
     end
   end
 
@@ -243,7 +294,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         :ok
 
       api_key.team_id && api_key.team_id != site.team_id ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
 
       Teams.locked?(team) ->
         {:error, :site_locked}
@@ -255,7 +306,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
         :ok
 
       true ->
-        {:error, :invalid_api_key}
+        {:error, :site_not_found}
     end
   end
 
@@ -284,49 +335,56 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     end
   end
 
-  defp send_error(conn, _, {:error, :unavailable_for_consolidated_view}) do
+  defp send_error(conn, requested_scope, error) do
+    error |> elem(1) |> Plausible.OpenTelemetry.add_error_attribute()
+    render_error(conn, requested_scope, error)
+  end
+
+  defp render_error(conn, _, {:error, :unavailable_for_consolidated_view}) do
     H.bad_request(
       conn,
       "This operation is unavailable for a consolidated view"
     )
   end
 
-  defp send_error(conn, _, {:error, :missing_api_key}) do
+  defp render_error(conn, _, {:error, :missing_api_key}) do
     H.unauthorized(
       conn,
       "Missing API key. Please use a valid Plausible API key as a Bearer Token."
     )
   end
 
-  defp send_error(conn, "stats:read:" <> _, {:error, :invalid_api_key}) do
+  defp render_error(conn, "stats:read:" <> _, {:error, code})
+       when code in @access_denied_errors do
     H.unauthorized(
       conn,
       "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
     )
   end
 
-  defp send_error(conn, _, {:error, :invalid_api_key}) do
+  defp render_error(conn, _, {:error, code}) when code in @access_denied_errors do
     H.unauthorized(
       conn,
       "Invalid API key. Please make sure you're using a valid API key with access to the resource you've requested."
     )
   end
 
-  defp send_error(conn, _, {:error, :rate_limit, message}) do
+  defp render_error(conn, _, {:error, code, message})
+       when code in [:rate_limit_hourly, :rate_limit_burst] do
     H.too_many_requests(
       conn,
       message
     )
   end
 
-  defp send_error(conn, _, {:error, :missing_site_id}) do
+  defp render_error(conn, _, {:error, :missing_site_id}) do
     H.bad_request(
       conn,
       "Missing site ID. Please provide the required site_id parameter with your request."
     )
   end
 
-  defp send_error(conn, scope, {:error, :upgrade_required}) do
+  defp render_error(conn, scope, {:error, :upgrade_required}) do
     feature =
       case scope do
         "sites:provision:" <> _ ->
@@ -339,7 +397,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     feature_payment_error(conn, feature)
   end
 
-  defp send_error(conn, _, {:error, :site_locked}) do
+  defp render_error(conn, _, {:error, :site_locked}) do
     H.payment_required(
       conn,
       "This Plausible site is locked due to missing active subscription. In order to access it, the site owner should subscribe to a suitable plan"

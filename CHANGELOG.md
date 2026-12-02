@@ -57,6 +57,7 @@ All notable changes to this project will be documented in this file.
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
 - Fixed `DATABASE_URL` ignoring the port when connecting to PostgreSQL over a Unix socket, which made it impossible to use a socket file other than `.s.PGSQL.5432`
+- Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
 - Stats API `/api/v1/stats/breakdown` now returns a `400` error for an invalid `page` parameter instead of crashing with a `500`
 - Fixed "Create Team" going through when the team name was rejected, creating the team under a name the user never entered
 - Improve team member removal/team role change
@@ -73,6 +74,7 @@ All notable changes to this project will be documented in this file.
 - Fixed period arrow keys hijacking custom-range calendar
 - Fixed dashboard CSV export failing when the dashboard is filtered by entry page or exit page
 - Fixed entry page hostname breakdown crashing when revenue metrics are queried
+- Fixed issue with cell contents overflowing when longer than expected in various settings tables
 
 ## v3.2.0 - 2026-01-16
 

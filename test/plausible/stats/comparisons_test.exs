@@ -1,13 +1,54 @@
 defmodule Plausible.Stats.ComparisonsTest do
   use Plausible.DataCase
-  alias Plausible.Stats.{Query, Comparisons, QueryBuilder, ParsedQueryParams, QueryInclude}
+  alias Plausible.Stats.{Query, QueryError, Comparisons}
+  alias Plausible.Stats.Query.ParsedParams
 
   setup [:create_user, :create_site]
+
+  describe "parse_compare/1" do
+    for mode <- [:previous_period, :year_over_year] do
+      test "parses #{mode} mode" do
+        assert Comparisons.parse_compare(unquote(Atom.to_string(mode))) == {:ok, unquote(mode)}
+      end
+    end
+
+    test "parses custom date range mode" do
+      assert Comparisons.parse_compare(["2021-01-01", "2021-04-30"]) ==
+               {:ok, {:date_range, ~D[2021-01-01], ~D[2021-04-30]}}
+    end
+
+    test "fails with invalid custom dates" do
+      assert {:error, %QueryError{code: :invalid_include}} =
+               Comparisons.parse_compare(["2021-13-01", "2021-04-30"])
+    end
+
+    test "fails with random invalid compare value" do
+      assert {:error, %QueryError{code: :invalid_include}} = Comparisons.parse_compare("foo")
+    end
+
+    test "compare is nil if not provided" do
+      assert Comparisons.parse_compare(nil) == {:ok, nil}
+    end
+  end
+
+  describe "parse_compare_match_day_of_week/1" do
+    test "true -> true" do
+      assert Comparisons.parse_compare_match_day_of_week(true) == true
+    end
+
+    test "invalid -> false" do
+      assert Comparisons.parse_compare_match_day_of_week("foo") == false
+    end
+
+    test "false -> false" do
+      assert Comparisons.parse_compare_match_day_of_week(false) == false
+    end
+  end
 
   describe "with period set to this month" do
     test "shifts back this month period when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-03-02],
@@ -24,7 +65,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     test "shifts back this month period when it's the first day of the month and mode is previous_period",
          %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-03-01],
@@ -41,7 +82,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     test "matches the day of the week when nearest day is original query start date and mode is previous_period",
          %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-03-02],
@@ -59,7 +100,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site = insert(:site, timezone: "US/Eastern")
 
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-03-02],
@@ -77,7 +118,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to previous month" do
     test "shifts back using the same number of days when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-02-01],
@@ -93,7 +134,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back the full month when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-02-01],
@@ -111,7 +152,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site: site
     } do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2020-02-01],
@@ -129,7 +170,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site: site
     } do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-02-01],
@@ -145,7 +186,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "matches the day of the week when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :month,
           relative_date: ~D[2023-01-01],
@@ -161,7 +202,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back to the nearest matching day of the week", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:date_range, ~D[2026-10-01], ~D[2026-10-12]},
           include: [compare: :previous_period, compare_match_day_of_week: true],
@@ -180,7 +221,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "year_over_year, exact dates behavior with leap years" do
     test "start of the year matching", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:last_n_days, 7},
           relative_date: ~D[2021-01-05],
@@ -196,7 +237,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "leap day matching", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:last_n_days, 7},
           relative_date: ~D[2021-03-04],
@@ -213,7 +254,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "end of the year matching", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:last_n_days, 7},
           relative_date: ~D[2021-11-25],
@@ -231,7 +272,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to year to date" do
     test "shifts back by the same number of days when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :year,
           relative_date: ~D[2023-03-01],
@@ -247,7 +288,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back by the same number of days when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :year,
           relative_date: ~D[2023-03-01],
@@ -263,7 +304,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "matches the day of the week when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :year,
           relative_date: ~D[2023-03-01],
@@ -281,7 +322,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to previous year" do
     test "shifts back a whole year when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :year,
           relative_date: ~D[2022-03-02],
@@ -296,7 +337,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back a whole year when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :year,
           relative_date: ~D[2022-03-02],
@@ -313,7 +354,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to custom" do
     test "shifts back by the same number of days when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:date_range, ~D[2023-01-01], ~D[2023-01-07]},
           include: [compare: :previous_period]
@@ -327,7 +368,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back to last year when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:date_range, ~D[2023-01-01], ~D[2023-01-07]},
           include: [compare: :year_over_year]
@@ -343,7 +384,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with mode set to custom" do
     test "sets first and last dates", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: {:date_range, ~D[2023-01-01], ~D[2023-01-07]},
           include: [compare: {:date_range, ~D[2022-05-25], ~D[2022-05-30]}]
@@ -358,7 +399,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
   describe "add_comparison_filters" do
     test "no results doesn't update filters", %{site: site} do
-      query = build_comparison_query(site, %ParsedQueryParams{dimensions: ["visit:browser"]})
+      query = build_comparison_query(site, %ParsedParams{dimensions: ["visit:browser"]})
 
       result_query = Comparisons.add_comparison_filters(query, [])
 
@@ -366,7 +407,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     end
 
     test "no dimensions doesn't update filters", %{site: site} do
-      query = build_comparison_query(site, %ParsedQueryParams{})
+      query = build_comparison_query(site, %ParsedParams{})
 
       result_query =
         Comparisons.add_comparison_filters(query, [%{dimensions: [], metrics: [123]}])
@@ -375,7 +416,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     end
 
     test "no time dimension doesn't update filters", %{site: site} do
-      query = build_comparison_query(site, %ParsedQueryParams{dimensions: ["time:day"]})
+      query = build_comparison_query(site, %ParsedParams{dimensions: ["time:day"]})
 
       result_query =
         Comparisons.add_comparison_filters(query, [%{dimensions: ["2024-01-01"], metrics: [123]}])
@@ -384,7 +425,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     end
 
     test "updates filters in a single-row case", %{site: site} do
-      query = build_comparison_query(site, %ParsedQueryParams{dimensions: ["visit:browser"]})
+      query = build_comparison_query(site, %ParsedParams{dimensions: ["visit:browser"]})
 
       result_query =
         Comparisons.add_comparison_filters(query, [%{dimensions: ["Chrome"], metrics: [123]}])
@@ -396,7 +437,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "updates filters for a complex case", %{site: site} do
       query =
-        build_comparison_query(site, %ParsedQueryParams{
+        build_comparison_query(site, %ParsedParams{
           dimensions: ["visit:browser", "visit:browser_version", "time:day"],
           filters: [[:is, "visit:country_name", ["Estonia"]]]
         })
@@ -442,13 +483,13 @@ defmodule Plausible.Stats.ComparisonsTest do
     end
   end
 
-  defp build_comparison_query(site, %ParsedQueryParams{} = params) do
-    QueryBuilder.build!(
+  defp build_comparison_query(site, %ParsedParams{} = params) do
+    Query.Builder.build!(
       site,
       struct!(params,
         metrics: [:pageviews],
         input_date_range: {:date_range, ~D[2024-01-01], ~D[2024-02-01]},
-        include: %QueryInclude{compare: :previous_period}
+        include: %Query.Include{compare: :previous_period}
       )
     )
   end
@@ -462,7 +503,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to today" do
     test "handles YoY comparison mode matching exact date", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :day,
           include: [compare: :year_over_year],
@@ -478,7 +519,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     test "handles YoY comparison mode with match_day_of_week enabled",
          %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :day,
           include: [compare: :year_over_year, compare_match_day_of_week: true],
@@ -500,7 +541,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       utc_now = ~U[2023-03-15 00:30:00Z]
 
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :day,
           include: [compare: :year_over_year, compare_match_day_of_week: true],
@@ -521,7 +562,7 @@ defmodule Plausible.Stats.ComparisonsTest do
   describe "with period set to 24h" do
     test "shifts back 24h period when mode is previous_period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: :previous_period],
@@ -538,7 +579,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "shifts back 24h period when mode is year_over_year", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: :year_over_year],
@@ -555,7 +596,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "handles YoY with match_day_of_week enabled", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: :year_over_year, compare_match_day_of_week: true],
@@ -575,7 +616,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site = insert(:site, timezone: "US/Eastern")
 
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: :previous_period],
@@ -594,7 +635,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site = insert(:site, timezone: "US/Eastern")
 
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: {:date_range, ~D[2023-02-15], ~D[2023-02-18]}],
@@ -611,7 +652,7 @@ defmodule Plausible.Stats.ComparisonsTest do
       site = insert(:site, timezone: "US/Eastern")
 
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :day,
           include: [compare: {:date_range, ~D[2023-02-15], ~D[2023-02-18]}],
@@ -627,7 +668,7 @@ defmodule Plausible.Stats.ComparisonsTest do
     test "shifts back 24h period to match day of week when mode is previous_period with match_day_of_week",
          %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: :previous_period, compare_match_day_of_week: true],
@@ -647,7 +688,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "handles custom date range comparison against 24h period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :"24h",
           include: [compare: {:date_range, ~D[2023-02-15], ~D[2023-02-18]}],
@@ -664,7 +705,7 @@ defmodule Plausible.Stats.ComparisonsTest do
 
     test "handles custom date range comparison day (today) period", %{site: site} do
       query =
-        QueryBuilder.build!(site,
+        Query.Builder.build!(site,
           metrics: [:visitors],
           input_date_range: :day,
           include: [compare: {:date_range, ~D[2023-02-15], ~D[2023-02-18]}],

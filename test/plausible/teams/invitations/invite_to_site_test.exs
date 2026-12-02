@@ -24,21 +24,6 @@ defmodule Plausible.Teams.Invitations.InviteToSiteTest do
       assert {"can't be blank", _} = changeset.errors[:email]
     end
 
-    @tag :ee_only
-    test "returns error for a disposable email domain, for both guests and ownership transfers" do
-      inviter = new_user()
-      site = new_site(owner: inviter)
-
-      for role <- [:viewer, :owner] do
-        assert {:error, :disposable_email} =
-                 InviteToSite.invite(site, inviter, "someone@mailinator.com", role)
-      end
-
-      assert Repo.aggregate(Plausible.Teams.GuestInvitation, :count) == 0
-      assert Repo.aggregate(Plausible.Teams.SiteTransfer, :count) == 0
-      assert_no_emails_delivered()
-    end
-
     test "returns error when user is already a member" do
       inviter = new_user()
       invitee = new_user()
@@ -134,67 +119,6 @@ defmodule Plausible.Teams.Invitations.InviteToSiteTest do
       assert {:error, {:over_limit, 3}} = invite.(site, "another@example.com")
       assert {:error, :already_a_member} = invite.(site, u4.email)
       assert {:ok, _} = invite.(site2, u4.email)
-    end
-
-    test "sends ownership transfer email when invitation role is owner" do
-      inviter = new_user()
-      site = new_site(owner: inviter)
-
-      assert {:ok, %Plausible.Teams.SiteTransfer{}} =
-               InviteToSite.invite(site, inviter, "vini@plausible.test", :owner)
-
-      assert_email_delivered_with(
-        to: [nil: "vini@plausible.test"],
-        subject: @subject_prefix <> "Request to transfer ownership of #{site.domain}"
-      )
-    end
-
-    test "admin can initiate ownership transfer too" do
-      inviter = new_user()
-      site = new_site()
-      add_member(site.team, user: inviter, role: :admin)
-
-      assert {:ok, %Plausible.Teams.SiteTransfer{}} =
-               InviteToSite.invite(site, inviter, "vini@plausible.test", :owner)
-
-      assert_email_delivered_with(
-        to: [nil: "vini@plausible.test"],
-        subject: @subject_prefix <> "Request to transfer ownership of #{site.domain}"
-      )
-    end
-
-    test "only allows owners and admins to transfer ownership" do
-      inviter = new_user()
-
-      site = new_site()
-      add_guest(site, user: inviter, role: :editor)
-
-      assert {:error, :permission_denied} =
-               InviteToSite.invite(site, inviter, "vini@plausible.test", :owner)
-    end
-
-    test "allows ownership transfer to existing site members" do
-      inviter = new_user()
-      invitee = new_user()
-      site = new_site(owner: inviter)
-      add_guest(site, user: invitee, role: :viewer)
-
-      assert {:ok, %Plausible.Teams.SiteTransfer{}} =
-               InviteToSite.invite(site, inviter, invitee.email, :owner)
-    end
-
-    test "allows creating an ownership transfer even when at team member limit" do
-      inviter = new_user()
-      site = new_site(owner: inviter)
-      for _ <- 1..3, do: add_guest(site, role: :viewer)
-
-      assert {:ok, _invitation} =
-               InviteToSite.invite(
-                 site,
-                 inviter,
-                 "newowner@plausible.test",
-                 :owner
-               )
     end
 
     test "does not allow viewers to invite users" do

@@ -39,17 +39,6 @@ defmodule PlausibleWeb.Router do
     plug :put_root_layout, html: {PlausibleWeb.LayoutView, :app}
   end
 
-  on_ee do
-    pipeline :helpscout do
-      plug :accepts, ["html"]
-      plug :fetch_session
-      plug PlausibleWeb.Plugs.SecureEmbedHeaders
-      plug PlausibleWeb.Plugs.NoRobots
-      plug PlausibleWeb.AuthPlug
-      plug :put_root_layout, html: {PlausibleWeb.LayoutView, :app}
-    end
-  end
-
   pipeline :csrf do
     plug :protect_from_forgery
   end
@@ -90,6 +79,7 @@ defmodule PlausibleWeb.Router do
 
   pipeline :public_api do
     plug :accepts, ["json"]
+    on_ee(do: plug(PlausibleWeb.Plugs.RecordApiRequest))
   end
 
   on_ee do
@@ -194,6 +184,7 @@ defmodule PlausibleWeb.Router do
         get "/funnel", E2EController, :get_funnel
         post "/goal", E2EController, :create_goal
         put "/verification", E2EController, :put_verification_scenario
+        post "/oauth-grant", E2EController, :create_oauth_grant
       end
     end
   end
@@ -351,7 +342,7 @@ defmodule PlausibleWeb.Router do
     } do
     pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
 
-    post "/query", ExternalQueryApiController, :query
+    post "/query", ExternalQueryApiController, :query, assigns: %{tool: "query_stats"}
   end
 
   scope "/api/docs", PlausibleWeb.Api do
@@ -371,7 +362,7 @@ defmodule PlausibleWeb.Router do
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        get "/", ExternalSitesController, :index
+        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
         get "/teams", ExternalSitesController, :teams_index
 
         scope assigns: %{api_context: :site} do
@@ -431,6 +422,7 @@ defmodule PlausibleWeb.Router do
       end
 
       post "/paddle/webhook", Api.PaddleClassicController, :webhook
+      post "/paddle-billing/webhook", Api.PaddleBillingController, :webhook
       get "/paddle/currency", Api.PaddleClassicController, :currency
 
       put "/:domain/disable-feature", Api.InternalController, :disable_feature
@@ -515,6 +507,11 @@ defmodule PlausibleWeb.Router do
     pipe_through :external_api
 
     post "/mcp", MCP.MCPController, :handle
+  end
+
+  scope "/", PlausibleWeb do
+    # Not piped through :external_api: its `accepts` plug would answer 406 when 405 is needed.
+    # See handler for details.
     get "/mcp", MCP.MCPController, :not_supported
     delete "/mcp", MCP.MCPController, :not_supported
   end
@@ -596,14 +593,6 @@ defmodule PlausibleWeb.Router do
       get "/sso/issue", SSOController, :provision_issue
       get "/logout", AuthController, :logout
     end
-
-    scope "/", PlausibleWeb do
-      pipe_through [:helpscout, :csrf]
-
-      get "/helpscout/callback", HelpScoutController, :callback
-      get "/helpscout/show", HelpScoutController, :show
-      get "/helpscout/search", HelpScoutController, :search
-    end
   end
 
   scope "/", PlausibleWeb do
@@ -625,6 +614,7 @@ defmodule PlausibleWeb.Router do
     get "/billing/upgrade-to-enterprise-plan", BillingController, :upgrade_to_enterprise_plan
     get "/billing/upgrade-success", BillingController, :upgrade_success
     get "/billing/subscription/ping", BillingController, :ping_subscription
+    get "/billing/portal/:destination", BillingController, :redirect_billing_portal
 
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [:app_layout, PlausibleWeb.RequireAccountPlug]

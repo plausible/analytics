@@ -47,8 +47,8 @@ defmodule PlausibleWeb.UserAuthTest do
         user = user |> Ecto.Changeset.change(email: "jane@" <> domain) |> Repo.update!()
         add_member(team, user: user, role: :editor)
 
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(user.name, user.email, integration)
 
@@ -76,8 +76,8 @@ defmodule PlausibleWeb.UserAuthTest do
         integration = SSO.initiate_saml_integration(team)
         domain = "example-#{Enum.random(1..10_000)}.com"
         user = user |> Ecto.Changeset.change(email: "jane@" <> domain) |> Repo.update!()
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(user.name, user.email, integration)
         {:ok, :standard, _, user} = SSO.provision_user(identity)
@@ -106,8 +106,8 @@ defmodule PlausibleWeb.UserAuthTest do
         user = user |> Ecto.Changeset.change(email: "jane@" <> domain) |> Repo.update!()
         add_member(team, user: user, role: :editor)
 
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(user.name, user.email, integration)
 
@@ -163,8 +163,8 @@ defmodule PlausibleWeb.UserAuthTest do
         add_member(team, role: :viewer)
         add_member(team, role: :viewer)
 
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity("Jane Doe", "jane@" <> domain, integration)
 
@@ -185,31 +185,6 @@ defmodule PlausibleWeb.UserAuthTest do
         refute get_session(conn, :user_token)
       end
 
-      test "tries to log out and redirects if SSO identity has a disposable email domain", %{
-        conn: conn
-      } do
-        integration = SSO.initiate_saml_integration(new_site().team)
-
-        {:ok, sso_domain} = SSO.Domains.add(integration, "mailinator.com", skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
-
-        identity = new_identity("Jane Doe", "jane@mailinator.com", integration)
-
-        conn =
-          conn
-          |> init_session()
-          |> fetch_flash()
-          |> UserAuth.log_in_user(identity)
-
-        assert redirected_to(conn, 302) == ~p"/sso/login?#{[return_to: ""]}"
-
-        assert Phoenix.Flash.get(conn.assigns.flash, :login_error) ==
-                 "Disposable email addresses are not allowed."
-
-        assert conn.private[:plug_session_info] == :renew
-        refute get_session(conn, :user_token)
-      end
-
       test "tries to log out for user matching SSO identity on multiple teams, redirecting to issue notice",
            %{
              conn: conn,
@@ -223,8 +198,8 @@ defmodule PlausibleWeb.UserAuthTest do
         another_team = new_site().team |> Plausible.Teams.complete_setup()
         add_member(another_team, user: user, role: :viewer)
 
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(user.name, user.email, integration)
 
@@ -252,8 +227,8 @@ defmodule PlausibleWeb.UserAuthTest do
         # personal team with site created
         new_site(owner: user)
 
-        {:ok, sso_domain} = SSO.Domains.add(integration, domain, skip_checks?: true)
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, domain)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(user.name, user.email, integration)
 

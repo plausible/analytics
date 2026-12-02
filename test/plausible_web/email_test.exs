@@ -59,10 +59,6 @@ defmodule PlausibleWeb.EmailTest do
   end
 
   describe "priority email layout" do
-    # Temporarily skipped: priority mail is routed through the default
-    # transactional ('outbound') stream while the Postmark 'priority' stream is
-    # broken. Un-skip once email.ex is reverted to the 'priority' stream.
-    @tag :skip
     @tag :ee_only
     test "uses the `priority` message stream in Postmark in EE" do
       email =
@@ -143,6 +139,28 @@ defmodule PlausibleWeb.EmailTest do
 
       refute email.text_body =~ "Hey John,"
       refute email.text_body =~ plausible_url()
+    end
+  end
+
+  describe "untrusted recipient email" do
+    @tag :ee_only
+    test "team invitations, guest invitations and site transfers use the `untrusted-recipients` stream" do
+      site = build(:site)
+      team = build(:team, identifier: Ecto.UUID.generate())
+      inviter = build(:user)
+      invitee = build(:user)
+
+      emails = [
+        Email.new_user_invitation("new@example.com", "invitation-id", site, inviter),
+        Email.existing_user_invitation("existing@example.com", site, inviter),
+        Email.new_user_team_invitation("new@example.com", "invitation-id", team, inviter),
+        Email.existing_user_team_invitation("existing@example.com", team, inviter),
+        Email.ownership_transfer_request("new@example.com", "transfer-id", site, inviter, invitee)
+      ]
+
+      for email <- emails do
+        assert %{"MessageStream" => "untrusted-recipients"} = email.private[:message_params]
+      end
     end
   end
 
@@ -444,8 +462,7 @@ defmodule PlausibleWeb.EmailTest do
 
       body = text(body)
 
-      days = Plausible.Teams.DeletionSchedule.first_notice_before_deletion_days()
-      assert subject == "Your Plausible dashboards and stats will be deleted in #{days} days"
+      assert subject == "Your Plausible dashboards and stats will be deleted on 19 Oct 2026"
       assert body =~ "Your Plausible trial ended a while ago"
       refute body =~ "subscription lapsed"
 
@@ -514,10 +531,8 @@ defmodule PlausibleWeb.EmailTest do
 
       body = text(body)
 
-      days = Plausible.Teams.DeletionSchedule.reminder_before_deletion_days()
-
       assert subject ==
-               "Final notice: your Plausible dashboards and stats will be deleted in #{days} days"
+               "Final notice: your Plausible dashboards and stats will be deleted on 19 Oct 2026"
 
       assert body =~
                "We'll permanently delete the Plausible dashboards and stats for your My Team team on 19 Oct 2026."

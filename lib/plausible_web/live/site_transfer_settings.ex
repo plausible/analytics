@@ -266,19 +266,12 @@ defmodule PlausibleWeb.Live.SiteTransferSettings do
     user = socket.assigns.current_user
     site = socket.assigns.site
 
-    case Teams.Invitations.InviteToSite.invite(site, user, email, :owner) do
+    case Teams.Sites.Transfer.initiate(site, user, email) do
       {:ok, _invitation} ->
         {:noreply,
          socket
          |> put_flash(:success, "Site transfer request has been sent to #{email}")
          |> redirect(to: ~p"/#{site.domain}/settings/people")}
-
-      {:error, :disposable_email} ->
-        {:noreply,
-         assign_form(socket, params,
-           action: :insert,
-           field_errors: [{:email, "Disposable email addresses are not allowed"}]
-         )}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         message =
