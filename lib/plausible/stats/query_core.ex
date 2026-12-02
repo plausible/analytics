@@ -5,12 +5,16 @@ defmodule Plausible.Stats.QueryCore do
   so that the low-level stats code works with all of them.
   """
 
-  defstruct site_ids: [],
-            utc_time_range: nil,
-            site_native_stats_start_at: nil,
-            now: nil,
-            filters: [],
-            sample_rate: nil
+  @enforce_keys [
+    :site_ids,
+    :utc_time_range,
+    :site_native_stats_start_at,
+    :now,
+    :filters,
+    :sample_rate
+  ]
+
+  defstruct @enforce_keys
 
   @type t :: %__MODULE__{}
 end

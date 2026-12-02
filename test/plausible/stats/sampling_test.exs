@@ -195,11 +195,13 @@ defmodule Plausible.Stats.SamplingTest do
       last = DateTime.add(first, duration, unit)
 
       %QueryCore{
+        site_ids: [],
         utc_time_range: DateTimeRange.new!(first, last),
         filters: filters,
         now: last,
         # A stats start well before the range, so nothing gets clamped.
-        site_native_stats_start_at: ~N[2000-01-01 00:00:00]
+        site_native_stats_start_at: ~N[2000-01-01 00:00:00],
+        sample_rate: nil
       }
     end
 
@@ -207,10 +209,12 @@ defmodule Plausible.Stats.SamplingTest do
       utc_time_range = DateTimeRange.new!(first_date, last_date, "Etc/UTC")
 
       %QueryCore{
+        site_ids: [],
         utc_time_range: utc_time_range,
         filters: [],
         now: utc_time_range.last,
-        site_native_stats_start_at: native_stats_start_at
+        site_native_stats_start_at: native_stats_start_at,
+        sample_rate: nil
       }
     end
   end
