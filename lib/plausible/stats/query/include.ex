@@ -22,9 +22,6 @@ defmodule Plausible.Stats.Query.Include do
             drop_unavailable_time_on_page: false,
             drop_unavailable_revenue_metrics: false
 
-  @type date_range_tuple() :: {:date_range, Date.t(), Date.t()}
-  @type datetime_range_tuple() :: {:datetime_range, DateTime.t(), DateTime.t()}
-
   @type t() :: %__MODULE__{
           imports: boolean(),
           imports_meta: boolean(),
@@ -35,8 +32,7 @@ defmodule Plausible.Stats.Query.Include do
           partial_time_labels: boolean(),
           total_rows: boolean(),
           trim_relative_date_range: boolean(),
-          compare:
-            nil | :previous_period | :year_over_year | date_range_tuple() | datetime_range_tuple(),
+          compare: nil | Plausible.Stats.Comparisons.compare_mode(),
           compare_match_day_of_week: boolean(),
           legacy_time_on_page_cutoff: any(),
           drop_unavailable_time_on_page: boolean(),

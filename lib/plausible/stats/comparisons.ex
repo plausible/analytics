@@ -8,8 +8,14 @@ defmodule Plausible.Stats.Comparisons do
   """
 
   alias Plausible.Stats
-  alias Plausible.Stats.{DateTimeRange, Query, QueryError, QueryPeriod, Time}
+  alias Plausible.Stats.{DateTimeRange, Query, QueryCore, QueryError, QueryPeriod, Time}
   alias Plausible.Times
+
+  @type compare_mode() ::
+          :previous_period
+          | :year_over_year
+          | {:date_range, Date.t(), Date.t()}
+          | {:datetime_range, DateTime.t(), DateTime.t()}
 
   @compare_shorthands %{
     "previous_period" => :previous_period,
@@ -43,16 +49,27 @@ defmodule Plausible.Stats.Comparisons do
 
   @spec get_comparison_utc_time_range(Stats.Query.t()) :: DateTimeRange.t()
   @doc """
-  Generates a `DateTimeRange` representing the comparison period of a given
-  `%Query{}` struct (i.e. the `source_query`).
+  Same as `get_comparison_utc_time_range/3`, with the compare options from
+  `query.include`.
+  """
+  def get_comparison_utc_time_range(%Stats.Query{} = query) do
+    get_comparison_utc_time_range(
+      Query.to_core(query),
+      query.include.compare,
+      query.include.compare_match_day_of_week
+    )
+  end
 
-  There are different modes and options that determine the outcome of the
-  resulting DateTimeRange. Those are specified under `source_query.include`.
+  @spec get_comparison_utc_time_range(QueryCore.t(), compare_mode(), boolean()) ::
+          DateTimeRange.t()
+  @doc """
+  Generates a `DateTimeRange` representing the comparison period of a given
+  `%QueryCore{}` struct.
 
   Currently only historical periods are supported for comparisons (not `realtime`
   and `30m` periods).
 
-  ## Modes (`source_query.include.compare` field)
+  ## `compare_mode`
 
     * `:previous_period` - shifts back the query by the same number of days the
         source query has.
@@ -61,39 +78,41 @@ defmodule Plausible.Stats.Comparisons do
 
     * `{:date_range, from, to}` - compares the query using a custom date range.
 
-  ## Options
+    * `{:datetime_range, from, to}` - compares the query using a custom datetime
+        range, as it is.
 
-    * `source_query.include.compare_match_day_of_week`
+  ## `match_day_of_week`
 
-      Determines whether the comparison query should be adjusted to match the
-      day of the week of the source query. When this option is set to true, the
-      comparison query is shifted to start on the same day of the week as the
-      source query, rather than on the exact same date.
+    Determines whether the comparison query should be adjusted to match the
+    day of the week of the source query. When this option is set to true, the
+    comparison query is shifted to start on the same day of the week as the
+    source query, rather than on the exact same date.
 
-      Example: if the source query starts on Sunday, January 1st, 2023 and the
-      `year_over_year` comparison query is configured to `match_day_of_week`, it
-      will be shifted to start on Sunday, January 2nd, 2022 instead of January 1st.
+    Example: if the source query starts on Sunday, January 1st, 2023 and the
+    `year_over_year` comparison query is configured to `match_day_of_week`, it
+    will be shifted to start on Sunday, January 2nd, 2022 instead of January 1st.
 
-      Note: this option has no effect when custom date range mode is used.
+    Note: this option has no effect in the custom date or datetime modes.
 
   """
-  def get_comparison_utc_time_range(%Stats.Query{} = source_query) do
+  def get_comparison_utc_time_range(%QueryCore{} = query_core, compare_mode, match_day_of_week) do
     datetime_range =
-      case source_query.include.compare do
+      case compare_mode do
         {:datetime_range, from, to} ->
           DateTimeRange.new!(from, to)
 
         _ ->
           # For 24h period and today, work directly with datetime ranges to preserve time precision
-          if use_datetime_for_comparison?(source_query) do
-            get_comparison_datetime_range(source_query)
+          if use_datetime_for_comparison?(query_core) do
+            get_comparison_datetime_range(query_core, compare_mode, match_day_of_week)
           else
-            comparison_date_range = get_comparison_date_range(source_query)
+            comparison_date_range =
+              get_comparison_date_range(query_core, compare_mode, match_day_of_week)
 
             DateTimeRange.new!(
               comparison_date_range.first,
               comparison_date_range.last,
-              source_query.timezone
+              query_core.timezone
             )
           end
       end
@@ -101,14 +120,14 @@ defmodule Plausible.Stats.Comparisons do
     DateTimeRange.to_timezone(datetime_range, "Etc/UTC")
   end
 
-  defp use_datetime_for_comparison?(query) do
-    if query.input_date_range == :day do
-      today_from_now = Times.to_date(query.now, query.timezone)
-      day_from_range = Times.to_date(query.utc_time_range.first, query.timezone)
+  defp use_datetime_for_comparison?(query_core) do
+    if query_core.input_date_range == :day do
+      today_from_now = Times.to_date(query_core.now, query_core.timezone)
+      day_from_range = Times.to_date(query_core.utc_time_range.first, query_core.timezone)
 
       Date.compare(today_from_now, day_from_range) == :eq
     else
-      query.input_date_range == :"24h"
+      query_core.input_date_range == :"24h"
     end
   end
 
@@ -164,38 +183,36 @@ defmodule Plausible.Stats.Comparisons do
 
   # For 24h and today periods, shift the datetime range directly to preserve time precision
   defp get_comparison_datetime_range(
-         %Query{
-           input_date_range: input_range,
-           include: %{compare: :previous_period} = include
-         } = source_query
+         %QueryCore{input_date_range: input_range} = query_core,
+         :previous_period,
+         match_day_of_week
        )
        when input_range in [:"24h", :day] do
     offset =
-      if include.compare_match_day_of_week do
+      if match_day_of_week do
         [day: -7]
       else
         [hour: -24]
       end
 
-    comparison_start = DateTime.shift(source_query.utc_time_range.first, offset)
-    comparison_end = DateTime.shift(source_query.utc_time_range.last, offset)
+    comparison_start = DateTime.shift(query_core.utc_time_range.first, offset)
+    comparison_end = DateTime.shift(query_core.utc_time_range.last, offset)
 
     DateTimeRange.new!(comparison_start, comparison_end)
   end
 
   defp get_comparison_datetime_range(
-         %Query{
-           input_date_range: input_range,
-           include: %{compare: :year_over_year} = include
-         } = source_query
+         %QueryCore{input_date_range: input_range} = query_core,
+         :year_over_year,
+         match_day_of_week
        )
        when input_range in [:"24h", :day] do
-    comparison_start = DateTime.shift(source_query.utc_time_range.first, year: -1)
-    comparison_end = DateTime.shift(source_query.utc_time_range.last, year: -1)
+    comparison_start = DateTime.shift(query_core.utc_time_range.first, year: -1)
+    comparison_end = DateTime.shift(query_core.utc_time_range.last, year: -1)
 
-    if include.compare_match_day_of_week do
-      source_first_date = Times.to_date(source_query.utc_time_range.first, source_query.timezone)
-      comparison_first_date = Times.to_date(comparison_start, source_query.timezone)
+    if match_day_of_week do
+      source_first_date = Times.to_date(query_core.utc_time_range.first, query_core.timezone)
+      comparison_first_date = Times.to_date(comparison_start, query_core.timezone)
 
       day_to_match = Date.day_of_week(source_first_date)
       matched_date = shift_to_nearest(day_to_match, comparison_first_date, source_first_date)
@@ -211,28 +228,27 @@ defmodule Plausible.Stats.Comparisons do
   end
 
   defp get_comparison_datetime_range(
-         %Query{
-           input_date_range: input_range,
-           include: %{compare: {:date_range, from_date, to_date}}
-         } = source_query
+         %QueryCore{input_date_range: input_range} = query_core,
+         {:date_range, from_date, to_date},
+         _match_day_of_week
        )
        when input_range in [:"24h", :day] do
-    DateTimeRange.new!(from_date, to_date, source_query.timezone)
+    DateTimeRange.new!(from_date, to_date, query_core.timezone)
   end
 
-  defp get_comparison_date_range(%Query{include: %{compare: :year_over_year}} = source_query) do
-    source_date_range = Query.date_range(source_query, trim_trailing: true)
+  defp get_comparison_date_range(query_core, :year_over_year, match_day_of_week) do
+    source_date_range = QueryCore.date_range(query_core, trim_trailing: true)
 
     start_date = source_date_range.first |> Date.shift(year: -1)
     diff_in_days = Date.diff(source_date_range.last, source_date_range.first)
     end_date = Date.add(start_date, diff_in_days)
 
     Date.range(start_date, end_date)
-    |> maybe_match_day_of_week(source_date_range, source_query)
+    |> maybe_match_day_of_week(source_date_range, match_day_of_week)
   end
 
-  defp get_comparison_date_range(%Query{include: %{compare: :previous_period}} = source_query) do
-    source_date_range = Query.date_range(source_query, trim_trailing: true)
+  defp get_comparison_date_range(query_core, :previous_period, match_day_of_week) do
+    source_date_range = QueryCore.date_range(query_core, trim_trailing: true)
 
     last = source_date_range.last
     diff_in_days = Date.diff(source_date_range.first, last) - 1
@@ -241,15 +257,19 @@ defmodule Plausible.Stats.Comparisons do
     new_last = Date.add(last, diff_in_days)
 
     Date.range(new_first, new_last)
-    |> maybe_match_day_of_week(source_date_range, source_query)
+    |> maybe_match_day_of_week(source_date_range, match_day_of_week)
   end
 
-  defp get_comparison_date_range(%Query{include: %{compare: {:date_range, from_date, to_date}}}) do
+  defp get_comparison_date_range(
+         _query_core,
+         {:date_range, from_date, to_date},
+         _match_day_of_week
+       ) do
     Date.range(from_date, to_date)
   end
 
-  defp maybe_match_day_of_week(comparison_date_range, source_date_range, source_query) do
-    if source_query.include.compare_match_day_of_week do
+  defp maybe_match_day_of_week(comparison_date_range, source_date_range, match_day_of_week) do
+    if match_day_of_week do
       day_to_match = Date.day_of_week(source_date_range.first)
 
       new_first =
