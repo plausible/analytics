@@ -321,6 +321,20 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
     assert identity =~ valid_params["client_id"]
   end
 
+  test "shows the redirect URI the user will be sent back to", %{
+    conn: conn,
+    valid_params: valid_params,
+    valid_doc: valid_doc
+  } do
+    stub_dns()
+    stub_metadata(valid_doc)
+
+    html = conn |> get_authorize(valid_params) |> html_response(200)
+
+    assert text_of_element(html, "[data-test-id=redirect-uri]") ==
+             "Redirect URI: " <> valid_params["redirect_uri"]
+  end
+
   test "shows the client_id when the document declares no client_name", %{
     conn: conn,
     valid_params: valid_params,
