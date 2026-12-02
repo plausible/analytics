@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-A7D02373.js"></script>
+    <script src="dist/sidebar_items-95020DBE.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -141,7 +141,8 @@ Pages
 <p>The behaviour of a single MCP tool. See <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MCP.Tools</code></a> for a
 list of all tools.</p><p><code class="inline">definition/0</code> is the tool definition from the MCP spec, as <code class="inline">tools/list</code>
 serves it. <code class="inline">access_requirements/0</code> holds what the caller needs to use the
-tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MCP.Tools</code></a> checks it before it calls <code class="inline">call/2</code>.</p>
+tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MCP.Tools</code></a> checks it before it calls <code class="inline">call/2</code>.</p><p>A tool with <code class="inline">site_scoped?: true</code> takes a <code class="inline">site_id</code> argument. It runs only
+when the caller's team has that site, with the site in <code class="inline">conn.assigns.site</code>.</p>
     </section>
 
 </div>
@@ -203,7 +204,7 @@ tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MC
     </a>
     <h1 class="signature" translate="no">access_requirements()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L21" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L24" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -217,7 +218,8 @@ tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MC
           <pre translate="no"><span class="attribute">@callback</span> access_requirements() :: %{
   :scope =&gt; <a href="https://hexdocs.pm/elixir/String.html#t:t/0">String.t</a>(),
   :roles =&gt; [<a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">atom</a>()],
-  optional(:can_be_used_with_locked_team?) =&gt; <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>()
+  optional(:can_be_used_with_locked_team?) =&gt; <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>(),
+  optional(:site_scoped?) =&gt; <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>()
 }</pre>
 
       </div>
@@ -233,7 +235,7 @@ tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MC
     </a>
     <h1 class="signature" translate="no">call(t, arguments)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L27" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L31" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -244,7 +246,7 @@ tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MC
 
       <div class="specs">
 
-          <pre translate="no"><span class="attribute">@callback</span> call(<a href="https://hexdocs.pm/plug/1.20.3/Plug.Conn.html#t:t/0">Plug.Conn.t</a>(), arguments :: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>()) ::
+          <pre translate="no"><span class="attribute">@callback</span> call(<a href="https://hexdocs.pm/plug/1.20.3/Plug.Conn.html#t:t/0">Plug.Conn.t</a>(), arguments :: <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">map</a>() | nil) ::
   {:ok, <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>()} | {:error, <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">atom</a>(), <a href="https://hexdocs.pm/elixir/String.html#t:t/0">String.t</a>()}</pre>
 
       </div>
@@ -260,7 +262,7 @@ tool. <a href="PlausibleWeb.MCP.Tools.html"><code class="inline">PlausibleWeb.MC
     </a>
     <h1 class="signature" translate="no">definition()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L11" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L14" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
