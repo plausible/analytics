@@ -37,7 +37,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
         debug_metadata: debug_metadata
       }
 
-      sample_rate = Sampling.sample_rate(FunnelQuery.to_scope(funnel_query))
+      sample_rate = Sampling.sample_rate(FunnelQuery.to_core(funnel_query))
 
       {:ok, struct!(funnel_query, sample_rate: sample_rate)}
     end

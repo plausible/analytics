@@ -43,7 +43,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Sampling.add_query_hint(q, Query.to_scope(events_query))
+      q = Sampling.add_query_hint(q, Query.to_core(events_query))
     end
 
     q
@@ -63,7 +63,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Sampling.add_query_hint(q, Query.to_scope(sessions_query))
+      q = Sampling.add_query_hint(q, Query.to_core(sessions_query))
     end
 
     q
@@ -95,7 +95,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         end)
 
       on_ee do
-        sessions_q = Sampling.add_query_hint(sessions_q, Query.to_scope(query))
+        sessions_q = Sampling.add_query_hint(sessions_q, Query.to_core(query))
       end
 
       from(
@@ -121,7 +121,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         )
 
       on_ee do
-        events_q = Sampling.add_query_hint(events_q, Query.to_scope(query))
+        events_q = Sampling.add_query_hint(events_q, Query.to_core(query))
       end
 
       from(s in q,

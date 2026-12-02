@@ -40,7 +40,7 @@ defmodule Plausible.Stats.Query do
     Legacy,
     Comparisons,
     QueryError,
-    QueryScope
+    QueryCore
   }
 
   alias Plausible.Stats.Query.{ParsedParams, ApiParser, Builder}
@@ -114,8 +114,8 @@ defmodule Plausible.Stats.Query do
     end
   end
 
-  def to_scope(%__MODULE__{} = query) do
-    %QueryScope{
+  def to_core(%__MODULE__{} = query) do
+    %QueryCore{
       site_ids: query.consolidated_site_ids || [query.site_id],
       utc_time_range: query.utc_time_range,
       site_native_stats_start_at: query.site_native_stats_start_at,

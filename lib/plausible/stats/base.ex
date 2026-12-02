@@ -43,7 +43,7 @@ defmodule Plausible.Stats.Base do
       )
 
     on_ee do
-      q = Sampling.add_query_hint(q, Query.to_scope(query))
+      q = Sampling.add_query_hint(q, Query.to_core(query))
     end
 
     q
@@ -53,7 +53,7 @@ defmodule Plausible.Stats.Base do
     q = from(s in "sessions_v2", where: ^SQL.WhereBuilder.build(:sessions, query))
 
     on_ee do
-      q = Sampling.add_query_hint(q, Query.to_scope(query))
+      q = Sampling.add_query_hint(q, Query.to_core(query))
     end
 
     q

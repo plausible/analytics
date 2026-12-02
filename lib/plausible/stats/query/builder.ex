@@ -48,7 +48,7 @@ defmodule Plausible.Stats.Query.Builder do
         |> Query.put_imported_opts(site)
 
       on_ee do
-        sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_scope(query))
+        sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_core(query))
         query = struct!(query, sample_rate: sample_rate)
       end
 

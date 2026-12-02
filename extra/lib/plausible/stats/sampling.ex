@@ -22,13 +22,13 @@ defmodule Plausible.Stats.Sampling do
 
   import Ecto.Query
 
-  alias Plausible.Stats.{QueryScope, SamplingCache}
+  alias Plausible.Stats.{QueryCore, SamplingCache}
 
   def default_sample_threshold(), do: @default_sample_threshold
 
-  @spec add_query_hint(Ecto.Query.t(), QueryScope.t()) :: Ecto.Query.t()
-  def add_query_hint(%Ecto.Query{} = q, %QueryScope{} = scope) do
-    case scope.sample_rate do
+  @spec add_query_hint(Ecto.Query.t(), QueryCore.t()) :: Ecto.Query.t()
+  def add_query_hint(%Ecto.Query{} = q, %QueryCore{} = query_core) do
+    case query_core.sample_rate do
       nil -> q
       sample_rate -> add_query_hint(q, sample_rate)
     end
@@ -44,20 +44,20 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec sample_rate(QueryScope.t()) :: float() | nil
-  def sample_rate(%QueryScope{} = scope) do
-    scope.site_ids
+  @spec sample_rate(QueryCore.t()) :: float() | nil
+  def sample_rate(%QueryCore{} = query_core) do
+    query_core.site_ids
     |> SamplingCache.consolidated_get()
-    |> fractional_sample_rate(scope)
+    |> fractional_sample_rate(query_core)
   end
 
   def fractional_sample_rate(nil = _traffic_30_day, _scope),
     do: nil
 
-  def fractional_sample_rate(traffic_30_day, %QueryScope{} = scope) do
-    duration = queried_duration_days(scope)
+  def fractional_sample_rate(traffic_30_day, %QueryCore{} = query_core) do
+    duration = queried_duration_days(query_core)
 
-    estimated_traffic = estimate_traffic(traffic_30_day, duration, scope)
+    estimated_traffic = estimate_traffic(traffic_30_day, duration, query_core)
 
     fraction =
       if(estimated_traffic > 0,
@@ -79,20 +79,24 @@ defmodule Plausible.Stats.Sampling do
   begin date (traffic before that isn't queried, so it shouldn't figure in the
   traffic estimation).
   """
-  def queried_duration_days(%QueryScope{} = scope) do
+  def queried_duration_days(%QueryCore{} = query_core) do
     {first, last} =
-      Plausible.Stats.Time.utc_boundaries(scope.utc_time_range, scope.site_native_stats_start_at)
+      Plausible.Stats.Time.utc_boundaries(
+        query_core.utc_time_range,
+        query_core.site_native_stats_start_at
+      )
 
     days_in_range(first, last)
   end
 
   defp min_sample_rate(), do: 0.013
 
-  defp estimate_traffic(traffic_30_day, duration, %QueryScope{} = scope) do
+  defp estimate_traffic(traffic_30_day, duration, %QueryCore{} = query_core) do
     daily_traffic =
-      traffic_30_day / days_of_traffic_in_30d_window(scope.now, scope.site_native_stats_start_at)
+      traffic_30_day /
+        days_of_traffic_in_30d_window(query_core.now, query_core.site_native_stats_start_at)
 
-    estimate_by_filters(daily_traffic * duration, scope.filters)
+    estimate_by_filters(daily_traffic * duration, query_core.filters)
   end
 
   defp days_of_traffic_in_30d_window(now, native_stats_start_at) do

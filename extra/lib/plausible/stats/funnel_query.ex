@@ -3,7 +3,7 @@ defmodule Plausible.Stats.FunnelQuery do
   A query that evaluates a saved funnel.
   """
 
-  alias Plausible.Stats.QueryScope
+  alias Plausible.Stats.QueryCore
 
   defstruct site_id: nil,
             funnel: nil,
@@ -16,8 +16,8 @@ defmodule Plausible.Stats.FunnelQuery do
             sample_rate: nil,
             debug_metadata: %{}
 
-  def to_scope(%__MODULE__{} = funnel_query) do
-    %QueryScope{
+  def to_core(%__MODULE__{} = funnel_query) do
+    %QueryCore{
       site_ids: [funnel_query.site_id],
       utc_time_range: funnel_query.utc_time_range,
       site_native_stats_start_at: funnel_query.site_native_stats_start_at,

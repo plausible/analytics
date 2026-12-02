@@ -37,7 +37,7 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
       |> Query.Builder.set_time_on_page_data(site)
 
     on_ee do
-      sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_scope(query))
+      sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_core(query))
       query = struct!(query, sample_rate: sample_rate)
     end
 
