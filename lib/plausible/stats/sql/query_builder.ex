@@ -12,6 +12,10 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
   alias Plausible.Stats.SQL.Expression
   alias Plausible.Stats.Legacy.TimeOnPage
 
+  on_ee do
+    alias Plausible.Stats.Sampling
+  end
+
   def build(query, site) do
     query
     |> Query.Optimizer.split()
@@ -39,7 +43,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, events_query)
+      q = Sampling.add_query_hint(q, Query.to_core(events_query))
     end
 
     q
@@ -59,7 +63,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
       )
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, sessions_query)
+      q = Sampling.add_query_hint(q, Query.to_core(sessions_query))
     end
 
     q
@@ -91,7 +95,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         end)
 
       on_ee do
-        sessions_q = Plausible.Stats.Sampling.add_query_hint(sessions_q, query)
+        sessions_q = Sampling.add_query_hint(sessions_q, Query.to_core(query))
       end
 
       from(
@@ -117,7 +121,7 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         )
 
       on_ee do
-        events_q = Plausible.Stats.Sampling.add_query_hint(events_q, query)
+        events_q = Sampling.add_query_hint(events_q, Query.to_core(query))
       end
 
       from(s in q,

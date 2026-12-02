@@ -48,10 +48,8 @@ defmodule Plausible.Stats.Query.Builder do
         |> Query.put_imported_opts(site)
 
       on_ee do
-        # NOTE: The Query API schema does not allow the sample_threshold param
-        # and it looks like it's not used as a parameter anymore. We might want
-        # to clean this up.
-        query = Plausible.Stats.Sampling.put_threshold(query, site, %{})
+        sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_core(query))
+        query = struct!(query, sample_rate: sample_rate)
       end
 
       {:ok, query}

@@ -7,7 +7,7 @@ defmodule Plausible.Stats.Query do
             input_date_range: nil,
             dimensions: [],
             filters: [],
-            sample_threshold: nil,
+            sample_rate: nil,
             imports_exist: false,
             imports_in_range: [],
             include_imported: false,
@@ -39,7 +39,8 @@ defmodule Plausible.Stats.Query do
     Imported,
     Legacy,
     Comparisons,
-    QueryError
+    QueryError,
+    QueryCore
   }
 
   alias Plausible.Stats.Query.{ParsedParams, ApiParser, Builder}
@@ -111,6 +112,17 @@ defmodule Plausible.Stats.Query do
     else
       refresh_imported_opts(new_query)
     end
+  end
+
+  def to_core(%__MODULE__{} = query) do
+    %QueryCore{
+      site_ids: query.consolidated_site_ids || [query.site_id],
+      utc_time_range: query.utc_time_range,
+      site_native_stats_start_at: query.site_native_stats_start_at,
+      now: query.now,
+      filters: query.filters,
+      sample_rate: query.sample_rate
+    }
   end
 
   def set_include(query, key, value) do

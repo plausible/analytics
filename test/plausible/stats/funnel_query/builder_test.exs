@@ -38,6 +38,7 @@ defmodule Plausible.Stats.FunnelQuery.BuilderTest do
                filters: [[:is, "visit:country", ["EE"]]],
                timezone: "Europe/Tallinn",
                now: ^now,
+               sample_rate: nil,
                debug_metadata: %{foo: "bar"}
              } = funnel_query
 
