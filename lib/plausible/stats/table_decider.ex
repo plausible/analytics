@@ -77,8 +77,8 @@ defmodule Plausible.Stats.TableDecider do
     end
   end
 
-  def partition_dimensions(query) do
-    partition(query.dimensions, query, &dimension_partitioner/2)
+  def session_only_dimensions(query) do
+    Enum.filter(query.dimensions, &(dimension_partitioner(query, &1) == :session))
   end
 
   @type table_type() :: :events | :sessions
