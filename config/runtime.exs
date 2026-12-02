@@ -277,7 +277,7 @@ paddle_billing_webhook_secret =
 paddle_billing_client_token = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_CLIENT_TOKEN")
 
 paddle_billing_sandbox_mode =
-  get_bool_from_path_or_env(config_dir, "PADDLE_BILLING_SANDBOX_MODE", false)
+  get_bool_from_path_or_env(config_dir, "PADDLE_BILLING_SANDBOX_MODE", true)
 
 google_cid = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_ID")
 google_secret = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_SECRET")
