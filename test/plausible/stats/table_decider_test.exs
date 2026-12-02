@@ -1,6 +1,6 @@
 defmodule Plausible.Stats.TableDeciderTest do
   use Plausible.DataCase, async: true
-  alias Plausible.Stats.{Query, QueryError}
+  alias Plausible.Stats.{Query, QueryCore, QueryError}
 
   import Plausible.Stats.TableDecider
 
@@ -19,6 +19,19 @@ defmodule Plausible.Stats.TableDeciderTest do
       assert events_join_sessions?(
                make_query_full_filters([[:not, [:is, "visit:exit_page", []]]])
              )
+    end
+
+    test "with simple filters in a QueryCore" do
+      assert not events_join_sessions?(make_query_core([]))
+      assert not events_join_sessions?(make_query_core([[:is, "event:name", []]]))
+      assert not events_join_sessions?(make_query_core([[:is, "visit:source", []]]))
+      assert events_join_sessions?(make_query_core([[:is, "visit:entry_page", []]]))
+      assert events_join_sessions?(make_query_core([[:is, "visit:exit_page", []]]))
+    end
+
+    test "with nested filter in a QueryCore" do
+      assert not events_join_sessions?(make_query_core([[:not, [:is, "event:name", []]]]))
+      assert events_join_sessions?(make_query_core([[:not, [:is, "visit:exit_page", []]]]))
     end
   end
 
@@ -266,6 +279,19 @@ defmodule Plausible.Stats.TableDeciderTest do
         Enum.map(filter_dimensions, fn filter_dimension -> [:is, filter_dimension, []] end),
       dimensions: dimensions
     )
+  end
+
+  defp make_query_core(filters) do
+    %QueryCore{
+      site_ids: [1],
+      utc_time_range: nil,
+      site_native_stats_start_at: nil,
+      now: nil,
+      filters: filters,
+      sample_rate: nil,
+      timezone: nil,
+      input_date_range: nil
+    }
   end
 
   defp make_query_full_filters(filters) do

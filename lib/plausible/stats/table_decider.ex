@@ -11,20 +11,25 @@ defmodule Plausible.Stats.TableDecider do
   import Plausible.Stats.Filters,
     only: [dimensions_used_in_filters: 1, filtering_on_dimension?: 2]
 
-  alias Plausible.Stats.{Query, QueryError}
+  alias Plausible.Stats.{Query, QueryCore, QueryError}
 
   @revenue_metrics on_ee(do: Plausible.Stats.Goal.Revenue.revenue_metrics(), else: [])
 
-  def events_join_sessions?(query) do
-    session_dims_in_filters? =
-      query.filters
-      |> dimensions_used_in_filters()
-      |> Enum.any?(&(dimension_partitioner(&1) == :session))
+  def events_join_sessions?(%QueryCore{} = query_core) do
+    session_dims_in_filters?(query_core.filters)
+  end
 
+  def events_join_sessions?(query) do
     session_dims? =
       Enum.any?(query.dimensions, &(dimension_partitioner(&1) == :session))
 
-    session_dims? or session_dims_in_filters?
+    session_dims? or session_dims_in_filters?(query.filters)
+  end
+
+  defp session_dims_in_filters?(filters) do
+    filters
+    |> dimensions_used_in_filters()
+    |> Enum.any?(&(dimension_partitioner(&1) == :session))
   end
 
   def sessions_join_events?(query) do
