@@ -35,7 +35,6 @@ defmodule Plausible.Stats.Query do
   alias OpenTelemetry.Tracer
 
   alias Plausible.Stats.{
-    DateTimeRange,
     Imported,
     Legacy,
     Comparisons,
@@ -82,26 +81,7 @@ defmodule Plausible.Stats.Query do
   end
 
   def date_range(query, options \\ []) do
-    date_range = DateTimeRange.to_date_range(query.utc_time_range, query.timezone)
-
-    if Keyword.get(options, :trim_trailing) do
-      today = query.now |> DateTime.shift_zone!(query.timezone) |> DateTime.to_date()
-
-      Date.range(
-        date_range.first,
-        clamp(today, date_range)
-      )
-    else
-      date_range
-    end
-  end
-
-  defp clamp(date, date_range) do
-    cond do
-      date in date_range -> date
-      Date.before?(date, date_range.first) -> date_range.first
-      Date.after?(date, date_range.last) -> date_range.last
-    end
+    query |> to_core() |> QueryCore.date_range(options)
   end
 
   def set(query, keywords) do
