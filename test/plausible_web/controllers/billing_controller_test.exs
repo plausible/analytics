@@ -245,6 +245,50 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
   end
 
+  describe "GET /upgrade-to-enterprise-plan (no existing subscription, Billing)" do
+    setup [:create_user, :log_in]
+
+    setup %{user: user} do
+      {:ok, team} = Plausible.Teams.get_or_create(user)
+      FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+      {:ok, team: team}
+    end
+
+    test "opens the Billing checkout with the price of the enterprise plan", %{
+      conn: conn,
+      user: user,
+      team: team
+    } do
+      configure_enterprise_plan(%{user: user}, billing_price_id: "pri_ent")
+
+      doc =
+        conn
+        |> get(~p"/billing/upgrade-to-enterprise-plan")
+        |> html_response(200)
+
+      checkout = get_paddle_checkout_params(find(doc, "#paddle-button"))
+
+      assert checkout["items"] == [%{"priceId" => "pri_ent", "quantity" => 1}]
+      assert checkout["customer"] == %{"email" => user.email}
+      assert checkout["customData"] == %{"team_id" => team.id, "user_id" => user.id}
+    end
+
+    test "disables the checkout when the enterprise plan has no Billing price", %{
+      conn: conn,
+      user: user
+    } do
+      configure_enterprise_plan(%{user: user})
+
+      doc =
+        conn
+        |> get(~p"/billing/upgrade-to-enterprise-plan")
+        |> html_response(200)
+
+      assert class_of_element(doc, "#paddle-button") =~ "pointer-events-none"
+      refute text_of_attr(find(doc, "#paddle-button"), "onclick") =~ "Paddle.Checkout.open"
+    end
+  end
+
   describe "GET /upgrade-to-enterprise-plan (active subscription, new enterprise plan configured)" do
     setup [:create_user, :log_in, :subscribe_enterprise, :configure_enterprise_plan]
 
@@ -644,9 +688,10 @@ defmodule PlausibleWeb.BillingControllerTest do
     )
   end
 
-  defp configure_enterprise_plan(%{user: user}) do
+  defp configure_enterprise_plan(%{user: user}, attrs \\ []) do
     subscribe_to_enterprise_plan(user,
       paddle_plan_id: "123",
+      billing_price_id: attrs[:billing_price_id],
       billing_interval: :yearly,
       monthly_pageview_limit: 50_000_000,
       site_limit: 20_000,

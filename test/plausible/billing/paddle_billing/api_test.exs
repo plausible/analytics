@@ -509,4 +509,29 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
       body: body
     })
   end
+
+  describe "API domain" do
+    test "is the sandbox in sandbox mode" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, _params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456"
+        {:ok, ok(%{"id" => "sub_456"})}
+      end)
+
+      assert {:ok, _} = Api.change_subscription_price("sub_456", @price_id)
+    end
+
+    test "is the live API outside sandbox mode" do
+      patch_env(
+        :paddle_billing,
+        Keyword.put(Application.get_env(:plausible, :paddle_billing), :sandbox_mode, false)
+      )
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, _params ->
+        assert url == "https://api.paddle.com/subscriptions/sub_456"
+        {:ok, ok(%{"id" => "sub_456"})}
+      end)
+
+      assert {:ok, _} = Api.change_subscription_price("sub_456", @price_id)
+    end
+  end
 end
