@@ -15,6 +15,11 @@ defmodule Plausible.Billing.EnterprisePlan do
     :team_member_limit
   ]
 
+  @optional_fields [
+    :billing_product_id,
+    :billing_price_id
+  ]
+
   schema "enterprise_plans" do
     field :paddle_plan_id, :string
     field :billing_product_id, :string
@@ -36,7 +41,7 @@ defmodule Plausible.Billing.EnterprisePlan do
 
   def create_changeset(model, attrs \\ %{}) do
     model
-    |> cast(attrs, @required_fields)
+    |> cast(attrs, @required_fields ++ @optional_fields)
     |> validate()
   end
 
@@ -46,7 +51,7 @@ defmodule Plausible.Billing.EnterprisePlan do
   """
   def update_changeset(plan, attrs \\ %{}) do
     plan
-    |> cast(attrs, List.delete(@required_fields, :paddle_plan_id))
+    |> cast(attrs, List.delete(@required_fields ++ @optional_fields, :paddle_plan_id))
     |> validate()
   end
 

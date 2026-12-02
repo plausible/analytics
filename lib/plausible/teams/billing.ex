@@ -60,9 +60,10 @@ defmodule Plausible.Teams.Billing do
     end
   end
 
-  defp billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
+  @spec billing_subscriptions?(Team.t() | nil) :: boolean()
+  def billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
 
-  defp billing_subscriptions?(team),
+  def billing_subscriptions?(team),
     do: FunWithFlags.enabled?(:billing_subscriptions, for: team)
 
   def change_plan(team, new_plan_id) do
