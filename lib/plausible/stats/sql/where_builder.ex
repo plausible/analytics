@@ -51,12 +51,28 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     |> Enum.uniq()
   end
 
-  @doc "Builds WHERE clause for a given Query against sessions or events table"
-  def build(table, query) do
-    base_condition = filter_site_time_range(table, Query.to_core(query))
+  @doc """
+  Builds the WHERE clause for a given Query or QueryCore struct against
+  the sessions or events table.
 
-    query.filters
-    |> Enum.map(&add_filter(table, query, &1))
+  Goal filters match against a list of preloaded goals. For a Query, it
+  is `query.preloaded_goals.all`. For a QueryCore, it's an empty list
+  because filtering by goals is not part of core query logic -- e.g.
+  funnels reject goal filters.
+  """
+  def build(table, %Query{} = query) do
+    build(table, Query.to_core(query), query.preloaded_goals.all)
+  end
+
+  def build(table, %QueryCore{} = query_core) do
+    build(table, query_core, [])
+  end
+
+  defp build(table, %QueryCore{} = query_core, goals) do
+    base_condition = filter_site_time_range(table, query_core)
+
+    query_core.filters
+    |> Enum.map(&add_filter(table, query_core, goals, &1))
     |> Enum.reduce(base_condition, fn condition, acc -> dynamic([], ^acc and ^condition) end)
   end
 
@@ -118,32 +134,32 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     )
   end
 
-  defp add_filter(table, query, [:ignore_in_totals_query, filter]) do
-    add_filter(table, query, filter)
+  defp add_filter(table, query_core, goals, [:ignore_in_totals_query, filter]) do
+    add_filter(table, query_core, goals, filter)
   end
 
-  defp add_filter(table, query, [:not, filter]) do
-    dynamic([e], not (^add_filter(table, query, filter)))
+  defp add_filter(table, query_core, goals, [:not, filter]) do
+    dynamic([e], not (^add_filter(table, query_core, goals, filter)))
   end
 
-  defp add_filter(table, query, [:and, filters]) do
+  defp add_filter(table, query_core, goals, [:and, filters]) do
     filters
-    |> Enum.map(&add_filter(table, query, &1))
+    |> Enum.map(&add_filter(table, query_core, goals, &1))
     |> Enum.reduce(fn condition, acc -> dynamic([], ^acc and ^condition) end)
   end
 
-  defp add_filter(table, query, [:or, filters]) do
+  defp add_filter(table, query_core, goals, [:or, filters]) do
     filters
-    |> Enum.map(&add_filter(table, query, &1))
+    |> Enum.map(&add_filter(table, query_core, goals, &1))
     |> Enum.reduce(fn condition, acc -> dynamic([], ^acc or ^condition) end)
   end
 
-  defp add_filter(_table, query, [:has_done, filter]) do
+  defp add_filter(_table, query_core, goals, [:has_done, filter]) do
     condition =
       dynamic(
         [],
-        ^filter_site_time_range(:events, Query.to_core(query)) and
-          ^add_filter(:events, query, filter)
+        ^filter_site_time_range(:events, query_core) and
+          ^add_filter(:events, query_core, goals, filter)
       )
 
     dynamic(
@@ -152,37 +168,38 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     )
   end
 
-  defp add_filter(table, query, [:has_not_done, filter]) do
-    dynamic([], not (^add_filter(table, query, [:has_done, filter])))
+  defp add_filter(table, query_core, goals, [:has_not_done, filter]) do
+    dynamic([], not (^add_filter(table, query_core, goals, [:has_done, filter])))
   end
 
-  defp add_filter(:events, _query, [:is, "event:name" | _rest] = filter) do
+  defp add_filter(:events, _query_core, _goals, [:is, "event:name" | _rest] = filter) do
     in_clause(col_value(:name), filter)
   end
 
-  defp add_filter(:events, query, [_, "event:goal" | _rest] = filter) do
-    Plausible.Stats.Goals.add_filter(query.preloaded_goals.all, filter)
+  defp add_filter(:events, _query_core, goals, [_, "event:goal" | _rest] = filter) do
+    Plausible.Stats.Goals.add_filter(goals, filter)
   end
 
-  defp add_filter(:events, _query, [_, "event:page" | _rest] = filter) do
+  defp add_filter(:events, _query_core, _goals, [_, "event:page" | _rest] = filter) do
     filter_field(:pathname, filter)
   end
 
-  defp add_filter(:events, _query, [_, "event:hostname" | _rest] = filter) do
+  defp add_filter(:events, _query_core, _goals, [_, "event:hostname" | _rest] = filter) do
     filter_field(:hostname, filter)
   end
 
-  defp add_filter(:events, _query, [_, "event:props:" <> prop_name | _rest] = filter) do
+  defp add_filter(:events, _query_core, _goals, [_, "event:props:" <> prop_name | _rest] = filter) do
     filter_custom_prop(prop_name, :meta, filter)
   end
 
-  defp add_filter(:events, _query, [_, "visit:entry_props:" <> _prop_name | _rest]) do
+  defp add_filter(:events, _query_core, _goals, [_, "visit:entry_props:" <> _prop_name | _rest]) do
     true
   end
 
   defp add_filter(
          :events,
-         _query,
+         _query_core,
+         _goals,
          [_, "visit:" <> key | _rest] = filter
        ) do
     # Filter events query with visit dimension if possible
@@ -195,20 +212,25 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     end
   end
 
-  defp add_filter(:sessions, _query, [_, "visit:entry_props:" <> prop_name | _rest] = filter) do
+  defp add_filter(
+         :sessions,
+         _query_core,
+         _goals,
+         [_, "visit:entry_props:" <> prop_name | _rest] = filter
+       ) do
     filter_custom_prop(prop_name, :entry_meta, filter)
   end
 
-  defp add_filter(:sessions, _query, [_, "visit:" <> key | _rest] = filter) do
+  defp add_filter(:sessions, _query_core, _goals, [_, "visit:" <> key | _rest] = filter) do
     filter_field(db_field_name(key), filter)
   end
 
-  defp add_filter(:sessions, _query, [_, "event:" <> _ | _rest]) do
+  defp add_filter(:sessions, _query_core, _goals, [_, "event:" <> _ | _rest]) do
     # Cannot apply sessions filters directly on session query where clause.
     true
   end
 
-  defp add_filter(table, _query, filter) do
+  defp add_filter(table, _query_core, _goals, filter) do
     Logger.notice("Unable to process garbage filter. No results are returned",
       table: table,
       filter: filter
