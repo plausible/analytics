@@ -84,8 +84,8 @@ defmodule Plausible.Stats.TableDecider do
   @type table_type() :: :events | :sessions
   @type metric() :: String.t()
 
-  @spec partition_metrics(list(metric()), Query.t()) :: list({table_type(), list(metric())})
-  def partition_metrics(requested_metrics, query) do
+  @spec metric_split(list(metric()), Query.t()) :: list({table_type(), list(metric())})
+  def metric_split(requested_metrics, query) do
     metrics = partition(requested_metrics, query, &metric_partitioner/2)
 
     filters =

@@ -22,17 +22,17 @@ defmodule Plausible.Stats.TableDeciderTest do
     end
   end
 
-  describe "partition_metrics" do
+  describe "metric_split" do
     test "with no metrics or filters" do
       query = make_query([])
 
-      assert partition_metrics([], query) == []
+      assert metric_split([], query) == []
     end
 
     test "session-only metrics accordingly" do
       query = make_query([])
 
-      assert partition_metrics([:bounce_rate, :views_per_visit], query) == [
+      assert metric_split([:bounce_rate, :views_per_visit], query) == [
                sessions: [:bounce_rate, :views_per_visit]
              ]
     end
@@ -40,7 +40,7 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "event-only metrics accordingly" do
       query = make_query([])
 
-      assert partition_metrics([:total_revenue, :visitors], query) == [
+      assert metric_split([:total_revenue, :visitors], query) == [
                events: [:total_revenue, :visitors]
              ]
     end
@@ -48,33 +48,33 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "filters from both, event-only metrics" do
       query = make_query(["event:name", "visit:source"])
 
-      assert partition_metrics([:total_revenue], query) == [events: [:total_revenue]]
+      assert metric_split([:total_revenue], query) == [events: [:total_revenue]]
     end
 
     test "filters from both, session-only metrics" do
       query = make_query(["event:name", "visit:source"])
 
-      assert partition_metrics([:bounce_rate], query) == [sessions: [:bounce_rate]]
+      assert metric_split([:bounce_rate], query) == [sessions: [:bounce_rate]]
     end
 
     test "session filters but no session metrics" do
       query = make_query(["visit:source"])
 
-      assert partition_metrics([:total_revenue], query) == [events: [:total_revenue]]
+      assert metric_split([:total_revenue], query) == [events: [:total_revenue]]
     end
 
     test "sample_percent is added to both types of metrics" do
       query = make_query([])
 
-      assert partition_metrics([:total_revenue, :sample_percent], query) == [
+      assert metric_split([:total_revenue, :sample_percent], query) == [
                events: [:total_revenue, :sample_percent]
              ]
 
-      assert partition_metrics([:bounce_rate, :sample_percent], query) == [
+      assert metric_split([:bounce_rate, :sample_percent], query) == [
                sessions: [:bounce_rate, :sample_percent]
              ]
 
-      assert partition_metrics([:total_revenue, :bounce_rate, :sample_percent], query) == [
+      assert metric_split([:total_revenue, :bounce_rate, :sample_percent], query) == [
                events: [:total_revenue, :sample_percent],
                sessions: [:bounce_rate, :sample_percent]
              ]
@@ -83,27 +83,29 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "other metrics get ignored" do
       query = make_query([])
 
-      assert partition_metrics([:percentage, :total_visitors], query) == [sessions: [:percentage]]
+      assert metric_split([:percentage, :total_visitors], query) == [
+               sessions: [:percentage]
+             ]
     end
 
     test "metrics that can be calculated on either when event-only metrics" do
       query = make_query([])
 
-      assert partition_metrics([:total_revenue, :visitors], query) == [
+      assert metric_split([:total_revenue, :visitors], query) == [
                events: [:total_revenue, :visitors]
              ]
 
-      assert partition_metrics([:pageviews, :visits], query) == [events: [:pageviews, :visits]]
+      assert metric_split([:pageviews, :visits], query) == [events: [:pageviews, :visits]]
     end
 
     test "metrics that can be calculated on either when session-only metrics" do
       query = make_query([])
 
-      assert partition_metrics([:bounce_rate, :visitors], query) == [
+      assert metric_split([:bounce_rate, :visitors], query) == [
                sessions: [:bounce_rate, :visitors]
              ]
 
-      assert partition_metrics([:visit_duration, :visits], query) == [
+      assert metric_split([:visit_duration, :visits], query) == [
                sessions: [:visit_duration, :visits]
              ]
     end
@@ -111,7 +113,7 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "metrics that can be calculated on either are biased to events" do
       query = make_query([])
 
-      assert partition_metrics([:bounce_rate, :total_revenue, :visitors], query) == [
+      assert metric_split([:bounce_rate, :total_revenue, :visitors], query) == [
                events: [:total_revenue, :visitors],
                sessions: [:bounce_rate]
              ]
@@ -120,7 +122,7 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "sample_percent is handled with either metrics" do
       query = make_query([])
 
-      assert partition_metrics([:visitors, :sample_percent], query) == [
+      assert metric_split([:visitors, :sample_percent], query) == [
                sessions: [:visitors, :sample_percent]
              ]
     end
@@ -128,43 +130,43 @@ defmodule Plausible.Stats.TableDeciderTest do
     test "metric can be calculated on either, but filtering on events" do
       query = make_query(["event:name"])
 
-      assert partition_metrics([:visitors], query) == [events: [:visitors]]
+      assert metric_split([:visitors], query) == [events: [:visitors]]
     end
 
     test "metric can be calculated on either, but filtering on events and sessions" do
       query = make_query(["event:name", "visit:exit_page"])
 
-      assert partition_metrics([:visitors], query) == [sessions: [:visitors]]
+      assert metric_split([:visitors], query) == [sessions: [:visitors]]
     end
 
     test "metric can be calculated on either, filtering on either" do
       query = make_query(["visit:source"])
 
-      assert partition_metrics([:visitors], query) == [sessions: [:visitors]]
+      assert metric_split([:visitors], query) == [sessions: [:visitors]]
     end
 
     test "metric can be calculated on either, filtering on sessions" do
       query = make_query(["visit:exit_page"])
 
-      assert partition_metrics([:visitors], query) == [sessions: [:visitors]]
+      assert metric_split([:visitors], query) == [sessions: [:visitors]]
     end
 
     test "query dimensions lean metric" do
-      assert partition_metrics([:visitors], make_query([], ["event:name"])) == [
+      assert metric_split([:visitors], make_query([], ["event:name"])) == [
                events: [:visitors]
              ]
 
-      assert partition_metrics([:visitors], make_query([], ["visit:source"])) == [
+      assert metric_split([:visitors], make_query([], ["visit:source"])) == [
                sessions: [:visitors]
              ]
 
-      assert partition_metrics([:visitors], make_query([], ["visit:exit_page"])) == [
+      assert metric_split([:visitors], make_query([], ["visit:exit_page"])) == [
                sessions: [:visitors]
              ]
     end
 
     test "smearable metrics" do
-      assert partition_metrics(
+      assert metric_split(
                [:visitors, :visits, :visit_duration, :pageviews],
                make_query([], ["time:minute"])
              ) == [
@@ -173,15 +175,15 @@ defmodule Plausible.Stats.TableDeciderTest do
                sessions_smeared: [:visitors, :visits]
              ]
 
-      assert partition_metrics([:visitors], make_query([], ["time:hour"])) == [
+      assert metric_split([:visitors], make_query([], ["time:hour"])) == [
                sessions_smeared: [:visitors]
              ]
 
-      assert partition_metrics([:visitors], make_query([], ["time:day"])) == [
+      assert metric_split([:visitors], make_query([], ["time:day"])) == [
                sessions: [:visitors]
              ]
 
-      assert partition_metrics([:visitors], make_query([], [])) == [
+      assert metric_split([:visitors], make_query([], [])) == [
                sessions: [:visitors]
              ]
     end
