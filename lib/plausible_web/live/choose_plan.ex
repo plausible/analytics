@@ -237,7 +237,7 @@ defmodule PlausibleWeb.Live.ChoosePlan do
         <.help_links />
       </div>
     </div>
-    <PlausibleWeb.Components.Billing.paddle_script />
+    <PlausibleWeb.Components.Billing.paddle_script team={@current_team} />
     """
   end
 

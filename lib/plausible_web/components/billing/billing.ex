@@ -322,8 +322,11 @@ defmodule PlausibleWeb.Components.Billing do
   slot :inner_block, required: true
 
   def paddle_button(assigns) do
-    js_action_expr =
-      start_paddle_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user)
+    {checkout_disabled, js_action_expr} =
+      case start_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user) do
+        {:ok, expr} -> {assigns.checkout_disabled, expr}
+        {:error, _} -> {true, ""}
+      end
 
     confirmed =
       if assigns.confirm_message, do: "confirm(\"#{assigns.confirm_message}\")", else: "true"
@@ -332,6 +335,7 @@ defmodule PlausibleWeb.Components.Billing do
       assigns
       |> assign(:confirmed, confirmed)
       |> assign(:js_action_expr, js_action_expr)
+      |> assign(:checkout_disabled, checkout_disabled)
 
     ~H"""
     <button
@@ -348,12 +352,71 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  defp start_checkout_expr(paddle_product_id, team, user) do
+    case Plausible.Teams.Billing.new_subscription_type(team) do
+      :classic -> {:ok, start_paddle_checkout_expr(paddle_product_id, team, user)}
+      :billing -> start_billing_checkout_expr(paddle_product_id, team, user)
+    end
+  end
+
+  defp start_billing_checkout_expr(paddle_product_id, team, user) do
+    with {:ok, price_id} <- Plausible.Billing.billing_price_id(team && team.id, paddle_product_id) do
+      custom_data =
+        if team, do: %{user_id: user.id, team_id: team.id}, else: %{user_id: user.id}
+
+      checkout_params =
+        Jason.encode!(%{
+          items: [%{priceId: price_id, quantity: 1}],
+          customer: %{email: user.email},
+          customData: custom_data,
+          settings: %{
+            displayMode: "overlay",
+            allowLogout: false,
+            successUrl: PlausibleWeb.Endpoint.url() <> ~p"/billing/upgrade-success"
+          }
+        })
+
+      {:ok, "Paddle.Checkout.open(#{checkout_params})"}
+    end
+  end
+
+  attr :team, :map, default: nil
+
+  def paddle_script(assigns) do
+    ~H"""
+    <%= case Plausible.Teams.Billing.new_subscription_type(@team) do %>
+      <% :classic -> %>
+        <.paddle_classic_script />
+      <% :billing -> %>
+        <.paddle_billing_script />
+    <% end %>
+    """
+  end
+
+  defp paddle_billing_script(assigns) do
+    assigns =
+      assigns
+      |> assign(:sandbox_mode?, Plausible.Billing.PaddleBilling.sandbox_mode?())
+      |> assign(:client_token, Plausible.Billing.PaddleBilling.client_token())
+
+    ~H"""
+    <script type="text/javascript" src="https://cdn.paddle.com/paddle/v2/paddle.js">
+    </script>
+    <script :if={@sandbox_mode?}>
+      Paddle.Environment.set("sandbox")
+    </script>
+    <script data-token={@client_token}>
+      Paddle.Initialize({token: document.currentScript.dataset.token})
+    </script>
+    """
+  end
+
   if Mix.env() == :dev do
     def start_paddle_checkout_expr(paddle_product_id, _team, _user) do
       "window.location = '#{~p"/dev/billing/create-subscription-form/#{paddle_product_id}"}'"
     end
 
-    def paddle_script(assigns), do: ~H""
+    defp paddle_classic_script(assigns), do: ~H""
   else
     def start_paddle_checkout_expr(paddle_product_id, team, user) do
       passthrough =
@@ -376,7 +439,7 @@ defmodule PlausibleWeb.Components.Billing do
       "Paddle.Checkout.open(#{paddle_checkout_params})"
     end
 
-    def paddle_script(assigns) do
+    defp paddle_classic_script(assigns) do
       ~H"""
       <script type="text/javascript" src="https://cdn.paddle.com/paddle/paddle.js">
       </script>

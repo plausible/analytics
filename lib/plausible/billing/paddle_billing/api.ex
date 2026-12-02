@@ -3,6 +3,7 @@ defmodule Plausible.Billing.PaddleBilling.Api do
   Paddle Billing API HTTP client.
   """
 
+  alias Plausible.Billing.PaddleBilling
   alias Plausible.HTTPClient
   alias Plausible.HTTPClient.Non200Error
 
@@ -358,7 +359,9 @@ defmodule Plausible.Billing.PaddleBilling.Api do
   end
 
   def api_domain() do
-    "https://sandbox-api.paddle.com"
+    if PaddleBilling.sandbox_mode?(),
+      do: "https://sandbox-api.paddle.com",
+      else: "https://api.paddle.com"
   end
 
   defp req_headers() do

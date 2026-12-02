@@ -103,6 +103,8 @@ defmodule Plausible.Billing do
     end
   end
 
+  defp team_enterprise_plan(nil, _plan_id), do: nil
+
   defp team_enterprise_plan(team_id, plan_id) do
     Repo.one(
       from(ep in EnterprisePlan,

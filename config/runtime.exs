@@ -274,6 +274,11 @@ paddle_billing_api_key = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_AP
 paddle_billing_webhook_secret =
   get_var_from_path_or_env(config_dir, "PADDLE_BILLING_WEBHOOK_SECRET")
 
+paddle_billing_client_token = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_CLIENT_TOKEN")
+
+paddle_billing_sandbox_mode =
+  get_bool_from_path_or_env(config_dir, "PADDLE_BILLING_SANDBOX_MODE", false)
+
 google_cid = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_ID")
 google_secret = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_SECRET")
 postmark_api_key = get_var_from_path_or_env(config_dir, "POSTMARK_API_KEY")
@@ -629,7 +634,9 @@ config :plausible, :paddle_classic,
 
 config :plausible, :paddle_billing,
   api_key: paddle_billing_api_key,
-  webhook_secret: paddle_billing_webhook_secret
+  webhook_secret: paddle_billing_webhook_secret,
+  client_token: paddle_billing_client_token,
+  sandbox_mode: paddle_billing_sandbox_mode
 
 config :plausible, :google,
   client_id: google_cid,

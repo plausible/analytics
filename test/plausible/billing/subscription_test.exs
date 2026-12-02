@@ -39,6 +39,34 @@ defmodule Plausible.Billing.SubscriptionTest do
     end
   end
 
+  describe "type of a new subscription of a team" do
+    test "is Classic without the billing_subscriptions flag" do
+      assert Teams.Billing.new_subscription_type(new_team()) == :classic
+    end
+
+    test "is Billing with the billing_subscriptions flag" do
+      team = new_team()
+      FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+      assert Teams.Billing.new_subscription_type(team) == :billing
+    end
+
+    test "stays Classic for a team with a Classic subscription, even with the flag" do
+      team = new_team()
+      insert(:subscription, team: team, status: :deleted)
+      FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+      assert Teams.Billing.new_subscription_type(team) == :classic
+    end
+
+    test "stays Billing for a team with a Billing subscription, even without the flag" do
+      team = new_team() |> set_billing_customer_id("ctm_1")
+      insert(:billing_subscription, team: team, billing_customer_id: "ctm_1", status: :deleted)
+
+      assert Teams.Billing.new_subscription_type(team) == :billing
+    end
+  end
+
   describe "Teams.delete/1" do
     test "removes every Classic and Billing subscription and event of the team" do
       team = new_team() |> set_billing_customer_id("ctm_1")

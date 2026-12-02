@@ -45,6 +45,26 @@ defmodule Plausible.Teams.Billing do
     Teams.with_subscription(team).subscription
   end
 
+  @doc """
+  Returns the Paddle integration a new subscription of the team goes through.
+  A team that already has a subscription keeps its type, so a Classic
+  subscription is never replaced by a Billing one. Other teams get Billing
+  when the `:billing_subscriptions` flag is enabled for them. Without a team
+  yet, only the flag's global state counts.
+  """
+  @spec new_subscription_type(Teams.Team.t() | nil) :: :classic | :billing
+  def new_subscription_type(team) do
+    case get_subscription(team) do
+      %Subscription{type: type} -> type
+      nil -> if billing_subscriptions?(team), do: :billing, else: :classic
+    end
+  end
+
+  defp billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
+
+  defp billing_subscriptions?(team),
+    do: FunWithFlags.enabled?(:billing_subscriptions, for: team)
+
   def change_plan(team, new_plan_id) do
     subscription = active_subscription_for(team)
     plan = Plausible.Billing.Plans.find(new_plan_id)
