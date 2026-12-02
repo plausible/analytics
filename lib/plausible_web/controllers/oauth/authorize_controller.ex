@@ -141,6 +141,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
         render(conn, "oauth_authorize.html",
           legacy_layout?: false,
           request: request,
+          redirect_target: request.redirect_uri |> URI.parse() |> URI.to_string(),
           grantable_teams: grantable_teams(conn.assigns),
           selected_team: selected_team,
           signed_request: AuthorizationRequest.sign(conn, conn.assigns.current_user, request)
