@@ -338,6 +338,7 @@ defmodule PlausibleWeb.BillingControllerTest do
   describe "GET /billing/change-plan/preview/:plan_id" do
     setup [:create_user, :log_in]
 
+    @tag :skip_extra_billing_run
     test "renders preview information about the plan change", %{conn: conn, user: user} do
       subscribe_to_plan(user, @v4_growth_plan)
 
@@ -529,6 +530,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert doc =~ "per year"
     end
 
+    @tag :skip_extra_billing_run
     test "renders paddle button with the correct checkout params",
          %{conn: conn, user: user} do
       {:ok, team} = Plausible.Teams.get_by_owner(user)

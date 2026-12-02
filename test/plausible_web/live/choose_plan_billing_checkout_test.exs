@@ -70,6 +70,7 @@ defmodule PlausibleWeb.Live.ChoosePlanBillingCheckoutTest do
       assert price_id == growth_200k_yearly_price_id()
     end
 
+    @tag :skip_extra_billing_run
     test "opens the Classic checkout for a team with an expired Classic subscription", %{
       conn: conn,
       user: user
