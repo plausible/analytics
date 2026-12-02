@@ -29,6 +29,8 @@ defmodule PlausibleWeb.MCP.MCPController do
     with {:ok, message} <- Message.parse(conn.body_params),
          conn = assign_tool(conn, message),
          {:ok, conn} <- authorize_and_rate_limit(conn, message) do
+      conn = assign_site(conn, message)
+
       response =
         if Protocol.legacy?(conn, message),
           do: handle_legacy_message(conn, message),
@@ -72,6 +74,15 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp assign_tool(conn, _message), do: conn
 
+  defp assign_site(conn, %Request{method: "tools/call", params: %{"name" => name} = params}) do
+    case Tools.fetch(name) do
+      {:ok, tool} -> Tools.assign_site(conn, tool, params["arguments"])
+      :error -> conn
+    end
+  end
+
+  defp assign_site(conn, _message), do: conn
+
   defp authorize_and_rate_limit(conn, %Request{method: method}) when method in @public_methods,
     do: {:ok, conn}
 
@@ -92,7 +103,7 @@ defmodule PlausibleWeb.MCP.MCPController do
     defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do
       Plausible.ApiRequestLog.record(%{
         team_id: grant.team_id,
-        site_id: nil,
+        site_id: site_id(conn),
         credential: grant,
         interface: :mcp,
         operation: message.method,
@@ -105,6 +116,9 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
 
     defp record_request(_conn, _message, _response), do: :ok
+
+    defp site_id(%{assigns: %{site: site}}), do: site.id
+    defp site_id(_conn), do: nil
   else
     defp record_request(_conn, _message, _response), do: :ok
   end
