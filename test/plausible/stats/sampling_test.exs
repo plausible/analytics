@@ -201,7 +201,9 @@ defmodule Plausible.Stats.SamplingTest do
         now: last,
         # A stats start well before the range, so nothing gets clamped.
         site_native_stats_start_at: ~N[2000-01-01 00:00:00],
-        sample_rate: nil
+        sample_rate: nil,
+        timezone: "Etc/UTC",
+        input_date_range: "irrelevant_here"
       }
     end
 
@@ -214,7 +216,9 @@ defmodule Plausible.Stats.SamplingTest do
         filters: [],
         now: utc_time_range.last,
         site_native_stats_start_at: native_stats_start_at,
-        sample_rate: nil
+        sample_rate: nil,
+        timezone: "Etc/UTC",
+        input_date_range: "irrelevant_here"
       }
     end
   end
