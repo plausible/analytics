@@ -60,7 +60,7 @@ defmodule Plausible.Teams.Billing do
     end
   end
 
-  @spec billing_subscriptions?(Team.t() | nil) :: boolean()
+  @spec billing_subscriptions?(Teams.Team.t() | nil) :: boolean()
   def billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
 
   def billing_subscriptions?(team),
