@@ -97,6 +97,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         assert starter_box =~ "Goals and custom events"
         assert starter_box =~ "One site"
         assert starter_box =~ "No retention limit"
+        assert starter_box =~ "AI integration (300 MCP calls/hr)"
 
         assert growth_box =~ "Up to 3 team members"
         assert growth_box =~ "Up to 3 sites"
@@ -107,7 +108,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         assert business_box =~ "Everything in Growth"
         assert business_box =~ "Up to 10 team members"
         assert business_box =~ "Up to 10 sites"
-        assert business_box =~ "Stats API (600 requests per hour)"
+        assert business_box =~ "600 API/MCP calls/hr"
         assert business_box =~ "Data Studio Connector"
         assert business_box =~ "Custom Properties"
         assert business_box =~ "Funnels"
@@ -116,9 +117,8 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         refute business_box =~ "Goals and custom events"
 
         assert enterprise_box =~ "Everything in Business"
-        assert enterprise_box =~ "10+ team members"
-        assert enterprise_box =~ "10+ sites"
-        assert enterprise_box =~ "600+ Stats API requests per hour"
+        assert enterprise_box =~ "10+ sites and team members"
+        assert enterprise_box =~ "600+ API/MCP calls/hr"
         assert enterprise_box =~ "Sites API access for"
         assert enterprise_box =~ "Single Sign-On (SSO)"
         assert enterprise_box =~ "Priority support"
@@ -504,7 +504,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         assert business_box =~ "Everything in Growth"
         assert business_box =~ "Up to 10 team members"
         assert business_box =~ "Up to 10 sites"
-        assert business_box =~ "Stats API (600 requests per hour)"
+        assert business_box =~ "600 API/MCP calls/hr"
         assert business_box =~ "Data Studio Connector"
         assert business_box =~ "Custom Properties"
         assert business_box =~ "Funnels"
@@ -514,9 +514,8 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         refute business_box =~ "Goals and custom events"
 
         assert enterprise_box =~ "Everything in Business"
-        assert enterprise_box =~ "10+ team members"
-        assert enterprise_box =~ "10+ sites"
-        assert enterprise_box =~ "600+ Stats API requests per hour"
+        assert enterprise_box =~ "10+ sites and team members"
+        assert enterprise_box =~ "600+ API/MCP calls/hr"
         assert enterprise_box =~ "Sites API access for"
         assert enterprise_box =~ "Single Sign-On (SSO)"
         assert enterprise_box =~ "Priority support"
@@ -922,7 +921,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         assert business_box =~ "Everything in Growth"
         assert business_box =~ "Unlimited team members"
         assert business_box =~ "Up to 50 sites"
-        assert business_box =~ "Stats API (600 requests per hour)"
+        assert business_box =~ "600 API/MCP calls/hr"
         assert business_box =~ "Data Studio Connector"
         assert business_box =~ "Custom Properties"
         assert business_box =~ "Funnels"
@@ -932,7 +931,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
 
         assert enterprise_box =~ "Everything in Business"
         assert enterprise_box =~ "50+ sites"
-        assert enterprise_box =~ "600+ Stats API requests per hour"
+        assert enterprise_box =~ "600+ API/MCP calls/hr"
         assert enterprise_box =~ "Sites API access for"
         assert enterprise_box =~ "Single Sign-On (SSO)"
         assert enterprise_box =~ "Priority support"
@@ -947,6 +946,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
     describe "for a user with a past_due subscription" do
       setup [:create_user, :create_site, :log_in, :create_past_due_subscription]
 
+      @tag :skip_extra_billing_run
       test "renders failed payment notice and link to update billing details", %{conn: conn} do
         {:ok, _lv, doc} = get_liveview(conn)
         check_notice_titles(doc, [Billing.subscription_past_due_notice_title()])
@@ -982,6 +982,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
     describe "for a user with a paused v4 subscription" do
       setup [:create_user, :create_site, :log_in, :create_paused_subscription]
 
+      @tag :skip_extra_billing_run
       test "renders subscription paused notice and link to update billing details", %{conn: conn} do
         {:ok, _lv, doc} = get_liveview(conn)
         check_notice_titles(doc, [Billing.subscription_paused_notice_title()])
@@ -1051,10 +1052,7 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         |> team_of()
         |> Repo.preload(:subscription)
         |> Map.fetch!(:subscription)
-        |> Subscription.changeset(%{
-          next_bill_date: DateTime.shift(DateTime.utc_now(), month: -2)
-        })
-        |> Repo.update!()
+        |> update_subscription(next_bill_date: DateTime.shift(DateTime.utc_now(), month: -2))
 
         :ok
       end
@@ -1166,7 +1164,8 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         assert growth_box =~ "Annotations"
         assert growth_box =~ "Goals and custom events"
         assert growth_box =~ "Custom Properties"
-        assert growth_box =~ "Stats API (600 requests per hour)"
+        assert growth_box =~ "600 API/MCP calls/hr"
+        refute growth_box =~ "300 MCP calls/hr"
         assert growth_box =~ "Data Studio Connector"
         assert growth_box =~ "Shared Links"
         assert growth_box =~ "Embedded Dashboards"
@@ -1178,13 +1177,13 @@ defmodule PlausibleWeb.Live.ChoosePlanTest do
         refute business_box =~ "Goals and custom events"
         refute business_box =~ "Unlimited team members"
         refute business_box =~ "Up to 50 sites"
-        refute business_box =~ "Stats API (600 requests per hour)"
+        refute business_box =~ "600 API/MCP calls/hr"
         refute business_box =~ "Data Studio Connector"
         refute business_box =~ "Custom Properties"
 
         assert enterprise_box =~ "Everything in Business"
         assert enterprise_box =~ "50+ sites"
-        assert enterprise_box =~ "600+ Stats API requests per hour"
+        assert enterprise_box =~ "600+ API/MCP calls/hr"
         assert enterprise_box =~ "Sites API access for"
         assert enterprise_box =~ "Single Sign-On (SSO)"
         assert enterprise_box =~ "Priority support"

@@ -21,6 +21,8 @@ defmodule Plausible.OAuth do
   @access_token_ttl_seconds 3600
   @refresh_token_ttl_seconds 30 * 24 * 3600
   @refresh_grace_period_seconds 60
+  @last_used_precision_seconds 300
+  @grants_page_size 20
 
   @roles_with_oauth Membership.roles!([:owner, :admin, :editor, :billing, :viewer])
 
@@ -223,6 +225,7 @@ defmodule Plausible.OAuth do
         previous_refresh_token_hash: grant.refresh_token_hash,
         rotated_at: now
       )
+      |> mark_used(now)
       |> Repo.update!()
 
       {:ok, response}
@@ -237,6 +240,7 @@ defmodule Plausible.OAuth do
         grant
         |> Ecto.Changeset.change(grant_changes)
         |> Ecto.Changeset.change(previous_refresh_token_hash: grant.refresh_token_hash)
+        |> mark_used(now)
         |> Repo.update!()
 
         {:ok, response}
@@ -323,8 +327,8 @@ defmodule Plausible.OAuth do
   end
 
   @doc """
-  Looks up the grant a raw access token belongs to, preloading the bound user, team,
-  and their current role in the team. Returns the grant and role.
+  Looks up the grant a raw access token belongs to, preloading the bound user, team
+  with its subscription, and their current role in the team. Returns the grant and role.
 
   The argument `resource` is the protected resource the token is supposed to be for. A token issued
   for a different resource is not found.
@@ -342,6 +346,7 @@ defmodule Plausible.OAuth do
       from(g in Grant,
         inner_join: u in assoc(g, :user),
         inner_join: t in assoc(g, :team),
+        left_join: s in assoc(t, :subscription),
         inner_join: tm in Membership,
         on: tm.team_id == g.team_id and tm.user_id == g.user_id,
         where:
@@ -349,7 +354,7 @@ defmodule Plausible.OAuth do
             g.resource == ^resource_url and
             g.access_token_expires_at > ^now() and
             is_nil(g.revoked_at),
-        preload: [user: u, team: t],
+        preload: [user: u, team: {t, subscription: s}],
         select: {g, tm.role}
       )
 
@@ -357,6 +362,132 @@ defmodule Plausible.OAuth do
       {%Grant{} = grant, role} when role in @roles_with_oauth -> {:ok, grant, role}
       _ -> {:error, :invalid_token}
     end
+  end
+
+  @doc """
+  Lists a page of the user's grants, across all of their teams, with the
+  team preloaded.
+
+  Most recently used grants come first; never used ones are ordered by
+  when they were connected.
+
+  Options:
+
+    * `:include_revoked` - when `false` (the default), revoked grants and
+      grants whose refresh token has expired are left out, since neither can
+      be used anymore. When `true`, they are included.
+    * `:page` - the page number, starting at 1 (the default). A page after
+      the last one returns the last page.
+  """
+  @spec list_grants(Plausible.Auth.User.t(), include_revoked: boolean(), page: pos_integer()) ::
+          %{
+            entries: [Grant.t()],
+            page_number: pos_integer(),
+            page_size: pos_integer(),
+            total_entries: non_neg_integer(),
+            total_pages: pos_integer()
+          }
+  def list_grants(user, opts \\ []) do
+    query = from(g in Grant, where: g.user_id == ^user.id)
+
+    query =
+      if Keyword.get(opts, :include_revoked, false) do
+        query
+      else
+        from(g in query, where: is_nil(g.revoked_at) and g.refresh_token_expires_at > ^now())
+      end
+
+    total_entries = Repo.aggregate(query, :count)
+    total_pages = max(1, ceil(total_entries / @grants_page_size))
+    page_number = min(Keyword.get(opts, :page, 1), total_pages)
+
+    entries =
+      Repo.all(
+        from(g in query,
+          inner_join: t in assoc(g, :team),
+          order_by: [desc_nulls_last: g.last_used_at, desc: g.inserted_at, desc: g.id],
+          limit: ^@grants_page_size,
+          offset: ^((page_number - 1) * @grants_page_size),
+          preload: [team: t]
+        )
+      )
+
+    %{
+      entries: entries,
+      page_number: page_number,
+      page_size: @grants_page_size,
+      total_entries: total_entries,
+      total_pages: total_pages
+    }
+  end
+
+  @doc """
+  Counts the user's grants: `:active` ones, which can still be used, and
+  `:all` of them, including revoked and expired ones.
+  """
+  @spec count_grants(Plausible.Auth.User.t()) :: %{
+          active: non_neg_integer(),
+          all: non_neg_integer()
+        }
+  def count_grants(user) do
+    Repo.one(
+      from(g in Grant,
+        where: g.user_id == ^user.id,
+        select: %{
+          active:
+            filter(count(g.id), is_nil(g.revoked_at) and g.refresh_token_expires_at > ^now()),
+          all: count(g.id)
+        }
+      )
+    )
+  end
+
+  @doc """
+  Revokes one of the user's grants by its id.
+
+  Returns `{:error, :not_found}` for an id that doesn't belong to one of the
+  user's live grants, including one that is already revoked.
+  """
+  @spec revoke_user_grant(Plausible.Auth.User.t(), term()) :: :ok | {:error, :not_found}
+  def revoke_user_grant(user, grant_id) do
+    now = now()
+
+    with {id, ""} <- Integer.parse(to_string(grant_id)),
+         {1, _} <-
+           Repo.update_all(
+             from(g in Grant,
+               where: g.id == ^id and g.user_id == ^user.id and is_nil(g.revoked_at)
+             ),
+             set: [revoked_at: now, updated_at: now]
+           ) do
+      :ok
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Records that a grant's access token was used, for the connected apps
+  settings view. Refreshing tokens records it too, see `refresh_token/2`.
+
+  The timestamp is only rewritten once it is older than
+  #{@last_used_precision_seconds} seconds, so a busy client does not
+  update the row on every request.
+  """
+  @spec touch_grant(Grant.t(), NaiveDateTime.t()) :: :ok
+  def touch_grant(%Grant{} = grant, now \\ now()) do
+    if is_nil(grant.last_used_at) or
+         NaiveDateTime.diff(now, grant.last_used_at, :second) > @last_used_precision_seconds do
+      grant
+      |> mark_used(now)
+      |> Repo.update!(allow_stale: true)
+    end
+
+    :ok
+  end
+
+  defp mark_used(grant_or_changeset, now) do
+    Ecto.Changeset.change(grant_or_changeset, last_used_at: now)
   end
 
   @doc """

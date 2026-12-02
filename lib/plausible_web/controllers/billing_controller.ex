@@ -43,7 +43,7 @@ defmodule PlausibleWeb.BillingController do
 
     subscribed_to_latest? =
       subscription_resumable? and not is_nil(latest_enterprise_plan) and
-        subscription.paddle_plan_id == latest_enterprise_plan.paddle_plan_id
+        Plans.subscribed_to_enterprise?(subscription, latest_enterprise_plan)
 
     cond do
       is_nil(latest_enterprise_plan) ->
@@ -144,6 +144,40 @@ defmodule PlausibleWeb.BillingController do
         conn
         |> put_flash(:error, msg)
         |> redirect(to: ~p"/settings/billing/subscription")
+    end
+  end
+
+  def redirect_billing_portal(conn, %{"destination" => destination})
+      when destination in ["cancel_subscription", "update_subscription_payment_method"] do
+    team = conn.assigns.current_team
+    subscription = Plausible.Teams.Billing.get_subscription(team)
+
+    if subscription && subscription.type == :billing &&
+         Plausible.Billing.Subscriptions.resumable?(subscription) do
+      case Plausible.Billing.PaddleBilling.api().create_portal_session(
+             subscription.billing_customer_id,
+             subscription.billing_subscription_id
+           ) do
+        {:ok, %{"urls" => %{"subscriptions" => [%{^destination => url}]}}} ->
+          redirect(conn, external: url)
+
+        other ->
+          Sentry.capture_message("Failed to obtain Paddle Billing portal session",
+            extra: %{
+              response: inspect(other),
+              team_id: team.id,
+              billing_subscription_id: subscription.billing_subscription_id
+            }
+          )
+
+          conn
+          |> put_flash(:error, "Failed to make redirect")
+          |> redirect(to: ~p"/settings/billing/subscription")
+      end
+    else
+      conn
+      |> put_flash(:error, "No active subscription")
+      |> redirect(to: ~p"/settings/billing/subscription")
     end
   end
 

@@ -9,8 +9,10 @@ defmodule Plausible.Billing.Plans do
 
   alias Plausible.Billing.Subscriptions
   use Plausible.Repo
-  alias Plausible.Billing.{Subscription, Plan, EnterprisePlan}
+  alias Plausible.Billing.{PaddleClassic, Subscription, Plan, EnterprisePlan}
   alias Plausible.Teams
+
+  @allowed_structs [Subscription, PaddleClassic.Subscription]
 
   @generations [:legacy_plans, :plans_v1, :plans_v2, :plans_v3, :plans_v4, :plans_v5]
 
@@ -131,9 +133,20 @@ defmodule Plausible.Billing.Plans do
     end)
   end
 
-  @spec get_subscription_plan(nil | Subscription.t()) ::
+  def find_by_billing_product(nil), do: nil
+
+  def find_by_billing_product(product_id) when is_binary(product_id) do
+    Enum.find(all(), &(&1.billing_product_id == product_id))
+  end
+
+  @spec get_subscription_plan(nil | Subscription.t() | PaddleClassic.Subscription.t()) ::
           nil | :free_10k | Plan.t() | EnterprisePlan.t()
   def get_subscription_plan(nil), do: nil
+
+  # Free and manual subscriptions exist only in Classic
+  def get_subscription_plan(%Subscription{type: :billing} = subscription) do
+    get_regular_plan(subscription) || get_enterprise_plan(subscription)
+  end
 
   def get_subscription_plan(subscription) do
     if subscription.paddle_plan_id == "free_10k" do
@@ -143,17 +156,16 @@ defmodule Plausible.Billing.Plans do
     end
   end
 
+  def subscription_interval(%Subscription{type: :billing, billing_interval: interval}),
+    do: Atom.to_string(interval)
+
   def subscription_interval(subscription) do
     case get_subscription_plan(subscription) do
       %EnterprisePlan{billing_interval: interval} ->
         interval
 
       %Plan{} = plan ->
-        if plan.monthly_product_id == subscription.paddle_plan_id do
-          "monthly"
-        else
-          "yearly"
-        end
+        if plan.monthly_product_id == subscription.paddle_plan_id, do: "monthly", else: "yearly"
 
       _any ->
         "N/A"
@@ -186,13 +198,30 @@ defmodule Plausible.Billing.Plans do
 
   def get_regular_plan(nil, _opts), do: nil
 
-  def get_regular_plan(%Subscription{} = subscription, opts) do
+  def get_regular_plan(%struct{} = subscription, opts) when struct in @allowed_structs do
     if Keyword.get(opts, :only_non_expired) && Subscriptions.expired?(subscription) do
       nil
     else
-      find(subscription.paddle_plan_id)
+      find_plan(subscription)
     end
   end
+
+  defp find_plan(%Subscription{type: :billing} = subscription),
+    do: find_by_billing_product(subscription.billing_product_id)
+
+  defp find_plan(subscription), do: find(subscription.paddle_plan_id)
+
+  @doc """
+  Tells whether the subscription is for the given enterprise plan.
+  """
+  def subscribed_to_enterprise?(
+        %Subscription{type: :billing} = subscription,
+        %EnterprisePlan{} = plan
+      ),
+      do: plan.billing_product_id == subscription.billing_product_id
+
+  def subscribed_to_enterprise?(%Subscription{} = subscription, %EnterprisePlan{} = plan),
+    do: plan.paddle_plan_id == subscription.paddle_plan_id
 
   def get_price_for(%EnterprisePlan{paddle_plan_id: product_id}, customer_ip) do
     case Plausible.Billing.PaddleClassic.api().fetch_prices([product_id], customer_ip) do
@@ -201,7 +230,17 @@ defmodule Plausible.Billing.Plans do
     end
   end
 
-  defp get_enterprise_plan(%Subscription{} = subscription) do
+  @doc """
+  Returns the enterprise plan the subscription was made for, if any.
+  """
+  def get_enterprise_plan(%Subscription{type: :billing} = subscription) do
+    Repo.get_by(EnterprisePlan,
+      team_id: subscription.team_id,
+      billing_product_id: subscription.billing_product_id
+    )
+  end
+
+  def get_enterprise_plan(%struct{} = subscription) when struct in @allowed_structs do
     Repo.get_by(EnterprisePlan,
       team_id: subscription.team_id,
       paddle_plan_id: subscription.paddle_plan_id
@@ -210,7 +249,7 @@ defmodule Plausible.Billing.Plans do
 
   def business_tier?(nil), do: false
 
-  def business_tier?(%Subscription{} = subscription) do
+  def business_tier?(%struct{} = subscription) when struct in @allowed_structs do
     case get_subscription_plan(subscription) do
       %Plan{kind: :business} -> true
       _ -> false

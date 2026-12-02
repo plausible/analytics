@@ -317,6 +317,15 @@ defmodule PlausibleWeb.AuthControllerTest do
       assert html_response(conn, 200) =~ "We've sent an email with your code to:"
     end
 
+    test "submits the activation code with the register flow by default", %{conn: conn} do
+      conn =
+        post(conn, "/activate/request-code")
+        |> get("/activate")
+
+      assert text_of_attr(html_response(conn, 200), "form", "action") ==
+               "/activate?flow=register"
+    end
+
     test "passes team identifier in form data", %{conn: conn, user: user} do
       Auth.EmailVerification.issue_code(user)
 
@@ -413,11 +422,11 @@ defmodule PlausibleWeb.AuthControllerTest do
 
       verification = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
 
-      conn = post(conn, "/activate", %{code: verification.code})
+      conn = post(conn, "/activate?flow=register", %{code: verification.code})
       user = Repo.get_by(Plausible.Auth.User, id: user.id)
 
       assert user.email_verified
-      assert redirected_to(conn) == "/sites/new?flow="
+      assert redirected_to(conn) == "/sites/new?flow=register"
     end
 
     test "redirects to /sites if user has a guest invitation", %{conn: conn, user: user} do
@@ -664,8 +673,8 @@ defmodule PlausibleWeb.AuthControllerTest do
         # Setup SSO
         integration = Auth.SSO.initiate_saml_integration(team)
 
-        {:ok, sso_domain} = Auth.SSO.Domains.add(integration, "example.com", skip_checks?: true)
-        _sso_domain = Auth.SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, "example.com")
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(owner.name, owner.email, integration)
         {:ok, _, _, _sso_user} = Auth.SSO.provision_user(identity)
@@ -688,8 +697,8 @@ defmodule PlausibleWeb.AuthControllerTest do
         # Setup SSO
         integration = Auth.SSO.initiate_saml_integration(team)
 
-        {:ok, sso_domain} = Auth.SSO.Domains.add(integration, "example.com", skip_checks?: true)
-        _sso_domain = Auth.SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, "example.com")
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(member.name, member.email, integration)
         {:ok, _, _, _sso_user} = Auth.SSO.provision_user(identity)
@@ -712,8 +721,8 @@ defmodule PlausibleWeb.AuthControllerTest do
         # Setup SSO
         integration = Auth.SSO.initiate_saml_integration(team)
 
-        {:ok, sso_domain} = Auth.SSO.Domains.add(integration, "example.com", skip_checks?: true)
-        _sso_domain = Auth.SSO.Domains.verify(sso_domain, skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, "example.com")
+        _sso_domain = verify_sso_domain(sso_domain)
 
         identity = new_identity(member.name, member.email, integration)
         {:ok, _, _, _sso_user} = Auth.SSO.provision_user(identity)

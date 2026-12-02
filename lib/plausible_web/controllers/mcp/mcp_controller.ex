@@ -1,206 +1,224 @@
 defmodule PlausibleWeb.MCP.MCPController do
   @moduledoc """
   Model Context Protocol (MCP) endpoint over Streamable HTTP, implementing the
-  stateless `2026-07-28` revision of the protocol.
+  stateless `2026-07-28` revision of the protocol. Clients on `2025-11-25`
+  are served without sessions.
   """
 
+  use Plausible
   use PlausibleWeb, :controller
-  use Plausible.Repo
 
-  import Ecto.Query, only: [select: 3]
-
-  alias Plausible.Auth.Scopes
   alias Plausible.OAuth.ProtectedResources
-  alias Plausible.Teams.Membership
+  alias PlausibleWeb.MCP.{Message, Protocol, RateLimit, Response, Tools}
+  alias PlausibleWeb.MCP.Message.{Notification, Request}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
 
   require Logger
 
   @resource ProtectedResources.mcp()
 
-  @supported_versions ["2026-07-28"]
-
   @public_methods ["server/discover"]
-
-  plug :authorize when action == :handle
-
-  defp authorize(conn, _opts) do
-    case message(conn.body_params) do
-      {:ok, _message, method, _id} when method not in @public_methods ->
-        AuthorizeOAuthAPI.call(conn, resource: @resource)
-
-      _public_or_unroutable ->
-        conn
-    end
-  end
 
   @cache_ttl_ms :timer.minutes(5)
   @cache_scope "public"
-
-  @version_key "io.modelcontextprotocol/protocolVersion"
-  @capabilities_key "io.modelcontextprotocol/clientCapabilities"
-  @server_info_key "io.modelcontextprotocol/serverInfo"
-
-  # Every tool declares what scope is needed on the OAuth grant
-  # and what role in the team is needed.
-  @tool_specs [
-    %{
-      name: "list_sites",
-      scope: ProtectedResources.scope!(@resource, Scopes.sites_read()),
-      roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-      description:
-        "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
-      inputSchema: %{type: "object", properties: %{}, additionalProperties: false}
-    }
-  ]
-
-  @tools Enum.map(@tool_specs, &Map.drop(&1, [:scope, :roles]))
-  @tools_by_name Map.new(@tool_specs, &{&1.name, &1})
 
   @doc """
   Answers a single JSON-RPC request (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages).
   """
   def handle(conn, _params) do
-    case message(conn.body_params) do
-      {:ok, message, method, id} ->
-        handle_request(conn, message, method, id)
+    with {:ok, message} <- Message.parse(conn.body_params),
+         conn = assign_tool(conn, message),
+         {:ok, conn} <- authorize_and_rate_limit(conn, message) do
+      conn = assign_site(conn, message)
 
-      :error ->
-        send_json(conn, 400, error_response(nil, -32_600, "Invalid Request"))
+      response =
+        if Protocol.legacy?(conn, message),
+          do: handle_legacy_message(conn, message),
+          else: handle_message(conn, message)
+
+      record_request(conn, message, response)
+      send_response(conn, response)
+    else
+      {:error, :invalid_message} ->
+        send_response(conn, Protocol.error_response(nil, Protocol.invalid_request()))
+
+      {:error, %Response{} = response} ->
+        send_response(conn, response)
+
+      {:halted, conn} ->
+        conn
     end
   end
 
   @doc """
-  Rejects `GET` and `DELETE`, which earlier MCP versions used for session management.
-  This implementation is not backwards-compatible (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#earlier-streamable-http-revisions).
+  Rejects `GET` and `DELETE`. We use no sessions and no server-sent stream, so `405` is the
+  response the spec allows (https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#listening-for-messages-from-the-server).
   """
   def not_supported(conn, _params) do
     conn
+    |> put_resp_header("allow", "POST")
     |> put_status(405)
     |> json(%{error: "method_not_allowed", error_description: "Use POST for MCP."})
   end
 
-  defp handle_request(conn, message, method, id) do
-    meta = meta(message)
+  defp assign_tool(conn, %Request{method: "tools/call", params: %{"name" => name}}) do
+    case Tools.fetch(name) do
+      {:ok, _tool} ->
+        Plausible.OpenTelemetry.add_tool_attribute(name)
+        assign(conn, :tool, name)
 
-    with :ok <- validate_headers_present(conn, method),
-         :ok <- validate_meta_fields(meta),
-         :ok <- validate_header_body_match(conn, message, method, meta),
-         :ok <- validate_version(meta) do
-      case dispatch(conn, id, method, message) do
-        {status, body} -> send_json(conn, status, body)
-        {status, body, headers} -> conn |> merge_resp_headers(headers) |> send_json(status, body)
-      end
-    else
-      {:error, status, code, error_message, data} ->
-        send_json(conn, status, error_response(id, code, error_message, data))
+      :error ->
+        conn
     end
   end
 
-  defp message(%{"jsonrpc" => "2.0", "method" => method, "id" => id} = message)
-       when is_binary(method),
-       do: {:ok, message, method, id}
+  defp assign_tool(conn, _message), do: conn
 
-  defp message(_body_params), do: :error
-
-  @always_expected_headers ["mcp-protocol-version", "mcp-method"]
-  defp validate_headers_present(conn, method) do
-    expected_headers =
-      if(expect_name_header?(method),
-        do: ["mcp-name"],
-        else: []
-      )
-
-    expected_headers = expected_headers ++ @always_expected_headers
-
-    case Enum.filter(expected_headers, fn header -> conn |> get_header(header) |> is_nil() end) do
-      [] ->
-        :ok
-
-      [first_missing_header | _] ->
-        header_mismatch("Missing required header: #{first_missing_header}")
+  defp assign_site(conn, %Request{method: "tools/call", params: %{"name" => name} = params}) do
+    case Tools.fetch(name) do
+      {:ok, tool} -> Tools.assign_site(conn, tool, params["arguments"])
+      :error -> conn
     end
   end
 
-  defp validate_meta_fields(meta) do
-    cond do
-      not is_binary(meta[@version_key]) ->
-        invalid_params("Missing or invalid _meta field: #{@version_key}")
+  defp assign_site(conn, _message), do: conn
 
-      not is_map(meta[@capabilities_key]) ->
-        invalid_params("Missing or invalid _meta field: #{@capabilities_key}")
+  defp authorize_and_rate_limit(conn, %Request{method: method}) when method in @public_methods,
+    do: {:ok, conn}
 
-      true ->
-        :ok
+  defp authorize_and_rate_limit(conn, message) do
+    case AuthorizeOAuthAPI.call(conn, resource: @resource) do
+      %Plug.Conn{halted: true} = conn -> {:halted, conn}
+      conn -> check_rate_limit(conn, message)
     end
   end
 
-  # The body is the source of truth. Headers must match the body.
-  defp validate_header_body_match(conn, message, method, meta) do
-    cond do
-      get_header(conn, "mcp-protocol-version") != meta[@version_key] ->
-        header_mismatch("Header mcp-protocol-version does not match _meta protocolVersion")
-
-      get_header(conn, "mcp-method") != method ->
-        header_mismatch("Header mcp-method does not match request method")
-
-      expect_name_header?(method) and
-          decode_header_value(get_header(conn, "mcp-name")) != params(message)["name"] ->
-        header_mismatch("Header mcp-name does not match params.name")
-
-      true ->
-        :ok
+  defp check_rate_limit(conn, message) do
+    with :ok <- RateLimit.check(conn.assigns.current_team, message) do
+      {:ok, conn}
     end
   end
 
-  defp validate_version(meta) do
-    version = meta[@version_key]
+  on_ee do
+    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do
+      Plausible.ApiRequestLog.record(%{
+        team_id: grant.team_id,
+        site_id: site_id(conn),
+        credential: grant,
+        interface: :mcp,
+        operation: message.method,
+        tool: conn.assigns[:tool],
+        status: response.status,
+        billable: Protocol.tool_success?(response),
+        request_id: conn |> get_resp_header("x-request-id") |> List.first(),
+        user_agent: conn |> get_req_header("user-agent") |> List.first("")
+      })
+    end
 
-    if version in @supported_versions do
-      :ok
-    else
-      {:error, 400, -32_022, "Unsupported protocol version",
-       %{supported: @supported_versions, requested: version}}
+    defp record_request(_conn, _message, _response), do: :ok
+
+    defp site_id(%{assigns: %{site: site}}), do: site.id
+    defp site_id(_conn), do: nil
+  else
+    defp record_request(_conn, _message, _response), do: :ok
+  end
+
+  defp handle_message(conn, %Request{} = request) do
+    case Protocol.validate_request(conn, request) do
+      :ok -> dispatch(conn, request)
+      {:error, error} -> Protocol.error_response(request.id, error)
     end
   end
 
-  defp dispatch(_conn, id, "server/discover", _message) do
-    {200, success_response(id, cacheable(discover_result()))}
+  defp handle_message(_conn, %Notification{}),
+    do: Protocol.error_response(nil, Protocol.invalid_request())
+
+  defp handle_legacy_message(conn, %Request{method: "initialize"} = request),
+    do: legacy_dispatch(conn, request)
+
+  defp handle_legacy_message(conn, %Request{} = request) do
+    case Protocol.validate_legacy_request(conn) do
+      :ok -> legacy_dispatch(conn, request)
+      {:error, error} -> Protocol.error_response(request.id, error)
+    end
   end
 
-  defp dispatch(_conn, id, "tools/list", _message) do
-    {200, success_response(id, cacheable(%{tools: @tools}))}
+  defp handle_legacy_message(conn, %Notification{}) do
+    case Protocol.validate_legacy_request(conn) do
+      :ok -> %Response{status: 202}
+      {:error, error} -> Protocol.error_response(nil, error)
+    end
   end
 
-  defp dispatch(conn, id, "tools/call", message) do
-    params = params(message)
+  defp dispatch(_conn, %Request{method: "server/discover", id: id}) do
+    Protocol.success_response(id, cacheable(discover_result()))
+  end
+
+  defp dispatch(_conn, %Request{method: "tools/list", id: id}) do
+    Protocol.success_response(id, cacheable(%{tools: Tools.list()}))
+  end
+
+  defp dispatch(conn, %Request{method: "tools/call", id: id, params: params}) do
     name = params["name"]
 
-    case Map.fetch(@tools_by_name, name) do
-      {:ok, spec} ->
-        case call_tool(conn, spec, params) do
+    case Tools.fetch(name) do
+      {:ok, tool} ->
+        case Tools.call(conn, tool, params["arguments"]) do
           {:ok, value} ->
-            {200, success_response(id, %{content: [text_content(value)], isError: false})}
+            Protocol.success_response(id, %{
+              content: [Protocol.text_content(value)],
+              isError: false
+            })
 
           {:error, :insufficient_scope, scope} ->
-            {403, %{error: "insufficient_scope"},
-             [
-               {"www-authenticate", AuthorizeOAuthAPI.challenge(@resource, scope)}
-             ]}
+            Plausible.OpenTelemetry.add_error_attribute(:insufficient_scope)
 
-          # A role is not something re-authorizing can change, so this stays a
-          # tool error: the user has to ask an admin, and the model should say so.
-          {:error, message} ->
-            {200, success_response(id, %{content: [text_content(message)], isError: true})}
+            %Response{
+              status: 403,
+              body: %{error: "insufficient_scope"},
+              headers: [{"www-authenticate", AuthorizeOAuthAPI.challenge(@resource, scope)}]
+            }
+
+          # Re-authorizing cannot fix these errors, so they stay tool errors
+          # that the model can relay to the user.
+          {:error, code, message} ->
+            Plausible.OpenTelemetry.add_error_attribute(code)
+
+            Protocol.success_response(id, %{
+              content: [Protocol.text_content(message)],
+              isError: true
+            })
         end
 
       :error ->
-        {400, error_response(id, -32_602, "Unknown tool")}
+        Protocol.error_response(id, Protocol.unknown_tool())
     end
   end
 
-  defp dispatch(_conn, id, _method, _message) do
-    {404, error_response(id, -32_601, "Method not found")}
+  defp dispatch(_conn, %Request{id: id}) do
+    Protocol.error_response(id, Protocol.method_not_found())
+  end
+
+  defp legacy_dispatch(_conn, %Request{method: "initialize", id: id, params: params}) do
+    version = Protocol.legacy_version(params["protocolVersion"])
+
+    Protocol.success_response(id, %{
+      protocolVersion: version,
+      capabilities: %{tools: %{}},
+      serverInfo: Protocol.server_info(),
+      instructions: instructions()
+    })
+  end
+
+  defp legacy_dispatch(_conn, %Request{method: "ping", id: id}),
+    do: %Response{status: 200, body: %{jsonrpc: "2.0", id: id, result: %{}}}
+
+  # Legacy clients treat any non-2xx status as a transport error, so JSON-RPC errors go out with 200.
+  defp legacy_dispatch(conn, request) do
+    case dispatch(conn, request) do
+      %Response{body: %{error: %{}}} = response -> %{response | status: 200}
+      %Response{} = response -> response
+    end
   end
 
   defp cacheable(result) do
@@ -209,115 +227,26 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp discover_result do
     %{
-      supportedVersions: @supported_versions,
+      supportedVersions: Protocol.supported_versions(),
       capabilities: %{tools: %{}},
-      instructions:
-        "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access."
+      instructions: instructions()
     }
   end
 
-  defp call_tool(conn, spec, tool_args) do
-    with :ok <- require_scope(conn, spec.scope),
-         :ok <- require_role(conn, spec.roles) do
-      run_tool(conn, spec.name, tool_args)
-    end
+  defp instructions do
+    "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, then query_stats to query their analytics."
   end
 
-  defp run_tool(conn, "list_sites", _tool_args) do
-    sites =
-      conn.assigns.current_user
-      |> Plausible.Sites.for_user_query(conn.assigns.current_team)
-      |> select([site: s], %{domain: s.domain, timezone: s.timezone})
-      |> Repo.all()
-
-    {:ok, %{sites: sites}}
-  end
-
-  defp require_scope(conn, scope) do
-    if scope in (conn.assigns[:oauth_scopes] || []) do
-      :ok
-    else
-      {:error, :insufficient_scope, scope}
-    end
-  end
-
-  defp require_role(conn, roles) do
-    role = conn.assigns[:current_team_role]
-
-    if role in roles do
-      :ok
-    else
-      {:error,
-       "Your role in this team (#{role}) does not permit this action. It requires one of: " <>
-         Enum.map_join(roles, ", ", &to_string/1)}
-    end
-  end
-
-  defp success_response(id, result) do
-    result = Map.merge(result, %{resultType: "complete", _meta: server_meta()})
-
-    %{jsonrpc: "2.0", id: id, result: result}
-  end
-
-  defp server_meta do
-    %{@server_info_key => %{name: Plausible.product_name(), version: app_version()}}
-  end
-
-  defp error_response(id, code, message, data \\ nil) do
-    error = %{code: code, message: message}
-    error = if data, do: Map.put(error, :data, data), else: error
-    %{jsonrpc: "2.0", id: id, error: error}
-  end
-
-  defp header_mismatch(message), do: {:error, 400, -32_020, message, nil}
-  defp invalid_params(message), do: {:error, 400, -32_602, message, nil}
-
-  defp text_content(value) when is_binary(value), do: %{type: "text", text: value}
-  defp text_content(value), do: %{type: "text", text: JSON.encode!(value)}
-
-  # `params` and `_meta` are client-supplied and need not be objects. `get_in/2`
-  # raises on a scalar or a list, so neither is ever indexed into directly.
-  defp params(%{"params" => params}) when is_map(params), do: params
-  defp params(_message), do: %{}
-
-  defp meta(message) do
-    case params(message) do
-      %{"_meta" => meta} when is_map(meta) -> meta
-      _ -> %{}
-    end
-  end
-
-  defp get_header(conn, name), do: conn |> get_req_header(name) |> List.first()
-
-  defp expect_name_header?("tools/call" = _method), do: true
-  defp expect_name_header?(_method), do: false
-
-  # `Mcp-Name` arrives as `=?base64?<encoded>?=` when the value isn't header-safe,
-  # so decode it before comparing against the body.
-  defp decode_header_value("=?base64?" <> rest = value) do
-    with [encoded, ""] <- String.split(rest, "?=", parts: 2),
-         {:ok, decoded} <- Base.decode64(encoded) do
-      decoded
-    else
-      _ -> value
-    end
-  end
-
-  defp decode_header_value(value), do: value
-
-  defp send_json(conn, status, body) do
+  defp send_response(conn, %Response{body: nil} = response) do
     conn
-    |> put_status(status)
-    |> json(body)
+    |> merge_resp_headers(response.headers)
+    |> send_resp(response.status, "")
   end
 
-  defp app_version do
-    runtime_version() || to_string(Application.spec(:plausible, :vsn) || "0.0.0")
-  end
-
-  defp runtime_version do
-    :plausible
-    |> Application.get_env(:runtime_metadata, [])
-    |> Keyword.get(:version)
+  defp send_response(conn, %Response{} = response) do
+    conn
+    |> merge_resp_headers(response.headers)
+    |> put_status(response.status)
+    |> json(response.body)
   end
 end

@@ -5,8 +5,13 @@ defmodule Plausible.Stats.Base do
 
   use Plausible
 
-  alias Plausible.Stats.{TableDecider, SQL}
   import Ecto.Query
+
+  alias Plausible.Stats.{TableDecider, SQL}
+
+  on_ee do
+    alias Plausible.Stats.{Sampling, Query}
+  end
 
   def base_event_query(query) do
     events_q = query_events(query)
@@ -38,7 +43,7 @@ defmodule Plausible.Stats.Base do
       )
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, query)
+      q = Sampling.add_query_hint(q, Query.to_core(query))
     end
 
     q
@@ -48,7 +53,7 @@ defmodule Plausible.Stats.Base do
     q = from(s in "sessions_v2", where: ^SQL.WhereBuilder.build(:sessions, query))
 
     on_ee do
-      q = Plausible.Stats.Sampling.add_query_hint(q, query)
+      q = Sampling.add_query_hint(q, Query.to_core(query))
     end
 
     q

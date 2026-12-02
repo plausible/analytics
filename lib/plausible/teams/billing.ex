@@ -63,6 +63,9 @@ defmodule Plausible.Teams.Billing do
          do: do_change_plan(subscription, new_plan_id)
   end
 
+  defp do_change_plan(%Subscription{type: :billing}, _new_plan_id),
+    do: {:error, :change_plan_unsupported}
+
   defp do_change_plan(subscription, new_plan_id) do
     res =
       Plausible.Billing.PaddleClassic.api().update_subscription(
@@ -76,7 +79,7 @@ defmodule Plausible.Teams.Billing do
       {:ok, response} ->
         amount = :erlang.float_to_binary(response["next_payment"]["amount"] / 1, decimals: 2)
 
-        Subscription.changeset(subscription, %{
+        Plausible.Billing.PaddleClassic.Subscription.changeset(subscription, %{
           paddle_plan_id: Integer.to_string(response["plan_id"]),
           next_bill_amount: amount,
           next_bill_date: response["next_payment"]["date"]
@@ -324,7 +327,10 @@ defmodule Plausible.Teams.Billing do
 
       _any ->
         Sentry.capture_message("Unknown monthly pageview limit for plan",
-          extra: %{paddle_plan_id: subscription.paddle_plan_id}
+          extra: %{
+            paddle_plan_id: subscription.paddle_plan_id,
+            billing_price_id: subscription.billing_price_id
+          }
         )
 
         @monthly_pageview_limit_for_trials
@@ -708,6 +714,30 @@ defmodule Plausible.Teams.Billing do
     features
     |> Enum.concat(@free_features)
     |> Enum.uniq()
+  end
+
+  @mcp_hourly_request_limit_without_stats_api 300
+
+  @doc """
+  Returns how many MCP tool calls the team can make per hour. MCP tool calls
+  and Stats API requests share one budget.
+
+  Teams on a plan without the Stats API get a lower limit. All other teams get
+  the same limit as for the Stats API.
+  """
+  @spec mcp_hourly_request_limit(Teams.Team.t()) :: pos_integer()
+  def mcp_hourly_request_limit(team) do
+    team = Teams.with_subscription(team)
+
+    case Plans.get_subscription_plan(team.subscription) do
+      %Plan{features: features} ->
+        if StatsAPI in features,
+          do: team.hourly_api_request_limit,
+          else: @mcp_hourly_request_limit_without_stats_api
+
+      _enterprise_free_10k_or_no_plan ->
+        team.hourly_api_request_limit
+    end
   end
 
   defp active_subscription_query(team) do
