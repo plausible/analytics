@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-95020DBE.js"></script>
+    <script src="dist/sidebar_items-464742B9.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -3095,6 +3095,17 @@ is responsible for building it from database query results.</p></div>
 
     <div class="summary-synopsis"><p>This module is responsible for executing a Plausible.Stats.Query
 and gathering results.</p></div>
+
+</div>
+<div class="summary-row">
+  <div class="summary-signature">
+    <a href="Plausible.Stats.QueryCore.html" translate="no">Plausible.Stats.QueryCore</a>
+
+  </div>
+
+    <div class="summary-synopsis"><p>The fields that every stats query type shares, for example the sites, the
+time range and the filters. Each query type converts itself with <code class="inline">to_core/1</code>,
+so that the low-level stats code works with all of them.</p></div>
 
 </div>
 <div class="summary-row">

@@ -317,6 +317,7 @@ Plausible.Stats.Query.DashboardParser.html
 Plausible.Stats.Query.Optimizer.html
 Plausible.Stats.Query.Result.html
 Plausible.Stats.Query.Runner.html
+Plausible.Stats.QueryCore.html
 Plausible.Stats.QueryPeriod.html
 Plausible.Stats.SQL.Expression.html
 Plausible.Stats.SQL.Fragments.html
@@ -653,8 +654,8 @@ dist/lato-latin-ext-300-normal-VPGGJKJL.woff2
 dist/lato-latin-ext-400-normal-N27NCBWW.woff2
 dist/lato-latin-ext-700-normal-Q2L5DVMW.woff2
 dist/remixicon-NKANDIL5.woff2
-dist/search_data-F077F712.js
-dist/sidebar_items-95020DBE.js
+dist/search_data-B472C6B8.js
+dist/sidebar_items-464742B9.js
 index.html
 readme.html
 search.html
