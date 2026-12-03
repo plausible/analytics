@@ -192,55 +192,50 @@ defmodule PlausibleWeb.Api.StatsController do
   end
 
   on_ee do
-    def funnel(conn, %{"id" => funnel_id} = params) do
+    alias Plausible.Stats.FunnelQuery
+
+    @funnel_filter_error_reasons %{
+      goal_filter: "goals",
+      page_filter: "pages",
+      realtime_date_range: "realtime period"
+    }
+
+    def funnel(conn, params) do
       site = Plausible.Repo.preload(conn.assigns.site, :team)
+      now = conn.private[:now]
 
       with :ok <- Plausible.Billing.Feature.Funnels.check_availability(site.team),
-           query <- Query.from(site, params, debug_metadata: debug_metadata(conn)),
-           :ok <- validate_funnel_query(query),
-           {funnel_id, ""} <- Integer.parse(funnel_id),
-           {:ok, funnel} <- Stats.funnel(site, query, funnel_id) do
+           params = FunnelQuery.LegacyDashboardParams.translate(params),
+           {:ok, parsed_params} <- FunnelQuery.DashboardParser.parse(params, now: now),
+           {:ok, funnel_query} <-
+             FunnelQuery.Builder.build(site, parsed_params, debug_metadata(conn)),
+           {:ok, funnel} <- Stats.funnel(site, funnel_query) do
         json(conn, funnel)
       else
-        {:error, {:invalid_funnel_query, due_to}} ->
+        {:error, %QueryError{code: code}}
+        when is_map_key(@funnel_filter_error_reasons, code) ->
           H.bad_request(
             conn,
-            "Funnels aren't available when the dashboard is filtered by #{due_to}",
+            "Funnels aren't available when the dashboard is filtered by #{@funnel_filter_error_reasons[code]}",
             %{
               level: :normal
             }
           )
 
-        {:error, :funnel_not_found} ->
+        {:error, %QueryError{code: :funnel_not_found}} ->
           conn
           |> put_status(404)
           |> json(%{error: "Funnel not found"})
           |> halt()
+
+        {:error, %QueryError{message: message}} ->
+          H.bad_request(conn, message)
 
         {:error, :upgrade_required} ->
           H.payment_required(
             conn,
             "#{Plausible.Billing.Feature.Funnels.display_name()} is part of the Plausible Business plan. To get access to this feature, please upgrade your account."
           )
-
-        _ ->
-          H.bad_request(conn, "There was an error with your request")
-      end
-    end
-
-    defp validate_funnel_query(query) do
-      cond do
-        toplevel_goal_filter?(query) ->
-          {:error, {:invalid_funnel_query, "goals"}}
-
-        Plausible.Stats.Filters.filtering_on_dimension?(query, "event:page") ->
-          {:error, {:invalid_funnel_query, "pages"}}
-
-        query.input_date_range == :realtime ->
-          {:error, {:invalid_funnel_query, "realtime period"}}
-
-        true ->
-          :ok
       end
     end
   end
@@ -420,14 +415,5 @@ defmodule PlausibleWeb.Api.StatsController do
             "Failed to parse '#{key}' argument. Only ISO 8601 dates are allowed, e.g. `2019-09-07`, `2020-01-01`"}}
       end
     end)
-  end
-
-  on_ee do
-    defp toplevel_goal_filter?(query) do
-      Plausible.Stats.Filters.filtering_on_dimension?(query, "event:goal",
-        max_depth: 0,
-        behavioral_filters: :ignore
-      )
-    end
   end
 end

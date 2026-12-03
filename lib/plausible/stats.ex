@@ -19,8 +19,8 @@ defmodule Plausible.Stats do
   end
 
   on_ee do
-    def funnel(site, query, funnel) do
-      Plausible.Stats.Funnel.funnel(site, query, funnel)
+    def funnel(site, funnel_query) do
+      Plausible.Stats.Funnel.funnel(site, funnel_query)
     end
   end
 

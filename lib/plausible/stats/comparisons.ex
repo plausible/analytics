@@ -7,6 +7,8 @@ defmodule Plausible.Stats.Comparisons do
   main graph with last month or with the same month from last year.
   """
 
+  use Plausible
+
   alias Plausible.Stats
   alias Plausible.Stats.{DateTimeRange, Query, QueryCore, QueryError, QueryPeriod, Time}
   alias Plausible.Times
@@ -136,6 +138,16 @@ defmodule Plausible.Stats.Comparisons do
       ) do
     source_query
     |> Query.set(utc_time_range: comparison_range)
+  end
+
+  on_ee do
+    def get_comparison_query(
+          %Plausible.Stats.FunnelQuery{
+            comparison_utc_time_range: %DateTimeRange{} = comparison_range
+          } = source_query
+        ) do
+      %{source_query | utc_time_range: comparison_range}
+    end
   end
 
   @doc """
