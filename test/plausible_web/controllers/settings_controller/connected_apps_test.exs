@@ -7,21 +7,6 @@ defmodule PlausibleWeb.SettingsController.ConnectedAppsTest do
   describe "DELETE /settings/connected-apps/:id" do
     setup [:create_user, :log_in, :create_team]
 
-    setup %{user: user} do
-      FunWithFlags.enable(:mcp, for_actor: user)
-      :ok
-    end
-
-    test "returns 404 without the feature flag", %{conn: conn, user: user, team: team} do
-      FunWithFlags.disable(:mcp, for_actor: user)
-      grant = insert(:oauth_grant, user: user, team: team)
-
-      conn = delete(conn, ~p"/settings/connected-apps/#{grant.id}")
-
-      assert html_response(conn, 404)
-      refute Repo.reload!(grant).revoked_at
-    end
-
     test "revokes the grant", %{conn: conn, user: user, team: team} do
       grant = insert(:oauth_grant, user: user, team: team)
 
@@ -62,19 +47,6 @@ defmodule PlausibleWeb.SettingsController.ConnectedAppsTest do
 
   describe "GET /settings/connected-apps" do
     setup [:create_user, :log_in, :create_team]
-
-    setup %{user: user} do
-      FunWithFlags.enable(:mcp, for_actor: user)
-      :ok
-    end
-
-    test "returns 404 without the feature flag", %{conn: conn, user: user} do
-      FunWithFlags.disable(:mcp, for_actor: user)
-
-      conn = get(conn, ~p"/settings/connected-apps")
-
-      assert html_response(conn, 404)
-    end
 
     test "shows an empty state", %{conn: conn} do
       conn = get(conn, ~p"/settings/connected-apps")

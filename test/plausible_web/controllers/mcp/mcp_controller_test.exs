@@ -1496,13 +1496,10 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     test "app can be authorized, the acquired token works for listing sites, stops working when revoked",
          %{
            conn: conn,
-           user: user,
            site: site
          } do
       client_id = "https://client.example.com/oauth-metadata"
       redirect_uri = "https://client.example.com/callback"
-
-      FunWithFlags.enable(:mcp, for_actor: user)
 
       stub_dns()
 
