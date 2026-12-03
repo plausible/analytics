@@ -183,7 +183,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           |> get("/api/stats/#{site.domain}/funnels/foobar/?period=day")
           |> json_response(400)
 
-        assert resp == %{"error" => "There was an error with your request"}
+        assert resp == %{"error" => ~s(Invalid funnel_id "foobar")}
       end
 
       test "computes all-time funnel with filters", %{conn: conn, user: user} do
@@ -495,6 +495,21 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         assert resp == %{
                  "error" =>
                    "Funnels aren't available when the dashboard is filtered by realtime period",
+                 "level" => "normal"
+               }
+      end
+
+      test "a nested goal filter", %{conn: conn, site: site} do
+        {:ok, funnel} = setup_funnel(site, @build_funnel_with)
+        filters = Jason.encode!([[:has_not_done, [:is, "event:goal", ["Signup"]]]])
+
+        resp =
+          conn
+          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=all&filters=#{filters}")
+          |> json_response(400)
+
+        assert resp == %{
+                 "error" => "Funnels aren't available when the dashboard is filtered by goals",
                  "level" => "normal"
                }
       end

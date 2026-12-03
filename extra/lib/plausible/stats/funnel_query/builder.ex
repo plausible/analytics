@@ -52,6 +52,16 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
     build(site, struct!(ParsedParams, params), debug_metadata)
   end
 
+  def build!(site, params, debug_metadata \\ %{}) do
+    case build(site, params, debug_metadata) do
+      {:ok, funnel_query} ->
+        funnel_query
+
+      {:error, %QueryError{message: message}} ->
+        raise "Failed to build funnel query: #{inspect(message)}"
+    end
+  end
+
   defp validate_not_consolidated_view(site) do
     if Plausible.Sites.consolidated?(site) do
       {:error,
