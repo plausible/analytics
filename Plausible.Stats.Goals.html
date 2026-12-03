@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-FB023D53.js"></script>
+    <script src="dist/sidebar_items-659479A0.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -171,7 +171,7 @@ Pages
 
     <div class="summary-row">
       <div class="summary-signature">
-        <a href="#add_filter/3" data-no-tooltip translate="no">add_filter(query, filter, opts \\ [])</a>
+        <a href="#add_filter/3" data-no-tooltip translate="no">add_filter(goals, filter, opts \\ [])</a>
 
       </div>
 
@@ -329,7 +329,7 @@ match any pathname.</p></div>
     <a href="#add_filter/3" class="detail-link" data-no-tooltip aria-label="Link to this function">
       <i class="ri-link-m" aria-hidden="true"></i>
     </a>
-    <h1 class="signature" translate="no">add_filter(query, filter, opts \\ [])</h1>
+    <h1 class="signature" translate="no">add_filter(goals, filter, opts \\ [])</h1>
 
       <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/stats/goals.ex#L52" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
@@ -342,8 +342,8 @@ match any pathname.</p></div>
 
 <p>Translates an event:goal filter into SQL. Similarly to other <code class="inline">add_filter</code> clauses in
 <a href="Plausible.Stats.SQL.WhereBuilder.html"><code class="inline">Plausible.Stats.SQL.WhereBuilder</code></a>, returns an <code class="inline">Ecto.Query.dynamic</code> expression.</p><p>Compared to other dimensions, filtering by goals works differently. First, we expect
-all goals to be preloaded into the query - this list of goals is what actually gets
-filtered by <code class="inline">operator</code> and <code class="inline">clauses</code>.</p><p>With the resulting filtered list of goals, we build conditions for whether that goal
+all preloaded goals (<code class="inline">query.preloaded_goals.all</code>) as <code class="inline">goals</code> - this list of goals is
+what actually gets filtered by <code class="inline">operator</code> and <code class="inline">clauses</code>.</p><p>With the resulting filtered list of goals, we build conditions for whether that goal
 was completed or not, and join those conditions with a logical OR.</p><h3 id="add_filter/3-options" class="section-heading">
   <a href="#add_filter/3-options" class="hover-link">
     <i class="ri-link-m" aria-hidden="true"></i>
