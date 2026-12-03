@@ -94,6 +94,7 @@ export const TestContextProviders = ({
           <MemoryRouter
             basename={getRouterBasepath(site)}
             initialEntries={defaultInitialEntries}
+            useTransitions={false}
             {...routerProps}
           >
             <QueryClientProvider client={queryClient}>
