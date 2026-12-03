@@ -138,7 +138,7 @@ defmodule Plausible.Stats.Funnel do
       query
       |> FunnelQuery.to_core()
       |> Base.base_event_query()
-      # TODO: Filter out engagement events when not needed
+      |> maybe_exclude_engagement_events(funnel)
       |> funnel_query(funnel, revenue_steps)
       # We pass the query struct to record query metadata for
       # the CH debug console.
@@ -166,6 +166,16 @@ defmodule Plausible.Stats.Funnel do
       never_entering_visitors: all_visitors - visitors_at_first_step,
       never_entering_visitors_percentage: percentage(not_entering_visitors, all_visitors)
     }
+  end
+
+  # Performance optimization -- filter out engagement events
+  # unless a scroll depth goal step needs them.
+  defp maybe_exclude_engagement_events(q, funnel) do
+    if Enum.any?(Funnel.goals(funnel), &(Plausible.Goal.type(&1) == :scroll)) do
+      q
+    else
+      from(e in q, where: e.name != "engagement")
+    end
   end
 
   defp funnel_query(query, funnel_definition, revenue_steps) do
