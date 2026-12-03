@@ -43,7 +43,7 @@ defmodule Plausible.Stats.Query.Optimizer do
   def split(query) do
     query.metrics
     |> Util.maybe_add_visitors_metric()
-    |> TableDecider.partition_metrics(query)
+    |> TableDecider.metric_split(query)
     |> Enum.map(fn {table_type, metrics} ->
       build_split_query(table_type, metrics, query)
     end)

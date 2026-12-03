@@ -38,8 +38,8 @@ defmodule Plausible.Stats.Goals do
   `Plausible.Stats.SQL.WhereBuilder`, returns an `Ecto.Query.dynamic` expression.
 
   Compared to other dimensions, filtering by goals works differently. First, we expect
-  all goals to be preloaded into the query - this list of goals is what actually gets
-  filtered by `operator` and `clauses`.
+  all preloaded goals (`query.preloaded_goals.all`) as `goals` - this list of goals is
+  what actually gets filtered by `operator` and `clauses`.
 
   With the resulting filtered list of goals, we build conditions for whether that goal
   was completed or not, and join those conditions with a logical OR.
@@ -49,13 +49,13 @@ defmodule Plausible.Stats.Goals do
   * `imported?` - when `true`, builds conditions on the `page` db field rather than
     `pathname`, and also skips the `e.name == "pageview"` check.
   """
-  def add_filter(query, [operation, "event:goal", clauses | _] = filter, opts \\ [])
+  def add_filter(goals, [operation, "event:goal", clauses | _] = filter, opts \\ [])
       when operation in [:is, :contains] do
     imported? = Keyword.get(opts, :imported?, false)
 
     Enum.reduce(clauses, false, fn clause, dynamic_statement ->
       condition =
-        query.preloaded_goals.all
+        goals
         |> filter_preloaded(filter, clause)
         |> build_condition(imported?)
 

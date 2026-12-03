@@ -7,13 +7,10 @@ defmodule Plausible.Stats.Base do
 
   import Ecto.Query
 
-  alias Plausible.Stats.{TableDecider, SQL}
+  alias Plausible.Stats.{Query, QueryCore, TableDecider, SQL}
 
-  on_ee do
-    alias Plausible.Stats.{Sampling, Query}
-  end
-
-  def base_event_query(query) do
+  @spec base_event_query(Query.t() | QueryCore.t()) :: Ecto.Query.t()
+  def base_event_query(%mod{} = query) when mod in [Query, QueryCore] do
     events_q = query_events(query)
 
     if TableDecider.events_join_sessions?(query) do
@@ -35,27 +32,38 @@ defmodule Plausible.Stats.Base do
     end
   end
 
-  defp query_events(query) do
-    q =
-      from(e in "events_v2",
-        where: ^SQL.WhereBuilder.build(:events, query),
-        where: ^SQL.WhereBuilder.derived_name_filter(query)
-      )
-
-    on_ee do
-      q = Sampling.add_query_hint(q, Query.to_core(query))
-    end
-
-    q
+  defp query_events(%QueryCore{} = query_core) do
+    from(e in "events_v2", where: ^SQL.WhereBuilder.build(:events, query_core))
+    |> add_sampling_query_hint(query_core)
   end
 
-  def query_sessions(query) do
-    q = from(s in "sessions_v2", where: ^SQL.WhereBuilder.build(:sessions, query))
+  defp query_events(%Query{} = query) do
+    from(e in "events_v2",
+      where: ^SQL.WhereBuilder.build(:events, query),
+      where: ^SQL.WhereBuilder.derived_name_filter(query)
+    )
+    |> add_sampling_query_hint(query)
+  end
 
-    on_ee do
-      q = Sampling.add_query_hint(q, Query.to_core(query))
+  def query_sessions(%QueryCore{} = query_core) do
+    from(s in "sessions_v2", where: ^SQL.WhereBuilder.build(:sessions, query_core))
+    |> add_sampling_query_hint(query_core)
+  end
+
+  def query_sessions(%Query{} = query) do
+    from(s in "sessions_v2", where: ^SQL.WhereBuilder.build(:sessions, query))
+    |> add_sampling_query_hint(query)
+  end
+
+  on_ee do
+    defp add_sampling_query_hint(q, %Query{} = query) do
+      add_sampling_query_hint(q, Query.to_core(query))
     end
 
-    q
+    defp add_sampling_query_hint(q, %QueryCore{} = query_core) do
+      Plausible.Stats.Sampling.add_query_hint(q, query_core)
+    end
+  else
+    defp add_sampling_query_hint(q, _), do: q
   end
 end
