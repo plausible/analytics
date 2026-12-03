@@ -3,16 +3,18 @@ defmodule Plausible.OpenTelemetry do
 
   alias OpenTelemetry.Tracer
 
+  @doc """
+  Current trace ID as a 32-character lowercase hex string, or nil outside a span.
+
+  Reads the SDK's precomputed fixed-width field.
+  """
   def current_trace_id do
     case Tracer.current_span_ctx() do
       :undefined ->
         nil
 
       span_ctx ->
-        span_ctx
-        |> OpenTelemetry.Span.trace_id()
-        |> Integer.to_string(16)
-        |> String.downcase()
+        OpenTelemetry.Span.hex_trace_id(span_ctx)
     end
   end
 
@@ -33,6 +35,12 @@ defmodule Plausible.OpenTelemetry do
     end
   end
 
+  def add_site_attributes(site, credential) do
+    add_site_attributes(site)
+
+    if is_nil(credential.team_id), do: Tracer.set_attribute("plausible.team.id", site.team_id)
+  end
+
   def add_user_attributes(user) do
     case user do
       %Plausible.Auth.User{} = user ->
@@ -50,13 +58,38 @@ defmodule Plausible.OpenTelemetry do
     end
   end
 
+  def add_tool_attribute(tool) do
+    Tracer.set_attribute("plausible.tool", tool)
+  end
+
+  def add_error_attribute(code) do
+    Tracer.set_attribute("plausible.error.code", code)
+  end
+
+  def add_credential_attributes(credential) do
+    {type, label} = credential_type_and_label(credential)
+
+    Tracer.set_attributes([
+      {"plausible.user.id", credential.user_id},
+      {"plausible.credential.type", type},
+      {"plausible.credential.id", credential.id},
+      {"plausible.credential.label", label}
+    ])
+
+    if credential.team_id, do: Tracer.set_attribute("plausible.team.id", credential.team_id)
+  end
+
+  defp credential_type_and_label(%Plausible.Auth.ApiKey{} = api_key),
+    do: {"api_key", api_key.key_prefix}
+
+  defp credential_type_and_label(%Plausible.OAuth.Grant{} = grant),
+    do: {"oauth_grant", Plausible.OAuth.Grant.label(grant)}
+
   # https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/README.md#service
   def resource_attributes(runtime_metadata) do
     [
       {"service.name", "analytics"},
       {"service.namespace", "plausible"},
-      {"service.instance.app_host", runtime_metadata[:app_host]},
-      {"service.instance.id", runtime_metadata[:host]},
       {"service.version", runtime_metadata[:version]}
     ]
   end

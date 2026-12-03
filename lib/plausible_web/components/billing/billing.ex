@@ -151,7 +151,7 @@ defmodule PlausibleWeb.Components.Billing do
             <:tooltip_content>View billing period in dashboard</:tooltip_content>
             <.link
               href={@total_link}
-              class="text-indigo-500 hover:text-indigo-600"
+              class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
               data-test-id="total-pageviews-dashboard-link"
               x-on:click.stop
             >
@@ -189,7 +189,7 @@ defmodule PlausibleWeb.Components.Billing do
                   <:tooltip_content>View billing period in dashboard</:tooltip_content>
                   <.link
                     href={dashboard_url(site.domain, @usage.date_range)}
-                    class="shrink-0 text-indigo-500 hover:text-indigo-600"
+                    class="shrink-0 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
                   >
                     <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
                   </.link>
@@ -225,7 +225,7 @@ defmodule PlausibleWeb.Components.Billing do
   defp dashboard_url(nil, _date_range), do: nil
 
   defp dashboard_url(domain, date_range) do
-    base = Routes.stats_path(PlausibleWeb.Endpoint, :stats, domain, [])
+    base = stats_path(domain)
 
     base <>
       "?period=custom&from=#{Date.to_iso8601(date_range.first)}&to=#{Date.to_iso8601(date_range.last)}"
@@ -322,8 +322,11 @@ defmodule PlausibleWeb.Components.Billing do
   slot :inner_block, required: true
 
   def paddle_button(assigns) do
-    js_action_expr =
-      start_paddle_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user)
+    {checkout_disabled, js_action_expr} =
+      case start_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user) do
+        {:ok, expr} -> {assigns.checkout_disabled, expr}
+        {:error, _} -> {true, ""}
+      end
 
     confirmed =
       if assigns.confirm_message, do: "confirm(\"#{assigns.confirm_message}\")", else: "true"
@@ -332,6 +335,7 @@ defmodule PlausibleWeb.Components.Billing do
       assigns
       |> assign(:confirmed, confirmed)
       |> assign(:js_action_expr, js_action_expr)
+      |> assign(:checkout_disabled, checkout_disabled)
 
     ~H"""
     <button
@@ -348,12 +352,71 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  defp start_checkout_expr(paddle_product_id, team, user) do
+    case Plausible.Teams.Billing.new_subscription_type(team) do
+      :classic -> {:ok, start_paddle_checkout_expr(paddle_product_id, team, user)}
+      :billing -> start_billing_checkout_expr(paddle_product_id, team, user)
+    end
+  end
+
+  defp start_billing_checkout_expr(paddle_product_id, team, user) do
+    with {:ok, price_id} <- Plausible.Billing.billing_price_id(team && team.id, paddle_product_id) do
+      custom_data =
+        if team, do: %{user_id: user.id, team_id: team.id}, else: %{user_id: user.id}
+
+      checkout_params =
+        Jason.encode!(%{
+          items: [%{priceId: price_id, quantity: 1}],
+          customer: %{email: user.email},
+          customData: custom_data,
+          settings: %{
+            displayMode: "overlay",
+            allowLogout: false,
+            successUrl: PlausibleWeb.Endpoint.url() <> ~p"/billing/upgrade-success"
+          }
+        })
+
+      {:ok, "Paddle.Checkout.open(#{checkout_params})"}
+    end
+  end
+
+  attr :team, :map, default: nil
+
+  def paddle_script(assigns) do
+    ~H"""
+    <%= case Plausible.Teams.Billing.new_subscription_type(@team) do %>
+      <% :classic -> %>
+        <.paddle_classic_script />
+      <% :billing -> %>
+        <.paddle_billing_script />
+    <% end %>
+    """
+  end
+
+  defp paddle_billing_script(assigns) do
+    assigns =
+      assigns
+      |> assign(:sandbox_mode?, Plausible.Billing.PaddleBilling.sandbox_mode?())
+      |> assign(:client_token, Plausible.Billing.PaddleBilling.client_token())
+
+    ~H"""
+    <script type="text/javascript" src="https://cdn.paddle.com/paddle/v2/paddle.js">
+    </script>
+    <script :if={@sandbox_mode?}>
+      Paddle.Environment.set("sandbox")
+    </script>
+    <script data-token={@client_token}>
+      Paddle.Initialize({token: document.currentScript.dataset.token})
+    </script>
+    """
+  end
+
   if Mix.env() == :dev do
     def start_paddle_checkout_expr(paddle_product_id, _team, _user) do
-      "window.location = '#{Routes.dev_subscription_path(PlausibleWeb.Endpoint, :create_form, paddle_product_id)}'"
+      "window.location = '#{~p"/dev/billing/create-subscription-form/#{paddle_product_id}"}'"
     end
 
-    def paddle_script(assigns), do: ~H""
+    defp paddle_classic_script(assigns), do: ~H""
   else
     def start_paddle_checkout_expr(paddle_product_id, team, user) do
       passthrough =
@@ -369,14 +432,14 @@ defmodule PlausibleWeb.Components.Billing do
           email: user.email,
           disableLogout: true,
           passthrough: passthrough,
-          success: Routes.billing_path(PlausibleWeb.Endpoint, :upgrade_success),
+          success: ~p"/billing/upgrade-success",
           theme: "none"
         })
 
       "Paddle.Checkout.open(#{paddle_checkout_params})"
     end
 
-    def paddle_script(assigns) do
+    defp paddle_classic_script(assigns) do
       ~H"""
       <script type="text/javascript" src="https://cdn.paddle.com/paddle/paddle.js">
       </script>
@@ -384,7 +447,7 @@ defmodule PlausibleWeb.Components.Billing do
         Paddle.Environment.set('sandbox')
       </script>
       <script>
-        Paddle.Setup({vendor: <%= Application.get_env(:plausible, :paddle) |> Keyword.fetch!(:vendor_id) %> })
+        Paddle.Setup({vendor: <%= Application.get_env(:plausible, :paddle_classic) |> Keyword.fetch!(:vendor_id) %> })
       </script>
       """
     end
@@ -441,7 +504,7 @@ defmodule PlausibleWeb.Components.Billing do
         ~H"""
         <.styled_link
           class={"inline-block font-medium " <> @link_class}
-          href={Routes.billing_path(PlausibleWeb.Endpoint, :choose_plan)}
+          href={~p"/billing/choose-plan"}
         >
           upgrade your subscription.
         </.styled_link>

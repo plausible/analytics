@@ -7,6 +7,10 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
   """
   use PlausibleWeb.CustomerSupport.Live
 
+  import Ecto.Query, only: [from: 2]
+
+  alias Plausible.Billing.Subscription
+
   alias PlausibleWeb.CustomerSupport.Team.Components.{
     Overview,
     Members,
@@ -35,7 +39,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
 
       {:noreply, go_to_tab(socket, tab, params, :team, tab_component(tab))}
     else
-      {:noreply, redirect(socket, to: Routes.customer_support_path(socket, :index))}
+      {:noreply, redirect(socket, to: ~p"/cs")}
     end
   end
 
@@ -55,14 +59,27 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
         yesterday = Date.shift(Date.utc_today(), day: -1)
         Plausible.Billing.SiteLocker.set_lock_status_for(team, true)
 
-        Plausible.Repo.update!(
-          Plausible.Billing.Subscription.changeset(team.subscription, %{next_bill_date: yesterday})
-        )
+        set_next_bill_date(team.subscription, yesterday)
 
         Resource.Team.get(team.id)
       end)
 
     {:noreply, assign(socket, team: team)}
+  end
+
+  defp set_next_bill_date(%Subscription{type: :billing} = subscription, date) do
+    Plausible.Repo.update_all(
+      from(s in Plausible.Billing.PaddleBilling.Subscription, where: s.id == ^subscription.id),
+      set: [next_bill_date: date]
+    )
+  end
+
+  defp set_next_bill_date(subscription, date) do
+    Plausible.Repo.update!(
+      Plausible.Billing.PaddleClassic.Subscription.changeset(subscription, %{
+        next_bill_date: date
+      })
+    )
   end
 
   def render(assigns) do
@@ -300,27 +317,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
   end
 
   defp manage_url(%{paddle_subscription_id: paddle_id} = _subscription) do
-    Plausible.Billing.PaddleApi.vendors_domain() <>
+    Plausible.Billing.PaddleClassic.Api.vendors_domain() <>
       "/subscriptions/customers/manage/" <> paddle_id
   end
 
   defp subscription_plan(team) do
     subscription = team.subscription
 
-    if Plausible.Billing.Subscription.Status.active?(subscription) &&
-         subscription.paddle_subscription_id do
-      quota = PlausibleWeb.AuthView.subscription_quota(subscription)
-      interval = PlausibleWeb.AuthView.subscription_interval(subscription)
+    cond do
+      Plausible.Billing.Subscription.Status.active?(subscription) &&
+          subscription.paddle_subscription_id ->
+        quota = PlausibleWeb.AuthView.subscription_quota(subscription)
+        interval = PlausibleWeb.AuthView.subscription_interval(subscription)
 
-      assigns = %{quota: quota, interval: interval, subscription: subscription}
+        assigns = %{quota: quota, interval: interval, subscription: subscription}
 
-      ~H"""
-      <.styled_link new_tab={true} href={manage_url(@subscription)}>
-        {@quota} ({@interval})
-      </.styled_link>
-      """
-    else
-      "--"
+        ~H"""
+        <.styled_link new_tab={true} href={manage_url(@subscription)}>
+          {@quota} ({@interval})
+        </.styled_link>
+        """
+
+      Plausible.Billing.Subscription.Status.active?(subscription) &&
+          subscription.type == :billing ->
+        "#{PlausibleWeb.AuthView.subscription_quota(subscription)} (#{PlausibleWeb.AuthView.subscription_interval(subscription)})"
+
+      Plausible.Billing.Subscription.Status.active?(subscription) &&
+          Plausible.Billing.Subscription.manual_subscription?(subscription) ->
+        "Manually billed enterprise"
+
+      true ->
+        "--"
     end
   end
 

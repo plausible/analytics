@@ -21,13 +21,13 @@
           Access your stats through the Plausible API.
           <.styled_link href="https://plausible.io/docs/stats-api">Learn more</.styled_link>
         </p>
-        <.button_link href={Routes.settings_path(@conn, :new_api_key)}>
+        <.button_link href={~p"/settings/api-keys/new"} class="mt-6">
           New API Key
         </.button_link>
       </div>
     <% else %>
       <.filter_bar filtering_enabled?={false}>
-        <.button_link mt?={false} href={Routes.settings_path(@conn, :new_api_key)}>
+        <.button_link href={~p"/settings/api-keys/new"}>
           New API Key
         </.button_link>
       </.filter_bar>
@@ -49,21 +49,19 @@
         </:thead>
 
         <:tbody :let={api_key}>
-          <.td truncate max_width="max-w-40">
-            {api_key.name}
-          </.td>
+          <.td text={api_key.name} max_width="max-w-40" />
           <.td hide_on_mobile>
             {api_key.key_prefix}
             {String.duplicate("*", 32 - 6)}
           </.td>
-          <.td :if={ee?()}>
+          <.td :if={ee?()} hide_on_mobile>
             <span :if={api_key.type == "stats_api"}>Stats API</span>
             <span :if={api_key.type == "sites_api"}>Sites API</span>
           </.td>
           <.td actions>
             <.delete_button
               method="delete"
-              href={Routes.settings_path(@conn, :delete_api_key, api_key.id)}
+              href={~p"/settings/api-keys/#{api_key.id}"}
               data-confirm="Are you sure you want to revoke this key? This action cannot be reversed."
             />
           </.td>

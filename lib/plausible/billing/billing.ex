@@ -1,44 +1,140 @@
 defmodule Plausible.Billing do
   @moduledoc """
-  Handles Plausible billing subscription lifecycle events (creation, update, cancellation, payment success), 
-  Paddle API, team assignment, and notification logic. Provides helpers for formatting prices, 
-  managing subscription status, and updating team-related billing state.
+  Billing facade: manual subscriptions, plan change previews, enterprise plan lookup,
+  price formatting and notice titles. Subscription lifecycle events coming from the payment
+  provider are applied through `Plausible.Billing.SubscriptionState`.
   """
   use Plausible
   use Plausible.Repo
 
   alias Plausible.Auth
-  alias Plausible.Billing.Subscription
+
+  alias Plausible.Billing.{
+    EnterprisePlan,
+    PaddleBilling,
+    PaddleClassic,
+    Plan,
+    Plans,
+    Subscription,
+    Subscriptions,
+    SubscriptionState
+  }
+
   alias Plausible.Teams
+
+  @team_lock_prefix "paddle_billing_team:"
+  @user_lock_prefix "paddle_billing_user:"
 
   defmacro allowed_roles(), do: [:owner, :billing]
 
-  def subscription_created(params) do
+  @doc """
+  Creates a subscription for a custom plan without Paddle checkout (for example, paid by bank transfer).
+
+  The enterprise plan's `paddle_plan_id` is rewritten to a conventional
+  `manual-subscription` ID, which is also what the subscription gets, so the two
+  stay linked. `paddle_subscription_id` is left empty. See
+  `PaddleClassic.Subscription.manual_changeset/2` for the remaining values.
+
+  ## Limitations for creating a manual subscription:
+
+  * Only the team's latest enterprise plan can be manually subscribed to
+  * A team can only have one manual subscription
+  * Teams with a resumable (active, past due or paused) Paddle subscription must have it cancelled first.
+  * The enterprise plan must have yearly billing
+  """
+  def create_manual_subscription(team, %{id: plan_id} = enterprise_plan) do
+    subscription =
+      Repo.one(from s in Subscription, where: s.team_id == ^team.id)
+
+    already_manual? = Subscription.manual_subscription?(subscription)
+
+    already_subscriber? =
+      Subscriptions.resumable?(subscription) and subscription.paddle_plan_id != "free_10k"
+
+    latest_plan? = match?(%{id: ^plan_id}, latest_enterprise_plan(team))
+
+    cond do
+      already_manual? -> {:error, :already_manual}
+      already_subscriber? -> {:error, :active_subscription}
+      not latest_plan? -> {:error, :not_latest_plan}
+      enterprise_plan.billing_interval != :yearly -> {:error, :not_yearly}
+      true -> do_create_manual_subscription(team, enterprise_plan)
+    end
+  end
+
+  defp do_create_manual_subscription(team, enterprise_plan) do
     Repo.transaction(fn ->
-      handle_subscription_created(params)
+      with {:ok, _plan} <-
+             Repo.update(EnterprisePlan.manual_subscription_changeset(enterprise_plan)),
+           {:ok, subscription} <- Repo.insert(PaddleClassic.Subscription.manual_changeset(team)) do
+        SubscriptionState.apply_subscription_state(subscription)
+      else
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
     end)
   end
 
-  def subscription_updated(params) do
-    Repo.transaction(fn ->
-      handle_subscription_updated(params)
-    end)
+  @doc """
+  Returns the team's most recently created enterprise plan, or `nil` if it has none.
+  """
+  def latest_enterprise_plan(team) do
+    Repo.one(
+      from(ep in Plausible.Billing.EnterprisePlan,
+        where: ep.team_id == ^team.id,
+        order_by: [desc: ep.inserted_at, desc: ep.id],
+        limit: 1
+      )
+    )
   end
 
-  def subscription_cancelled(params) do
-    Repo.transaction(fn ->
-      handle_subscription_cancelled(params)
-    end)
+  @doc """
+  Returns the Paddle Billing price that a plan ID from the plan picker stands
+  for. The plan ID is the Paddle Classic product ID of a standard plan, or the
+  `paddle_plan_id` of one of the team's enterprise plans.
+  """
+  @spec billing_price_id(pos_integer(), String.t()) ::
+          {:ok, String.t()} | {:error, :no_billing_price}
+  def billing_price_id(team_id, plan_id) do
+    case Plans.find(plan_id) || team_enterprise_plan(team_id, plan_id) do
+      %Plan{monthly_product_id: ^plan_id, billing_monthly_price_id: id} when is_binary(id) ->
+        {:ok, id}
+
+      %Plan{yearly_product_id: ^plan_id, billing_yearly_price_id: id} when is_binary(id) ->
+        {:ok, id}
+
+      %EnterprisePlan{billing_price_id: id} when is_binary(id) ->
+        {:ok, id}
+
+      _ ->
+        {:error, :no_billing_price}
+    end
   end
 
-  def subscription_payment_succeeded(params) do
-    Repo.transaction(fn ->
-      handle_subscription_payment_succeeded(params)
-    end)
+  defp team_enterprise_plan(nil, _plan_id), do: nil
+
+  defp team_enterprise_plan(team_id, plan_id) do
+    Repo.one(
+      from(ep in EnterprisePlan,
+        where: ep.team_id == ^team_id and ep.paddle_plan_id == ^plan_id,
+        order_by: [desc: ep.inserted_at, desc: ep.id],
+        limit: 1
+      )
+    )
+  end
+
+  def change_plan_preview(%Subscription{type: :billing} = subscription, new_plan_id) do
+    with {:ok, price_id} <- billing_price_id(subscription.team_id, new_plan_id),
+         {:ok, preview} <-
+           PaddleBilling.api().preview_subscription_price_change(
+             subscription.billing_subscription_id,
+             price_id
+           ) do
+      {:ok, billing_preview_info(preview, new_plan_id)}
+    end
   end
 
   def change_plan_preview(subscription, new_plan_id) do
-    case paddle_api().update_subscription_preview(
+    case PaddleClassic.api().update_subscription_preview(
            subscription.paddle_subscription_id,
            new_plan_id
          ) do
@@ -50,178 +146,61 @@ defmodule Plausible.Billing do
     end
   end
 
-  defp handle_subscription_created(params) do
-    team = get_team!(params)
-
-    subscription_params =
-      params
-      |> format_subscription()
-      |> add_last_bill_date(params)
-
-    changeset = Subscription.create_changeset(team, subscription_params)
-
-    case Repo.insert(changeset,
-           on_conflict: :nothing,
-           conflict_target: :paddle_subscription_id
-         ) do
-      {:ok, %{id: nil}} ->
-        handle_conflict(
-          "subscription_created",
-          subscription_params.paddle_subscription_id,
-          changeset
-        )
-
-      {:ok, subscription} ->
-        after_subscription_update(subscription)
-    end
-  end
-
-  defp handle_subscription_updated(params) do
-    subscription = Repo.get_by(Subscription, paddle_subscription_id: params["subscription_id"])
-
-    # In a situation where the subscription is paused and a payment succeeds, we
-    # get notified of two "subscription_updated" webhook alerts from Paddle at the
-    # same time.
-    #
-    #   * one with an `old_status` of "paused", and a `status` of "past_due"
-    #   * the other with an `old_status` of "past_due", and a `status` of "active"
-    #
-    # https://developer.paddle.com/classic/guides/zg9joji1mzu0mduy-payment-failures
-    #
-    # Relying on the time when the webhooks are sent has caused issues where
-    # subscriptions have ended up `past_due` after a successful payment. Therefore,
-    # we're now explicitly ignoring the first webhook (with the update that's not
-    # relevant to us).
-    irrelevant? = params["old_status"] == "paused" && params["status"] == "past_due"
-
-    if subscription && not irrelevant? do
-      params = format_subscription(params)
-
-      subscription
-      |> Subscription.changeset(params)
-      |> Repo.update!()
-      |> after_subscription_update()
-    end
-  end
-
-  defp handle_subscription_cancelled(params) do
-    subscription =
-      Subscription
-      |> Repo.get_by(paddle_subscription_id: params["subscription_id"])
-      |> Repo.preload(team: [:owners, :billing_members])
-
-    if subscription do
-      changeset =
-        Subscription.changeset(subscription, %{
-          status: params["status"]
-        })
-
-      updated = Repo.update!(changeset)
-
-      for recipient <- subscription.team.owners ++ subscription.team.billing_members do
-        recipient
-        |> PlausibleWeb.Email.cancellation_email()
-        |> Plausible.Mailer.send()
+  @spec lock_team_or_user({:team | :user, pos_integer()} | Teams.Team.t() | Auth.User.t()) :: :ok
+  def lock_team_or_user(team_or_user) do
+    id =
+      case team_or_user do
+        {_, id} when is_integer(id) and id > 0 -> id
+        %{id: id} when is_integer(id) and id > 0 -> id
       end
 
-      updated
-    end
-  end
-
-  defp handle_subscription_payment_succeeded(params) do
-    subscription = Repo.get_by(Subscription, paddle_subscription_id: params["subscription_id"])
-
-    if subscription do
-      {:ok, api_subscription} = paddle_api().get_subscription(subscription.paddle_subscription_id)
-
-      amount =
-        :erlang.float_to_binary(api_subscription["next_payment"]["amount"] / 1, decimals: 2)
-
-      subscription =
-        subscription
-        |> Subscription.changeset(%{
-          next_bill_amount: amount,
-          next_bill_date: api_subscription["next_payment"]["date"],
-          last_bill_date: api_subscription["last_payment"]["date"]
-        })
-        |> Repo.update!()
-        |> Repo.preload(:team)
-
-      Plausible.Teams.update_accept_traffic_until(subscription.team)
-
-      subscription
-    end
-  end
-
-  defp get_team!(%{"passthrough" => passthrough}) do
-    case parse_passthrough!(passthrough) do
-      {:team_id, team_id} ->
-        Teams.get!(team_id)
-
-      {:user_id, user_id} ->
-        # Given a guest or non-owner member user initiates the new subscription payment
-        # and becomes an owner of an existing team already with a subscription in between,
-        # this could result in assigning this new subscription to the newly owned team,
-        # effectively "shadowing" any old one.
-        #
-        # That's why we are always defaulting to creating a new "My Personal Sites" team regardless
-        # if they were owner of one before or not.
-        Auth.User
-        |> Repo.get!(user_id)
-        |> Teams.force_create_my_team()
-    end
-  end
-
-  defp get_team!(_params) do
-    raise "Missing passthrough"
-  end
-
-  defp parse_passthrough!(passthrough) do
-    {user_id, team_id} =
-      case String.split(to_string(passthrough), ";") do
-        ["ee:true", "user:" <> user_id, "team:" <> team_id] ->
-          {user_id, team_id}
-
-        ["ee:true", "user:" <> user_id] ->
-          {user_id, "0"}
-
-        _ ->
-          raise "Invalid passthrough sent via Paddle: #{inspect(passthrough)}"
+    prefix =
+      case team_or_user do
+        {:team, _} -> @team_lock_prefix
+        %Teams.Team{} -> @team_lock_prefix
+        {:user, _} -> @user_lock_prefix
+        %Auth.User{} -> @user_lock_prefix
       end
 
-    case {Integer.parse(user_id), Integer.parse(team_id)} do
-      {{user_id, ""}, {0, ""}} when user_id > 0 ->
-        {:user_id, user_id}
+    lock_id = prefix <> to_string(id)
 
-      {{_user_id, ""}, {team_id, ""}} when team_id > 0 ->
-        {:team_id, team_id}
+    Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [lock_id])
 
-      _ ->
-        raise "Invalid passthrough sent via Paddle: #{inspect(passthrough)}"
-    end
+    :ok
   end
 
-  defp format_subscription(params) do
+  # Same shape as the Paddle Classic preview, which the preview page renders.
+  # A credit shows as a negative amount due now.
+  defp billing_preview_info(preview, plan_id) do
+    %{"action" => action, "amount" => amount, "currency_code" => currency} =
+      preview["update_summary"]["result"]
+
+    due_now = to_major_units(amount, currency)
+    due_now = if action == "credit", do: Decimal.negate(due_now), else: due_now
+    next_amount = preview["recurring_transaction_details"]["totals"]["grand_total"]
+    {:ok, next_billed_at, _offset} = DateTime.from_iso8601(preview["next_billed_at"])
+
     %{
-      paddle_subscription_id: params["subscription_id"],
-      paddle_plan_id: params["subscription_plan_id"],
-      cancel_url: params["cancel_url"],
-      update_url: params["update_url"],
-      status: params["status"],
-      next_bill_date: params["next_bill_date"],
-      next_bill_amount: params["unit_price"] || params["new_unit_price"],
-      currency_code: params["currency"]
+      "plan_id" => plan_id,
+      "immediate_payment" => %{
+        "amount" => Decimal.to_string(due_now, :normal),
+        "currency" => currency,
+        "date" => Date.to_iso8601(Date.utc_today())
+      },
+      "next_payment" => %{
+        "amount" => next_amount |> to_major_units(currency) |> Decimal.to_string(:normal),
+        "date" => next_billed_at |> DateTime.to_date() |> Date.to_iso8601()
+      }
     }
   end
 
-  defp add_last_bill_date(subscription_params, paddle_params) do
-    with datetime_str when is_binary(datetime_str) <- paddle_params["event_time"],
-         {:ok, datetime} <- NaiveDateTime.from_iso8601(datetime_str),
-         date <- NaiveDateTime.to_date(datetime) do
-      Map.put(subscription_params, :last_bill_date, date)
-    else
-      _ -> subscription_params
-    end
+  defp to_major_units(amount, currency) do
+    digits = Cldr.Currency.currency_for_code!(currency).digits
+
+    amount
+    |> Decimal.new()
+    |> Decimal.div(Integer.pow(10, digits))
+    |> Decimal.round(digits)
   end
 
   @spec format_price(Money.t()) :: String.t()
@@ -229,79 +208,8 @@ defmodule Plausible.Billing do
     Money.to_string!(money, fractional_digits: 2, no_fraction_if_integer: true)
   end
 
-  def paddle_api(), do: Application.fetch_env!(:plausible, :paddle_api)
-
   def cancelled_subscription_notice_dismiss_id(id) do
     "subscription_cancelled__#{id}"
-  end
-
-  defp after_subscription_update(subscription) do
-    team =
-      Teams.Team
-      |> Repo.get!(subscription.team_id)
-      |> Teams.with_subscription()
-      |> Repo.preload(:owners)
-
-    if subscription.id != team.subscription.id do
-      Sentry.capture_message("Susbscription ID mismatch",
-        extra: %{subscription: inspect(subscription), team_id: team.id}
-      )
-    end
-
-    team
-    |> Plausible.Teams.update_accept_traffic_until()
-    |> Plausible.Teams.remove_grace_period()
-    |> Plausible.Teams.maybe_reset_next_upgrade_override()
-    |> tap(&Plausible.Billing.SiteLocker.update_for/1)
-    |> maybe_adjust_api_key_limits()
-  end
-
-  defp maybe_adjust_api_key_limits(team) do
-    plan =
-      Repo.get_by(Plausible.Billing.EnterprisePlan,
-        team_id: team.id,
-        paddle_plan_id: team.subscription.paddle_plan_id
-      )
-
-    if plan do
-      Repo.update_all(
-        from(t in Teams.Team, where: t.id == ^team.id),
-        set: [hourly_api_request_limit: plan.hourly_api_request_limit]
-      )
-    end
-
-    team
-  end
-
-  defp handle_conflict(webhook_type, paddle_subscription_id, changeset) do
-    existing =
-      Repo.get_by!(Subscription,
-        paddle_subscription_id: paddle_subscription_id
-      )
-
-    diff = changeset_diff(changeset, existing)
-
-    if diff != %{} do
-      Sentry.capture_message(
-        "Duplicate #{webhook_type} webhook for paddle_subscription_id=#{existing.paddle_subscription_id}.",
-        extra: %{
-          paddle_subscription_id: existing.paddle_subscription_id,
-          team_id: existing.team_id,
-          diff: diff
-        }
-      )
-    end
-
-    existing
-  end
-
-  defp changeset_diff(%Ecto.Changeset{changes: changes}, existing) do
-    for {key, incoming_val} <- changes,
-        not is_struct(incoming_val, Ecto.Changeset),
-        existing_val = Map.get(existing, key),
-        existing_val != incoming_val,
-        into: %{},
-        do: {key, %{existing: existing_val, incoming: incoming_val}}
   end
 
   def dashboard_locked_notice_title(), do: "Dashboard locked"

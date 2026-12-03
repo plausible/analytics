@@ -25,16 +25,25 @@ defmodule PlausibleWeb.SiteControllerTest do
       assert html_response(conn, 200) =~ "Add a website"
     end
 
-    test "shows onboarding steps regardless of sites provisioned", %{conn: conn1, user: user} do
-      conn = get(conn1, "/sites/new")
+    test "default flow is 'provisioning', does not show onboarding steps", %{conn: conn} do
+      conn = get(conn, "/sites/new")
+      refute html_response(conn, 200) =~ ~s(id="flow-progress")
+    end
 
-      assert html_response(conn, 200) =~ "Add site info"
+    test "shows onboarding steps when ?flow=register", %{conn: conn} do
+      conn = get(conn, "/sites/new?flow=register")
+      assert html_response(conn, 200) =~ ~s(id="flow-progress")
+    end
 
-      new_site(owner: user, domain: "test-site.com")
+    test "does not show onboarding steps when ?flow=provisioning", %{conn: conn} do
+      conn = get(conn, "/sites/new?flow=provisioning")
+      refute html_response(conn, 200) =~ ~s(id="flow-progress")
+    end
 
-      conn = get(conn1, "/sites/new")
+    test "skip link continues to the team setup onboarding step", %{conn: conn} do
+      conn = get(conn, "/sites/new?flow=register")
 
-      assert html_response(conn, 200) =~ "Add site info"
+      assert html_response(conn, 200) =~ ~s(href="/team/setup?flow=register")
     end
 
     test "does not display limit notice when user is on an enterprise plan", %{
@@ -224,12 +233,12 @@ defmodule PlausibleWeb.SiteControllerTest do
 
       assert element_exists?(
                resp,
-               ~s|a[href="#{Routes.settings_path(conn, :subscription)}"]|
+               ~s|a[href="#{~p"/settings/billing/subscription"}"]|
              )
 
       assert text_of_element(
                resp,
-               ~s|a[href="#{Routes.settings_path(conn, :subscription)}"]|
+               ~s|a[href="#{~p"/settings/billing/subscription"}"]|
              ) =~ "Choose a plan"
     end
 
@@ -245,7 +254,7 @@ defmodule PlausibleWeb.SiteControllerTest do
 
       assert element_exists?(
                resp,
-               ~s|a[href="#{Routes.settings_path(conn, :subscription)}"]|
+               ~s|a[href="#{~p"/settings/billing/subscription"}"]|
              )
     end
 
@@ -266,7 +275,7 @@ defmodule PlausibleWeb.SiteControllerTest do
 
       assert element_exists?(
                resp,
-               ~s|a[href="#{Routes.settings_path(conn, :subscription)}"]|
+               ~s|a[href="#{~p"/settings/billing/subscription"}"]|
              )
     end
 
@@ -286,7 +295,7 @@ defmodule PlausibleWeb.SiteControllerTest do
 
         refute element_exists?(
                  resp,
-                 ~s|a[href="#{Routes.settings_path(conn, :subscription)}"]|
+                 ~s|a[href="#{~p"/settings/billing/subscription"}"]|
                ),
                "expected no upgrade link for role #{role}"
       end
@@ -351,6 +360,30 @@ defmodule PlausibleWeb.SiteControllerTest do
 
   describe "POST /sites" do
     setup [:create_user, :log_in]
+
+    test "continues to the team setup step in the onboarding flow", %{conn: conn} do
+      conn =
+        post(conn, "/sites?flow=register", %{
+          "site" => %{
+            "domain" => "example.com",
+            "timezone" => "Europe/London"
+          }
+        })
+
+      assert redirected_to(conn) == "/team/setup?flow=register&domain=example.com"
+    end
+
+    test "continues to the installation step in the provisioning flow", %{conn: conn} do
+      conn =
+        post(conn, "/sites?flow=provisioning", %{
+          "site" => %{
+            "domain" => "example.com",
+            "timezone" => "Europe/London"
+          }
+        })
+
+      assert redirected_to(conn) == "/example.com/installation?flow=provisioning"
+    end
 
     test "creates the site with valid params", %{conn: conn} do
       conn =
@@ -671,22 +704,20 @@ defmodule PlausibleWeb.SiteControllerTest do
     setup_patch_env(:google, client_id: "some", api_url: "https://www.googleapis.com")
 
     test "shows settings form", %{conn: conn, site: site} do
-      conn = get(conn, Routes.site_path(conn, :settings_general, site.domain))
+      conn = get(conn, ~p"/#{site.domain}/settings/general")
       resp = html_response(conn, 200)
 
       assert resp =~ "Settings for #{site.domain}"
       assert resp =~ "Site details"
       assert resp =~ "Site domain"
-      assert resp =~ Routes.site_path(conn, :change_domain, site.domain)
+      assert resp =~ ~p"/#{site.domain}/change-domain"
 
       assert resp =~ "Reporting timezone"
 
       assert resp =~ "Tracking"
 
       assert resp =~
-               Routes.site_path(conn, :installation, site.domain,
-                 flow: PlausibleWeb.Flows.review()
-               )
+               ~p"/#{site.domain}/installation?#{[flow: PlausibleWeb.Flows.review()]}"
     end
 
     on_ee do
@@ -852,11 +883,13 @@ defmodule PlausibleWeb.SiteControllerTest do
       conn = get(conn, "/#{site.domain}/settings/people")
       resp = html_response(conn, 200)
 
-      assert text_of_element(resp, "#invitation-#{i1.invitation_id}") ==
-               "admin@example.com Editor"
-
-      assert text_of_element(resp, "#invitation-#{i2.invitation_id}") ==
+      assert resp |> find("tbody tr") |> Enum.map(&text/1) |> Enum.sort() == [
+               "admin@example.com Editor",
                "viewer@example.com Viewer"
+             ]
+
+      assert resp =~ i1.invitation_id
+      assert resp =~ i2.invitation_id
     end
 
     test "lists pending site transfer", %{conn: conn, user: user} do
@@ -868,8 +901,25 @@ defmodule PlausibleWeb.SiteControllerTest do
       conn = get(conn, "/#{site.domain}/settings/people")
       resp = html_response(conn, 200)
 
-      assert text_of_element(resp, "#invitation-#{st.transfer_id}") ==
-               "#{new_owner.email} Owner"
+      assert text_of_element(resp, "tbody tr") == "#{new_owner.email} Owner"
+      assert resp =~ st.transfer_id
+    end
+
+    test "does not expose pending invitation and transfer ids to editors", %{
+      conn: conn,
+      user: user
+    } do
+      owner = new_user()
+      site = new_site(owner: owner)
+      add_guest(site, user: user, role: :editor)
+      invitation = invite_guest(site, "viewer@example.com", role: :viewer, inviter: owner)
+      transfer = invite_transfer(site, new_user(), inviter: owner)
+
+      resp = conn |> get("/#{site.domain}/settings/people") |> html_response(200)
+
+      assert resp =~ "viewer@example.com"
+      refute resp =~ invitation.invitation_id
+      refute resp =~ transfer.transfer_id
     end
 
     test "renders distinct team management notices to owner", %{conn: conn, user: user} do
@@ -1057,6 +1107,31 @@ defmodule PlausibleWeb.SiteControllerTest do
       updated = Repo.get(Plausible.Site, site.id)
       assert updated.timezone == "Europe/London"
       assert redirected_to(conn, 302) == "/#{URI.encode_www_form(site.domain)}/settings/general"
+    end
+
+    test "ignores fields other than the timezone", %{conn: conn, site: site} do
+      put(conn, "/#{site.domain}/settings", %{
+        "site" => %{
+          "timezone" => "Europe/London",
+          "domain" => "renamed.example.com",
+          "consolidated" => "true",
+          "legacy_time_on_page_cutoff" => "2020-01-01"
+        }
+      })
+
+      updated = Repo.get(Plausible.Site, site.id)
+      assert updated.timezone == "Europe/London"
+      assert updated.domain == site.domain
+      refute updated.domain_changed_from
+      refute updated.consolidated
+      assert updated.legacy_time_on_page_cutoff == site.legacy_time_on_page_cutoff
+    end
+
+    test "rejects an invalid timezone", %{conn: conn, site: site} do
+      conn = put(conn, "/#{site.domain}/settings", %{"site" => %{"timezone" => "Not/AZone"}})
+
+      assert html_response(conn, 200) =~ "Could not update your site settings"
+      assert Repo.get(Plausible.Site, site.id).timezone == site.timezone
     end
   end
 
@@ -1725,6 +1800,27 @@ defmodule PlausibleWeb.SiteControllerTest do
 
         assert notification.threshold == 15
       end
+
+      test "does not allow changing site_id or type of #{type} notification", %{
+        conn: conn,
+        site: site
+      } do
+        other_site = new_site()
+        notification = insert(:"#{unquote(type)}_notification", site: site)
+        other_type = if unquote(type) == :spike, do: "drop", else: "spike"
+
+        put(conn, "/sites/#{site.domain}/traffic-change-notification/#{unquote(type)}", %{
+          "traffic_change_notification" => %{
+            "site_id" => to_string(other_site.id),
+            "type" => other_type
+          }
+        })
+
+        notification = Repo.reload!(notification)
+
+        assert notification.site_id == site.id
+        assert notification.type == unquote(type)
+      end
     end
 
     describe "POST /sites/:domain/traffic-change-notification/#{type}/recipients" do
@@ -1927,7 +2023,7 @@ defmodule PlausibleWeb.SiteControllerTest do
       Plausible.Site.set_stats_start_date(site, ~D[2023-01-01])
       |> Repo.update!()
 
-      delete(conn, Routes.site_path(conn, :reset_stats, site.domain))
+      delete(conn, ~p"/#{site.domain}/stats")
 
       assert Repo.reload(site).stats_start_date == nil
     end
@@ -1937,7 +2033,7 @@ defmodule PlausibleWeb.SiteControllerTest do
     setup [:create_user, :log_in, :create_site]
 
     test "renders the transfer tile", %{conn: conn, site: site} do
-      conn = get(conn, Routes.site_path(conn, :settings_danger_zone, site.domain))
+      conn = get(conn, ~p"/#{site.domain}/settings/danger-zone")
       html = html_response(conn, 200)
       assert html =~ "Danger zone"
       assert html =~ "Transfer site"

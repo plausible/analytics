@@ -39,17 +39,6 @@ defmodule PlausibleWeb.Router do
     plug :put_root_layout, html: {PlausibleWeb.LayoutView, :app}
   end
 
-  on_ee do
-    pipeline :helpscout do
-      plug :accepts, ["html"]
-      plug :fetch_session
-      plug PlausibleWeb.Plugs.SecureEmbedHeaders
-      plug PlausibleWeb.Plugs.NoRobots
-      plug PlausibleWeb.AuthPlug
-      plug :put_root_layout, html: {PlausibleWeb.LayoutView, :app}
-    end
-  end
-
   pipeline :csrf do
     plug :protect_from_forgery
   end
@@ -90,6 +79,7 @@ defmodule PlausibleWeb.Router do
 
   pipeline :public_api do
     plug :accepts, ["json"]
+    on_ee(do: plug(PlausibleWeb.Plugs.RecordApiRequest))
   end
 
   on_ee do
@@ -113,8 +103,7 @@ defmodule PlausibleWeb.Router do
   scope "/.well-known", PlausibleWeb do
     pipe_through :external_api
 
-    get "/oauth-protected-resource", OAuth.MetadataController, :protected_resource
-    get "/oauth-protected-resource/mcp", OAuth.MetadataController, :protected_resource
+    get "/oauth-protected-resource/mcp", OAuth.MetadataController, :mcp_protected_resource
 
     get "/oauth-authorization-server", OAuth.MetadataController, :authorization_server
   end
@@ -130,6 +119,9 @@ defmodule PlausibleWeb.Router do
 
         live "/cs/trial-prospects", CustomerSupport.TrialProspects, :index,
           as: :customer_support_trial_prospects
+
+        live "/cs/email-suppressions", CustomerSupport.EmailSuppressions, :index,
+          as: :customer_support_email_suppressions
 
         live "/cs/teams/team/:id", CustomerSupport.Team, :show, as: :customer_support_team
         live "/cs/users/user/:id", CustomerSupport.User, :show, as: :customer_support_user
@@ -189,8 +181,10 @@ defmodule PlausibleWeb.Router do
 
         post "/stats", E2EController, :populate_stats
         post "/funnel", E2EController, :create_funnel
+        get "/funnel", E2EController, :get_funnel
         post "/goal", E2EController, :create_goal
         put "/verification", E2EController, :put_verification_scenario
+        post "/oauth-grant", E2EController, :create_oauth_grant
       end
     end
   end
@@ -348,7 +342,7 @@ defmodule PlausibleWeb.Router do
     } do
     pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
 
-    post "/query", ExternalQueryApiController, :query
+    post "/query", ExternalQueryApiController, :query, assigns: %{tool: "query_stats"}
   end
 
   scope "/api/docs", PlausibleWeb.Api do
@@ -368,7 +362,7 @@ defmodule PlausibleWeb.Router do
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        get "/", ExternalSitesController, :index
+        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
         get "/teams", ExternalSitesController, :teams_index
 
         scope assigns: %{api_context: :site} do
@@ -422,8 +416,14 @@ defmodule PlausibleWeb.Router do
 
     scope [] do
       pipe_through :api
-      post "/paddle/webhook", Api.PaddleController, :webhook
-      get "/paddle/currency", Api.PaddleController, :currency
+
+      on_ee do
+        post "/postmark/webhook", Api.PostmarkController, :webhook
+      end
+
+      post "/paddle/webhook", Api.PaddleClassicController, :webhook
+      post "/paddle-billing/webhook", Api.PaddleBillingController, :webhook
+      get "/paddle/currency", Api.PaddleClassicController, :currency
 
       put "/:domain/disable-feature", Api.InternalController, :disable_feature
       put "/:domain/complete-onboarding", Api.InternalController, :complete_onboarding
@@ -438,21 +438,26 @@ defmodule PlausibleWeb.Router do
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [PlausibleWeb.RequireLoggedOutPlug, :app_layout]
 
-      scope assigns: %{disable_registration_for: [:invite_only, true]} do
+      scope assigns: %{registration_context: :default} do
         pipe_through PlausibleWeb.Plugs.MaybeDisableRegistration
 
-        live "/register", RegisterForm, :register_form, as: :auth
+        live_session :default, on_mount: PlausibleWeb.Live.RegistrationContext do
+          live "/register", RegisterForm, :register_form, as: :auth
+        end
       end
 
       scope assigns: %{
-              disable_registration_for: true,
+              registration_context: :invitation,
               dogfood_page_path: "/register/invitation/:invitation_id"
             } do
         pipe_through PlausibleWeb.Plugs.MaybeDisableRegistration
 
-        live "/register/invitation/:invitation_id",
-             RegisterForm,
-             :register_from_invitation_form, as: :auth
+        live_session :invitation,
+          on_mount: {PlausibleWeb.Live.RegistrationContext, :invitation} do
+          live "/register/invitation/:invitation_id",
+               RegisterForm,
+               :register_from_invitation_form, as: :auth
+        end
       end
     end
 
@@ -462,8 +467,7 @@ defmodule PlausibleWeb.Router do
     get "/login", AuthController, :login_form
     post "/login", AuthController, :login
 
-    get "/login/oauth/authorize", OAuth.AuthorizeController, :authorize_form
-    post "/login/oauth/authorize", OAuth.AuthorizeController, :authorize
+    get "/invitation-expired", AuthController, :invitation_expired
 
     get "/password/request-reset", AuthController, :password_reset_request_form
     post "/password/request-reset", AuthController, :password_reset_request
@@ -484,6 +488,17 @@ defmodule PlausibleWeb.Router do
   end
 
   scope "/login/oauth", PlausibleWeb do
+    pipe_through [
+      :browser,
+      :csrf,
+      PlausibleWeb.RequireAccountPlug
+    ]
+
+    get "/authorize", OAuth.AuthorizeController, :authorize_form
+    post "/authorize", OAuth.AuthorizeController, :authorize
+  end
+
+  scope "/login/oauth", PlausibleWeb do
     pipe_through :external_api
     post "/token", OAuth.TokenController, :token
   end
@@ -492,6 +507,11 @@ defmodule PlausibleWeb.Router do
     pipe_through :external_api
 
     post "/mcp", MCP.MCPController, :handle
+  end
+
+  scope "/", PlausibleWeb do
+    # Not piped through :external_api: its `accepts` plug would answer 406 when 405 is needed.
+    # See handler for details.
     get "/mcp", MCP.MCPController, :not_supported
     delete "/mcp", MCP.MCPController, :not_supported
   end
@@ -499,8 +519,8 @@ defmodule PlausibleWeb.Router do
   scope "/", PlausibleWeb do
     pipe_through [:shared_link]
 
-    get "/share/:domain/*path", StatsController, :shared_link
     post "/share/:slug/authenticate", StatsController, :authenticate_shared_link
+    get "/share/:domain/*path", StatsController, :shared_link, warn_on_verify: true
   end
 
   scope "/settings", PlausibleWeb do
@@ -524,6 +544,9 @@ defmodule PlausibleWeb.Router do
     post "/security/email", SettingsController, :update_email
     post "/security/password", SettingsController, :update_password
 
+    get "/guest-sites", SettingsController, :guest_sites
+    delete "/guest-sites/:site_id", SettingsController, :leave_guest_site
+
     live_session :settings, on_mount: PlausibleWeb.Live.SettingsContext do
       scope alias: Live, assigns: %{connect_live_socket: true} do
         live "/billing/subscription", SubscriptionSettings, :subscription, as: :settings
@@ -536,6 +559,9 @@ defmodule PlausibleWeb.Router do
     get "/api-keys/new", SettingsController, :new_api_key
     post "/api-keys", SettingsController, :create_api_key
     delete "/api-keys/:id", SettingsController, :delete_api_key
+
+    get "/connected-apps", SettingsController, :connected_apps
+    delete "/connected-apps/:id", SettingsController, :revoke_connected_app
 
     get "/danger-zone", SettingsController, :danger_zone
 
@@ -567,14 +593,6 @@ defmodule PlausibleWeb.Router do
       get "/sso/issue", SSOController, :provision_issue
       get "/logout", AuthController, :logout
     end
-
-    scope "/", PlausibleWeb do
-      pipe_through [:helpscout, :csrf]
-
-      get "/helpscout/callback", HelpScoutController, :callback
-      get "/helpscout/show", HelpScoutController, :show
-      get "/helpscout/search", HelpScoutController, :search
-    end
   end
 
   scope "/", PlausibleWeb do
@@ -596,12 +614,18 @@ defmodule PlausibleWeb.Router do
     get "/billing/upgrade-to-enterprise-plan", BillingController, :upgrade_to_enterprise_plan
     get "/billing/upgrade-success", BillingController, :upgrade_success
     get "/billing/subscription/ping", BillingController, :ping_subscription
+    get "/billing/portal/:destination", BillingController, :redirect_billing_portal
 
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [:app_layout, PlausibleWeb.RequireAccountPlug]
 
       live "/sites", Sites, :index, as: :site
-      live "/team/setup", TeamSetup, :setup, as: :team_setup
+
+      scope assigns: %{legacy_layout?: false, bg_class: "bg-white dark:bg-gray-950"} do
+        live "/team/setup", TeamSetup, :setup,
+          as: :team_setup,
+          container: {:div, class: "h-full"}
+      end
     end
 
     get "/sites/new", SiteController, :new
@@ -627,16 +651,16 @@ defmodule PlausibleWeb.Router do
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [:app_layout, PlausibleWeb.RequireAccountPlug]
 
-      live_session :onboarding, on_mount: PlausibleWeb.Live.OnboardingLayoutContext do
-        scope assigns: %{
-                dogfood_page_path: "/:website/installation"
-              } do
-          live "/:domain/installation",
-               Installation,
-               :installation,
-               as: :site,
-               container: {:div, class: "flex-1 flex flex-col"}
-        end
+      scope assigns: %{
+              dogfood_page_path: "/:website/installation",
+              bg_class: "bg-white dark:bg-gray-950",
+              legacy_layout?: false
+            } do
+        live "/:domain/installation",
+             Installation,
+             :installation,
+             as: :site,
+             container: {:div, class: "h-full"}
       end
 
       scope assigns: %{
@@ -662,7 +686,7 @@ defmodule PlausibleWeb.Router do
     put "/:domain/settings/google", SiteController, :update_google_auth
     delete "/:domain/settings/google-search", SiteController, :delete_google_auth
     delete "/:domain/settings/google-import", SiteController, :delete_google_auth
-    delete "/:domain", SiteController, :delete_site
+    delete "/:domain", SiteController, :delete_site, warn_on_verify: true
     delete "/:domain/stats", SiteController, :reset_stats
 
     get "/:domain/import/google-analytics/property",
@@ -735,8 +759,8 @@ defmodule PlausibleWeb.Router do
 
       put "/:domain/settings", SiteController, :update_settings
 
-      get "/:domain", StatsController, :stats
-      get "/:domain/*path", StatsController, :stats
+      get "/:domain", StatsController, :stats, warn_on_verify: true
+      get "/:domain/*path", StatsController, :stats, warn_on_verify: true
     end
   end
 end

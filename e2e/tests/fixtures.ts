@@ -9,10 +9,7 @@ type User = {
 }
 
 type EventTimestamp =
-  | { minutesAgo: number }
-  | { hoursAgo: number }
-  | { daysAgo: number }
-  | string
+  { minutesAgo: number } | { hoursAgo: number } | { daysAgo: number } | string
 
 type EventDate = { daysAgo: number } | string
 
@@ -65,6 +62,11 @@ type ImportedVisitors = {
   date?: EventDate
 }
 
+type FunnelInputStep =
+  | string
+  | { event_name: string; currency?: string }
+  | { page_path: string; scroll_threshold?: string }
+
 export type StatsEntry = Event | ImportedVisitors
 
 export async function register({
@@ -107,7 +109,7 @@ export async function register({
       e.subject.indexOf('is your Plausible email verification code') > -1
   )
 
-  expect(emails.length).toEqual(1)
+  expect(emails).toHaveLength(1)
 
   const [code] = emails[0]!.subject.split(' ')
 
@@ -124,7 +126,7 @@ export async function login({ page, user }: { page: Page; user: User }) {
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
 
   await page.getByLabel('Email').fill(user.email)
-  await page.getByLabel('Password').fill(user.password)
+  await page.getByLabel('Password', { exact: true }).fill(user.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
 
   await expect(page.getByRole('button', { name: user.name })).toBeVisible()
@@ -192,6 +194,7 @@ export async function createSharedLink({
   const table = page.locator('#shared-links-table')
 
   await page.goto(`/${domain}/settings/visibility`, { waitUntil: 'commit' })
+  await expectLiveViewConnected(page)
 
   await page.getByRole('button', { name: 'Add shared link' }).click()
 
@@ -362,11 +365,11 @@ export async function addPageviewGoal({
   await expectLiveViewConnected(page)
 
   await page.getByRole('button', { name: 'Add goal' }).click()
-  const pageviewEventButton = page.locator(
+  const addPageviewGoalButton = page.locator(
     'button[phx-value-goal-type="pageviews"]'
   )
 
-  await pageviewEventButton.click()
+  await addPageviewGoalButton.click()
 
   await expect(
     page.getByRole('heading', { name: `Add goal for ${domain}` })
@@ -506,7 +509,7 @@ export async function addFunnel({
   request: APIRequestContext
   domain: string
   name: string
-  steps: string[]
+  steps: FunnelInputStep[]
 }) {
   const response = await request.post('/e2e-tests/funnel', {
     headers: {
@@ -517,6 +520,44 @@ export async function addFunnel({
   })
 
   expect(response.ok()).toBeTruthy()
+}
+
+export async function getFunnel({
+  request,
+  domain,
+  name
+}: {
+  request: APIRequestContext
+  domain: string
+  name: string
+}) {
+  const response = await request.get('/e2e-tests/funnel', {
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    params: { domain: domain, name: name }
+  })
+
+  expect(response.ok()).toBeTruthy()
+
+  return await response.json()
+}
+
+export async function subscribeToPlan({
+  page,
+  planId
+}: {
+  page: Page
+  planId: string
+}) {
+  await page.goto(`/dev/billing/create-subscription-form/${planId}`, {
+    waitUntil: 'commit'
+  })
+
+  await page.getByRole('link', { name: 'Subscribe to plan' }).click()
+
+  await expect(page).toHaveURL(/\/settings\/billing\/subscription/)
 }
 
 export async function setupSite({

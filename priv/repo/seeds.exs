@@ -13,6 +13,8 @@ use Plausible
 
 import Plausible.Teams.Test
 
+FunWithFlags.enable(:billing_subscriptions)
+
 words =
   for i <- 0..(:erlang.system_info(:atom_count) - 1),
       do: :erlang.binary_to_term(<<131, 75, i::24>>)
@@ -81,13 +83,12 @@ another_site =
 user2 = new_user(name: "Mary Jane", email: "user2@plausible.test", password: "plausible")
 site2 = new_site(domain: "computer.example.com", owner: user2)
 invite_guest(site2, user, inviter: user2, role: :viewer)
-invite_transfer(site2, user, inviter: user2)
-invite_member(team_of(user), user2, inviter: user, role: :editor)
 
 user3 = new_user(name: "Harvey Dent", email: "user3@plausible.test", password: "plausible")
 _site3 = new_site(domain: "bank.example.com", owner: user3)
 subscribe_to_business_plan(user3)
-invite_member(team_of(user3), "user@plausible.test", role: :editor, inviter: user3)
+{:ok, team3} = Plausible.Teams.setup(team_of(user3), "Gotham Bank", [], user3)
+invite_member(team3, "user@plausible.test", role: :editor, inviter: user3)
 
 user4 = new_user(name: "Bruce Wayne", email: "user4@plausible.test", password: "plausible")
 site4 = new_site(domain: "cave.example.com", owner: user4)
@@ -99,6 +100,25 @@ on_ee do
   {:ok, solo_team} = Plausible.Teams.get_or_create(solo_user)
 
   Plausible.Billing.DevSubscriptions.create(solo_team.id, "910413")
+
+  {:ok, _} =
+    Plausible.EmailSuppressions.create_from_bounce(%{
+      email: user2.email,
+      reason: :hard_bounce,
+      source: :webhook,
+      postmark_bounce_id: 123_456_789,
+      postmark_inactive: true,
+      can_activate: true,
+      details: "The email account that you tried to reach does not exist."
+    })
+
+  {:ok, _} =
+    Plausible.EmailSuppressions.create_from_bounce(%{
+      email: "former-subscriber@example.com",
+      reason: :unsubscribe,
+      source: :backfill,
+      details: "Unsubscribed via Postmark (origin: Recipient)"
+    })
 end
 
 Plausible.Factory.insert_list(29, :ip_rule, site: site)
