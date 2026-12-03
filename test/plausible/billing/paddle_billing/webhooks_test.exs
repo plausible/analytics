@@ -739,16 +739,6 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert {:error, :subscription_not_found} = updated(id: "sub_unknown")
       assert advisory_locks() == 0
     end
-
-    # Locks last until the end of the transaction, which is the test's transaction.
-    defp advisory_locks() do
-      %{rows: [[count]]} =
-        Repo.query!(
-          "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
-        )
-
-      count
-    end
   end
 
   defp custom_data(team), do: %{"team_id" => team.id}

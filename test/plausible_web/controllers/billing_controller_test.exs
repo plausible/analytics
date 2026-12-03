@@ -103,15 +103,57 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert subscription.paddle_plan_id == @v4_growth_plan
     end
 
-    test "is unsupported for a Billing subscription (remove once implemented)", %{
+    test "switches a Billing subscription to the plan's Paddle price", %{
       conn: conn,
       user: user
     } do
-      plan = Plausible.Billing.Plans.all() |> Enum.find(&(&1.generation == 4))
-      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscription = user |> team_of() |> subscription_of()
+      new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url ==
+                 "https://sandbox-api.paddle.com/subscriptions/#{subscription.billing_subscription_id}"
+
+        assert json_map(params)["items"] == [
+                 %{"price_id" => new_plan.billing_monthly_price_id, "quantity" => 1}
+               ]
+
+        {:ok,
+         paddle_response(
+           paddle_subscription(subscription, new_plan.billing_monthly_price_id,
+             product_id: new_plan.billing_product_id
+           )
+         )}
+      end)
+
+      conn = post(conn, ~p"/billing/change-plan/#{@v4_business_plan}")
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :success) =~ "Plan changed successfully"
+
+      assert %Subscription{billing_price_id: price_id, next_bill_date: ~D[2027-01-01]} =
+               user |> team_of() |> subscription_of()
+
+      assert price_id == new_plan.billing_monthly_price_id
+    end
+
+    test "keeps a Billing subscription when Paddle rejects the change", %{
+      conn: conn,
+      user: user
+    } do
+      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
 
-      conn = post(conn, ~p"/billing/change-plan/#{@v4_growth_plan}")
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:error,
+         Plausible.HTTPClient.Non200Error.new(%Finch.Response{
+           status: 400,
+           headers: [{"content-type", "application/json"}],
+           body: %{"error" => %{"code" => "subscription_locked_pending_changes"}}
+         })}
+      end)
+
+      conn = post(conn, ~p"/billing/change-plan/#{@v4_business_plan}")
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Something went wrong"
       assert Plausible.Repo.reload!(subscription) == subscription
@@ -203,6 +245,51 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
   end
 
+  describe "GET /upgrade-to-enterprise-plan (no existing subscription, Billing)" do
+    setup [:create_user, :log_in]
+
+    setup %{user: user} do
+      {:ok, team} = Plausible.Teams.get_or_create(user)
+      FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+      {:ok, team: team}
+    end
+
+    test "opens the Billing checkout with the price of the enterprise plan", %{
+      conn: conn,
+      user: user,
+      team: team
+    } do
+      configure_enterprise_plan(%{user: user}, billing_price_id: "pri_ent")
+
+      doc =
+        conn
+        |> get(~p"/billing/upgrade-to-enterprise-plan")
+        |> html_response(200)
+
+      checkout = get_paddle_checkout_params(find(doc, "#paddle-button"))
+
+      assert checkout["items"] == [%{"priceId" => "pri_ent", "quantity" => 1}]
+      assert checkout["customer"] == %{"email" => user.email}
+      assert checkout["customData"] == %{"team_id" => team.id, "user_id" => user.id}
+    end
+
+    @tag :skip_extra_billing_run
+    test "disables the checkout when the enterprise plan has no Billing price", %{
+      conn: conn,
+      user: user
+    } do
+      configure_enterprise_plan(%{user: user})
+
+      doc =
+        conn
+        |> get(~p"/billing/upgrade-to-enterprise-plan")
+        |> html_response(200)
+
+      assert class_of_element(doc, "#paddle-button") =~ "pointer-events-none"
+      refute text_of_attr(find(doc, "#paddle-button"), "onclick") =~ "Paddle.Checkout.open"
+    end
+  end
+
   describe "GET /upgrade-to-enterprise-plan (active subscription, new enterprise plan configured)" do
     setup [:create_user, :log_in, :subscribe_enterprise, :configure_enterprise_plan]
 
@@ -251,6 +338,7 @@ defmodule PlausibleWeb.BillingControllerTest do
   describe "GET /billing/change-plan/preview/:plan_id" do
     setup [:create_user, :log_in]
 
+    @tag :skip_extra_billing_run
     test "renders preview information about the plan change", %{conn: conn, user: user} do
       subscribe_to_plan(user, @v4_growth_plan)
 
@@ -265,6 +353,75 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert html_response =~ "€-72.6"
       assert html_response =~ "Back"
       assert html_response =~ ~s[<a href="/billing/choose-plan"]
+    end
+
+    test "renders Paddle's preview of a Billing plan change", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscription = user |> team_of() |> subscription_of()
+      new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url ==
+                 "https://sandbox-api.paddle.com/subscriptions/#{subscription.billing_subscription_id}/preview"
+
+        assert json_map(params)["items"] == [
+                 %{"price_id" => new_plan.billing_monthly_price_id, "quantity" => 1}
+               ]
+
+        {:ok,
+         paddle_response(
+           subscription
+           |> paddle_subscription(new_plan.billing_monthly_price_id)
+           |> Map.merge(%{
+             "update_summary" => %{
+               "result" => %{"action" => "charge", "amount" => "499", "currency_code" => "EUR"}
+             },
+             "recurring_transaction_details" => %{
+               "totals" => %{"grand_total" => "1397", "currency_code" => "EUR"}
+             }
+           })
+         )}
+      end)
+
+      html =
+        conn
+        |> get(~p"/billing/change-plan/preview/#{@v4_business_plan}")
+        |> html_response(200)
+
+      assert html =~ "€4.99"
+      assert html =~ "€13.97"
+      assert html =~ "1 Jan 2027"
+      assert html =~ ~s[/billing/change-plan/#{@v4_business_plan}]
+    end
+
+    test "shows a Billing credit as a negative amount due now", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscription = user |> team_of() |> subscription_of()
+      new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:ok,
+         paddle_response(
+           subscription
+           |> paddle_subscription(new_plan.billing_monthly_price_id)
+           |> Map.merge(%{
+             "update_summary" => %{
+               "result" => %{"action" => "credit", "amount" => "499", "currency_code" => "EUR"}
+             },
+             "recurring_transaction_details" => %{
+               "totals" => %{"grand_total" => "898", "currency_code" => "EUR"}
+             }
+           })
+         )}
+      end)
+
+      html =
+        conn
+        |> get(~p"/billing/change-plan/preview/#{@v4_business_plan}")
+        |> html_response(200)
+
+      assert html =~ "€-4.99"
+      assert html =~ "€8.98"
     end
 
     test "flashes error and redirects to choose-plan page", %{conn: conn, user: user} do
@@ -373,6 +530,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert doc =~ "per year"
     end
 
+    @tag :skip_extra_billing_run
     test "renders paddle button with the correct checkout params",
          %{conn: conn, user: user} do
       {:ok, team} = Plausible.Teams.get_by_owner(user)
@@ -501,6 +659,31 @@ defmodule PlausibleWeb.BillingControllerTest do
 
   defp json_map(params), do: params |> Jason.encode!() |> Jason.decode!()
 
+  defp paddle_subscription(subscription, price_id, opts \\ []) do
+    price = %{
+      "id" => price_id,
+      "product_id" => Keyword.get(opts, :product_id, "pro_test"),
+      "unit_price" => %{"amount" => "1900", "currency_code" => "USD"},
+      "unit_price_overrides" => [],
+      "billing_cycle" => %{"interval" => "month", "frequency" => 1}
+    }
+
+    Map.merge(Plausible.Billing.PaddleBilling.WebhookFixtures.subscription_data(), %{
+      "id" => subscription.billing_subscription_id,
+      "customer_id" => subscription.billing_customer_id,
+      "next_billed_at" => "2027-01-01T10:00:00.000000Z",
+      "items" => [Plausible.Billing.PaddleBilling.WebhookFixtures.item(%{"price" => price})]
+    })
+  end
+
+  defp paddle_response(data) do
+    %Finch.Response{
+      status: 200,
+      headers: [{"content-type", "application/json"}],
+      body: %{"data" => data}
+    }
+  end
+
   defp plan(generation, kind, limit) do
     Enum.find(
       Plausible.Billing.Plans.all(),
@@ -508,9 +691,10 @@ defmodule PlausibleWeb.BillingControllerTest do
     )
   end
 
-  defp configure_enterprise_plan(%{user: user}) do
+  defp configure_enterprise_plan(%{user: user}, attrs \\ []) do
     subscribe_to_enterprise_plan(user,
       paddle_plan_id: "123",
+      billing_price_id: attrs[:billing_price_id],
       billing_interval: :yearly,
       monthly_pageview_limit: 50_000_000,
       site_limit: 20_000,

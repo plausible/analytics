@@ -26,6 +26,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     attrs = get_plan_attrs(plan)
     plan_form = to_form(EnterprisePlan.create_changeset(%EnterprisePlan{}, attrs))
 
+    billing_subscriptions? = Teams.Billing.billing_subscriptions?(team)
+
     {:ok,
      assign(socket,
        team: team,
@@ -34,6 +36,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
        plan: plan,
        plans: plans,
        plan_form: plan_form,
+       billing_subscription?: billing_subscriptions?,
        show_plan_form?: false,
        editing_plan: nil,
        cost_estimate: 0
@@ -124,7 +127,18 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
             </.td>
             <.td class="align-top" data-test-id={"plan-entry-#{plan.paddle_plan_id}"}>
               {plan.paddle_plan_id}
-              <br />
+              <p :if={@billing_subscription? && plan.billing_product_id}>
+                <i>Product ID: </i>
+
+                {plan.billing_product_id}
+              </p>
+
+              <p :if={@billing_subscription? && plan.billing_price_id}>
+                <i>Price ID: </i>
+                {plan.billing_price_id}
+              </p>
+
+              <br :if={not @billing_subscription?} />
 
               <.button
                 :if={not current_plan?(@team, plan)}
@@ -197,7 +211,21 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
           <div class="flex flex-col gap-6 mt-6">
             <.input
               field={f[:paddle_plan_id]}
-              label="Paddle Plan ID"
+              label="Paddle Classic Plan ID"
+              autocomplete="off"
+              readonly={not is_nil(@editing_plan)}
+            />
+            <.input
+              :if={@billing_subscription?}
+              field={f[:billing_product_id]}
+              label="Paddle Billing Product ID"
+              autocomplete="off"
+              readonly={not is_nil(@editing_plan)}
+            />
+            <.input
+              :if={@billing_subscription?}
+              field={f[:billing_price_id]}
+              label="Paddle Billing Price ID"
               autocomplete="off"
               readonly={not is_nil(@editing_plan)}
             />
