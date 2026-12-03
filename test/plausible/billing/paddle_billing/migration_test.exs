@@ -17,7 +17,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       stub_standard_post()
       stub_empty_products()
 
-      assert sync_standard(false, plans) == %{
+      assert sync_standard(:live, false, plans) == %{
                "857097" => %{
                  billing_product_id: "prod_Growth (10k)",
                  billing_price_id: "price_857097"
@@ -48,7 +48,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       stub_empty_products()
 
-      sync_standard(false, [plan(:growth, "10k", 4)])
+      sync_standard(:live, false, [plan(:growth, "10k", 4)])
 
       assert_received {:product, product}
 
@@ -86,6 +86,62 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
              } = yearly
     end
 
+    test "sends product and price details for sandbox" do
+      test_pid = self()
+
+      stub(Plausible.HTTPClient.Mock, :post, fn
+        "https://sandbox-api.paddle.com/products", _headers, params ->
+          send(test_pid, {:product, params})
+          {:ok, ok_response(%{"data" => %{"id" => "prod_1"}}, 201)}
+
+        "https://sandbox-api.paddle.com/prices", _headers, params ->
+          send(test_pid, {:price, params})
+          {:ok, ok_response(%{"data" => %{"id" => "price_1"}}, 201)}
+      end)
+
+      stub_empty_products()
+
+      # Plan product IDs altered to match the sandbox ones
+      plan = %{plan(:growth, "10k", 4) | monthly_product_id: "63842", yearly_product_id: "63859"}
+
+      sync_standard(:sandbox, false, [plan])
+
+      assert_received {:product, product}
+
+      assert %{
+               name: "Growth (10k)",
+               type: "standard",
+               description: "[v4] Growth (10k)",
+               tax_category: "saas",
+               custom_data: %{
+                 canonical_plan: %{monthly_product_id: "63842", yearly_product_id: "63859"}
+               }
+             } = product
+
+      assert_received {:price, monthly}
+      assert_received {:price, yearly}
+
+      assert %{
+               description: "[v4] monthly Growth (10k)",
+               billing_cycle: %{interval: "month", frequency: 1},
+               unit_price: %{amount: "900", currency_code: :USD},
+               custom_data: %{"paddle_classic_plan_id" => "63842"},
+               product_id: "prod_1",
+               type: "standard",
+               unit_price_overrides: [
+                 %{unit_price: %{currency_code: "EUR"}},
+                 %{country_codes: ["GB"], unit_price: %{currency_code: "GBP"}}
+               ]
+             } = monthly
+
+      assert %{
+               description: "[v4] yearly Growth (10k)",
+               billing_cycle: %{interval: "year", frequency: 1},
+               unit_price: %{amount: "9000", currency_code: :USD},
+               custom_data: %{"paddle_classic_plan_id" => "63859"}
+             } = yearly
+    end
+
     test "creates a single price and no overrides for a yearly-only, single currency plan" do
       test_pid = self()
 
@@ -101,7 +157,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       stub_empty_products()
 
       assert %{"648089" => _} =
-               mapping = sync_standard(false, [plan(:growth, "150M", 1)])
+               mapping = sync_standard(:live, false, [plan(:growth, "150M", 1)])
 
       assert map_size(mapping) == 1
 
@@ -116,7 +172,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         flunk("unexpected request")
       end)
 
-      assert sync_standard(false, [plan(:growth, "10k", 4)]) == %{
+      assert sync_standard(:live, false, [plan(:growth, "10k", 4)]) == %{
                "857097" => %{billing_product_id: "prod_123", billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
              }
@@ -127,7 +183,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       stub_standard_post()
 
       mapping =
-        sync_standard(false, [plan(:growth, "10k", 4), plan(:growth, "150M", 1)])
+        sync_standard(:live, false, [plan(:growth, "10k", 4), plan(:growth, "150M", 1)])
 
       assert mapping["857097"].billing_product_id == "prod_123"
 
@@ -150,7 +206,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         flunk("unexpected request")
       end)
 
-      assert sync_standard(true, [plan(:growth, "10k", 4)]) == %{
+      assert sync_standard(:live, true, [plan(:growth, "10k", 4)]) == %{
                "857097" => %{billing_product_id: "prod_123", billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
              }
@@ -202,7 +258,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       assert %{
                "857097" => %{billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
-             } = sync_standard(true, [plan(:growth, "10k", 4)])
+             } = sync_standard(:live, true, [plan(:growth, "10k", 4)])
     end
   end
 
@@ -668,8 +724,8 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
     end
   end
 
-  defp sync_standard(overwrite?, plans) do
-    {mapping, _progress} = with_io(fn -> Migration.sync_standard(overwrite?, plans) end)
+  defp sync_standard(source, overwrite?, plans) do
+    {mapping, _progress} = with_io(fn -> Migration.sync_standard(source, overwrite?, plans) end)
     mapping
   end
 
