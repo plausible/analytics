@@ -28,7 +28,7 @@ defmodule Plausible.Billing.PaddleBilling.SubscriptionEvent do
 
   @required_fields @fields -- [:last_bill_date]
 
-  @event_types [:"subscription.created", :"subscription.updated"]
+  @event_types [:"subscription.created", :"subscription.imported", :"subscription.updated"]
 
   schema "billing_subscription_events" do
     field :billing_event_id, :string
