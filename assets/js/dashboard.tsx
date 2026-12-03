@@ -95,7 +95,7 @@ if (container && container.dataset) {
                 limitedToSegment={limitedToSegment}
                 preloadedSegments={preloadedSegments}
               >
-                <RouterProvider router={router} />
+                <RouterProvider router={router} useTransitions={false} />
               </SegmentsContextProvider>
             </UserContextProvider>
           </SiteContextProvider>
