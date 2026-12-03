@@ -296,17 +296,17 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
       api_key.team_id && api_key.team_id != site.team_id ->
         {:error, :site_not_found}
 
+      !is_member? ->
+        {:error, :site_not_found}
+
       Teams.locked?(team) ->
         {:error, :site_locked}
 
       feature.check_availability(team) !== :ok ->
         {:error, :upgrade_required}
 
-      is_member? ->
-        :ok
-
       true ->
-        {:error, :site_not_found}
+        :ok
     end
   end
 
@@ -321,17 +321,17 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
       api_key.team_id && api_key.team_id != team.id ->
         {:error, :invalid_api_key}
 
+      !is_member? ->
+        {:error, :invalid_api_key}
+
       Teams.locked?(team) ->
         {:error, :site_locked}
 
       feature.check_availability(team) !== :ok ->
         {:error, :upgrade_required}
 
-      is_member? ->
-        :ok
-
       true ->
-        {:error, :invalid_api_key}
+        :ok
     end
   end
 
