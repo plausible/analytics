@@ -1491,7 +1491,13 @@ defmodule PlausibleWeb.SettingsControllerTest do
         conn = get(conn, ~p"/settings/preferences")
         assert html = html_response(conn, 200)
 
-        expected_account_menu = [:preferences, :security, :subscription, :api_keys]
+        expected_account_menu = [
+          :preferences,
+          :security,
+          :subscription,
+          :api_keys,
+          :connected_apps
+        ]
 
         html
         |> refute_unexpected_menu_items([
@@ -1511,7 +1517,14 @@ defmodule PlausibleWeb.SettingsControllerTest do
         conn = get(conn, ~p"/settings/preferences")
         assert html = html_response(conn, 200)
 
-        expected_account_menu = [:preferences, :security, :guest_sites, :subscription, :api_keys]
+        expected_account_menu = [
+          :preferences,
+          :security,
+          :guest_sites,
+          :subscription,
+          :api_keys,
+          :connected_apps
+        ]
 
         html
         |> LazyHTML.from_document()
@@ -1548,35 +1561,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
     end
   end
 
-  describe "Account settings - connected apps" do
-    setup [:create_user, :log_in]
-
-    test "are listed in the account menu with the feature flag", %{conn: conn, user: user} do
-      FunWithFlags.enable(:mcp, for_actor: user)
-
-      conn = get(conn, ~p"/settings/preferences")
-      html = html_response(conn, 200)
-
-      expected_account_menu =
-        if(ee?(),
-          do: [:preferences, :security, :subscription, :api_keys, :connected_apps, :danger_zone],
-          else: [:preferences, :security, :api_keys, :connected_apps, :danger_zone]
-        )
-
-      html
-      |> LazyHTML.from_document()
-      |> assert_sidebar_menu(expected_account_menu)
-      |> assert_mobile_menu(expected_account_menu)
-    end
-
-    test "are not listed without the feature flag", %{conn: conn} do
-      conn = get(conn, ~p"/settings/preferences")
-
-      html_response(conn, 200)
-      |> refute_unexpected_menu_items([:connected_apps])
-    end
-  end
-
   describe "Team settings" do
     setup [:create_user, :log_in]
 
@@ -1588,8 +1572,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       expected_account_menu =
         if(ee?(),
-          do: [:preferences, :security, :subscription, :api_keys, :danger_zone],
-          else: [:preferences, :security, :api_keys, :danger_zone]
+          do: [:preferences, :security, :subscription, :api_keys, :connected_apps, :danger_zone],
+          else: [:preferences, :security, :api_keys, :connected_apps, :danger_zone]
         )
 
       html
@@ -1614,8 +1598,16 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       expected_account_menu =
         if(ee?(),
-          do: [:preferences, :security, :guest_sites, :subscription, :api_keys, :danger_zone],
-          else: [:preferences, :security, :guest_sites, :api_keys, :danger_zone]
+          do: [
+            :preferences,
+            :security,
+            :guest_sites,
+            :subscription,
+            :api_keys,
+            :connected_apps,
+            :danger_zone
+          ],
+          else: [:preferences, :security, :guest_sites, :api_keys, :connected_apps, :danger_zone]
         )
 
       html
@@ -1636,8 +1628,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       expected_account_menu =
         if(ee?(),
-          do: [:preferences, :security, :subscription, :api_keys, :danger_zone],
-          else: [:preferences, :security, :api_keys, :danger_zone]
+          do: [:preferences, :security, :subscription, :api_keys, :connected_apps, :danger_zone],
+          else: [:preferences, :security, :api_keys, :connected_apps, :danger_zone]
         )
 
       html
@@ -1668,6 +1660,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       expected_account_menu = [
         :preferences,
         :security,
+        :connected_apps,
         :danger_zone
       ]
 
@@ -1701,6 +1694,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       expected_account_menu = [
         :preferences,
         :security,
+        :connected_apps,
         :danger_zone
       ]
 
@@ -1730,8 +1724,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       expected_account_menu =
         if(ee?(),
-          do: [:preferences, :security, :subscription, :api_keys, :danger_zone],
-          else: [:preferences, :security, :api_keys, :danger_zone]
+          do: [:preferences, :security, :subscription, :api_keys, :connected_apps, :danger_zone],
+          else: [:preferences, :security, :api_keys, :connected_apps, :danger_zone]
         )
 
       html

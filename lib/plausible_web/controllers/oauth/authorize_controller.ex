@@ -21,7 +21,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
   alias PlausibleWeb.OAuth.AuthorizationRequest
   alias PlausibleWeb.OAuth.AuthorizationResponse
 
-  plug :require_feature_flag
   plug :put_view, PlausibleWeb.AuthView
 
   @no_team_message "You need to belong to a team before authorizing an application. Please create or join a team and try again."
@@ -90,18 +89,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
     case OAuth.create_authorization_code(user, team, attrs) do
       {:ok, code} -> redirect_back(conn, request, code: code)
       {:error, _} -> redirect_back(conn, request, error: "server_error")
-    end
-  end
-
-  # remove on rollout
-  defp require_feature_flag(conn, _opts) do
-    if FunWithFlags.enabled?(:mcp, for: conn.assigns.current_user) do
-      conn
-    else
-      conn
-      |> put_status(501)
-      |> json(%{error: "not_implemented"})
-      |> halt()
     end
   end
 

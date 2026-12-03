@@ -24,8 +24,6 @@ defmodule PlausibleWeb.SettingsController do
   plug Plausible.Plugs.RestrictUserType,
        [deny: :sso] when action in [:update_name, :update_email, :update_password]
 
-  plug :require_mcp_feature_flag when action in [:connected_apps, :revoke_connected_app]
-
   def index(conn, _params) do
     redirect(conn, to: ~p"/settings/preferences")
   end
@@ -270,17 +268,6 @@ defmodule PlausibleWeb.SettingsController do
         conn
         |> put_flash(:error, "Could not find connected app to revoke")
         |> redirect(to: redirect_path)
-    end
-  end
-
-  # remove on rollout
-  defp require_mcp_feature_flag(conn, _opts) do
-    if FunWithFlags.enabled?(:mcp, for: conn.assigns.current_user) do
-      conn
-    else
-      conn
-      |> render_error(404)
-      |> halt()
     end
   end
 

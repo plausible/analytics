@@ -15,7 +15,6 @@ defmodule Plausible.ApiRequestLogTest do
       team = team_of(user)
       api_key = insert(:api_key, user: user, team: team)
       site = new_site(owner: user)
-      FunWithFlags.enable(:record_api_requests, for_actor: user)
 
       {:ok, user: user, team: team, site: site, api_key: api_key}
     end
@@ -117,18 +116,6 @@ defmodule Plausible.ApiRequestLogTest do
         :ok = ApiRequestLog.record(entry_attrs(nil, api_key, []))
 
         assert [%Entry{team_id: 0}] = recorded_entries_of(api_key)
-      end
-
-      test "records nothing when the flag is off for the user", %{
-        user: user,
-        team: team,
-        api_key: api_key
-      } do
-        FunWithFlags.clear(:record_api_requests, for_actor: user)
-
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
-
-        assert recorded_entries(team) == []
       end
 
       test "records a 2xx that the caller marks as not billable", %{

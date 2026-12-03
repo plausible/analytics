@@ -14,7 +14,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
   setup %{conn: conn} do
     user = new_user()
-    FunWithFlags.enable(:mcp, for_actor: user)
     {:ok, team} = Plausible.Teams.get_or_create(user)
     {:ok, conn: conn} = log_in(%{user: user, conn: conn})
 
@@ -39,17 +38,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
     }
 
     {:ok, conn: conn, user: user, team: team, valid_params: valid_params, valid_doc: valid_doc}
-  end
-
-  test "returns 'not_implemented' when the :mcp flag is not enabled for the user", %{
-    conn: conn,
-    user: user,
-    valid_params: valid_params
-  } do
-    # setup enables it for this user, so it needs disabling here
-    FunWithFlags.disable(:mcp, for_actor: user)
-    conn = get_authorize(conn, valid_params)
-    assert %{"error" => "not_implemented"} == json_response(conn, 501)
   end
 
   test "redirects to login when unauthenticated, return_to is the expected shape", %{
@@ -583,7 +571,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
     stub_metadata(valid_doc)
 
     other_user = new_user()
-    FunWithFlags.enable(:mcp, for_actor: other_user)
     {:ok, _} = Plausible.Teams.get_or_create(other_user)
     {:ok, conn: other_conn} = log_in(%{user: other_user, conn: build_conn() |> prepare_conn()})
 
