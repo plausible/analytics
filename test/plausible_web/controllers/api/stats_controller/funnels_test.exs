@@ -16,6 +16,40 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
     describe "GET /api/stats/funnel - default" do
       setup [:create_user, :log_in, :create_site]
 
+      test "period=day without a date is today in the site's timezone", %{
+        conn: conn,
+        user: user
+      } do
+        now = ~U[2026-01-15 23:30:00Z]
+        # In Tallinn (UTC+2), it is already 2026-01-16.
+        site = new_site(owner: user, timezone: "Europe/Tallinn")
+
+        {:ok, funnel} = setup_funnel(site, @build_funnel_with)
+
+        populate_stats(site, [
+          build(:pageview,
+            pathname: "/blog/announcement",
+            user_id: @user_id,
+            # 2026-01-16 00:30:00 in Tallinn -- in range
+            timestamp: ~N[2026-01-15 22:30:00]
+          ),
+          build(:pageview,
+            pathname: "/another-page",
+            user_id: @other_user_id,
+            # 2026-01-15 23:30:00 in Tallinn -- not in range
+            timestamp: ~N[2026-01-15 21:30:00]
+          )
+        ])
+
+        resp =
+          conn
+          |> Plug.Conn.put_private(:now, now)
+          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> json_response(200)
+
+        assert %{"all_visitors" => 1, "entering_visitors" => 1} = resp
+      end
+
       test "computes funnel for a day", %{conn: conn, site: site} do
         {:ok, funnel} = setup_funnel(site, @build_funnel_with)
 

@@ -531,6 +531,35 @@ defmodule Plausible.Stats.FunnelTest do
                 }} = funnel_data
       end
 
+      test "all visitors include users without events of any funnel steps", %{
+        site: site,
+        goals: [_, signup | _]
+      } do
+        {:ok, purchase} = Goals.create(site, %{"event_name" => "Purchase"})
+
+        {:ok, funnel} =
+          Funnels.create(site, "Signup to purchase", [
+            %{"goal_id" => signup.id},
+            %{"goal_id" => purchase.id}
+          ])
+
+        populate_stats(site, [
+          build(:event, name: "Signup", user_id: 1),
+          build(:event, name: "Purchase", user_id: 1),
+          build(:pageview, user_id: 2),
+          build(:event, name: "Newsletter", user_id: 3)
+        ])
+
+        query = Query.Builder.build!(site, input_date_range: :all)
+
+        assert {:ok,
+                %{
+                  all_visitors: 3,
+                  entering_visitors: 1,
+                  never_entering_visitors: 2
+                }} = Stats.funnel(site, query, funnel.id)
+      end
+
       @tag :slow
       test "sampling", %{site: site, steps: [g1, g2, g3 | _]} do
         {:ok, funnel} =

@@ -196,7 +196,11 @@ defmodule PlausibleWeb.Api.StatsController do
       site = Plausible.Repo.preload(conn.assigns.site, :team)
 
       with :ok <- Plausible.Billing.Feature.Funnels.check_availability(site.team),
-           query <- Query.from(site, params, debug_metadata: debug_metadata(conn)),
+           query <-
+             Query.from(site, params,
+               debug_metadata: debug_metadata(conn),
+               now: conn.private[:now]
+             ),
            :ok <- validate_funnel_query(query),
            {funnel_id, ""} <- Integer.parse(funnel_id),
            {:ok, funnel} <- Stats.funnel(site, query, funnel_id) do
