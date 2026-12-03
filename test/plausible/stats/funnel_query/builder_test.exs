@@ -60,6 +60,22 @@ defmodule Plausible.Stats.FunnelQuery.BuilderTest do
                DateTimeRange.new!(~U[2025-05-31 21:00:00Z], ~U[2025-06-01 20:59:59Z])
     end
 
+    test "builds a funnel query with an unsaved funnel", %{site: site} do
+      {:ok, g1} = Goals.create(site, %{"page_path" => "/pricing"})
+      {:ok, g2} = Goals.create(site, %{"event_name" => "Purchase"})
+
+      unsaved_funnel =
+        Funnels.ephemeral_definition(
+          site,
+          "Pricing to purchase",
+          [%{"goal_id" => g1.id}, %{"goal_id" => g2.id}],
+          allowed_goal_ids: [g1.id, g2.id]
+        )
+
+      assert {:ok, %FunnelQuery{funnel: ^unsaved_funnel}} =
+               FunnelQuery.Builder.build(site, funnel: unsaved_funnel, input_date_range: :all)
+    end
+
     test "builds the comparison time range", %{site: site, funnel: funnel} do
       assert {:ok, funnel_query} =
                FunnelQuery.Builder.build(site,
