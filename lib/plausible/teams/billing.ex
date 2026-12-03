@@ -47,17 +47,34 @@ defmodule Plausible.Teams.Billing do
 
   @doc """
   Returns the Paddle integration a new subscription of the team goes through.
-  A team that already has a subscription keeps its type, so a Classic
-  subscription is never replaced by a Billing one. Other teams get Billing
+  A team with a Billing subscription stays on Billing. A team stays on Classic
+  while its Classic subscription runs, so that Paddle can import it into
+  Billing. An expired, `free_10k` or manual Classic subscription doesn't hold
+  the team on Classic, because Paddle can't import it. Other teams get Billing
   when the `:billing_subscriptions` flag is enabled for them. Without a team
   yet, only the flag's global state counts.
   """
   @spec new_subscription_type(Teams.Team.t() | nil) :: :classic | :billing
   def new_subscription_type(team) do
     case get_subscription(team) do
-      %Subscription{type: type} -> type
-      nil -> if billing_subscriptions?(team), do: :billing, else: :classic
+      %Subscription{type: :billing} ->
+        :billing
+
+      %Subscription{type: :classic} = subscription ->
+        if not importable?(subscription) and billing_subscriptions?(team),
+          do: :billing,
+          else: :classic
+
+      nil ->
+        if billing_subscriptions?(team), do: :billing, else: :classic
     end
+  end
+
+  defp importable?(%Subscription{paddle_plan_id: "free_10k"}), do: false
+
+  defp importable?(%Subscription{paddle_plan_id: plan_id} = subscription) do
+    plan_id != Subscription.manual_plan_id() and
+      not Subscriptions.expired?(subscription)
   end
 
   @spec billing_subscriptions?(Teams.Team.t() | nil) :: boolean()

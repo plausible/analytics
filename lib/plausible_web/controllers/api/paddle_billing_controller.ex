@@ -20,6 +20,12 @@ defmodule PlausibleWeb.Api.PaddleBillingController do
     |> webhook_response(conn)
   end
 
+  def webhook(conn, %{"event_type" => "subscription.imported"}) do
+    conn.body_params
+    |> Webhooks.subscription_imported()
+    |> webhook_response(conn)
+  end
+
   def webhook(conn, %{"event_type" => "subscription.updated"}) do
     conn.body_params
     |> Webhooks.subscription_updated()

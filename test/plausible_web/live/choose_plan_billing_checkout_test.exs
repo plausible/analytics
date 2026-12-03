@@ -71,15 +71,26 @@ defmodule PlausibleWeb.Live.ChoosePlanBillingCheckoutTest do
     end
 
     @tag :skip_extra_billing_run
-    test "opens the Classic checkout for a team with an expired Classic subscription", %{
+    test "opens the Classic checkout for a team with a cancelled Classic subscription that still runs",
+         %{conn: conn, user: user} do
+      team = new_site(owner: user).team
+      insert(:subscription, team: team, status: :deleted, next_bill_date: Date.utc_today())
+      FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+      assert %{"product" => @v5_growth_200k_yearly_plan_id} = growth_200k_yearly_checkout(conn)
+    end
+
+    @tag :skip_extra_billing_run
+    test "opens the Billing checkout for a team with an expired Classic subscription", %{
       conn: conn,
       user: user
     } do
       team = new_site(owner: user).team
-      insert(:subscription, team: team, status: :deleted)
+      insert(:subscription, team: team, status: :deleted, next_bill_date: ~D[2020-01-01])
       FunWithFlags.enable(:billing_subscriptions, for_actor: team)
 
-      assert %{"product" => @v5_growth_200k_yearly_plan_id} = growth_200k_yearly_checkout(conn)
+      assert %{"items" => [%{"priceId" => price_id}]} = growth_200k_yearly_checkout(conn)
+      assert price_id == growth_200k_yearly_price_id()
     end
 
     defp growth_200k_yearly_checkout(conn) do

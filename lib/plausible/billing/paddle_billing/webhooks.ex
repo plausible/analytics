@@ -1,8 +1,9 @@
 defmodule Plausible.Billing.PaddleBilling.Webhooks do
   @moduledoc """
-  Handles Paddle Billing `subscription.created` and `subscription.updated` events.
+  Handles Paddle Billing `subscription.created`, `subscription.imported` and
+  `subscription.updated` events.
 
-  Both events carry the full subscription, so they share one code path:
+  All three events carry the full subscription, so they share one code path:
 
     * Every event is stored in `billing_subscription_events`. A repeated
       `event_id` is a duplicate delivery and is ignored.
@@ -11,6 +12,11 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     * `subscription.created` resolves the team from `custom_data`
       (`team_id`, or `user_id` for a new "My Personal Sites" team) and links it
       to the Paddle customer. `subscription.updated` finds the subscription by id.
+    * `subscription.imported` comes instead of `subscription.created` when
+      Paddle imports a Classic subscription. `import_meta.external_id` is the
+      Classic subscription id, and the team is the one of that Classic
+      subscription. Linking the team to the Paddle customer makes the Billing
+      subscription the team's subscription. The Classic one stays as history.
     * A team keeps one subscription row. When the team subscribes again after a
       cancellation, the new subscription replaces the row. Later cancellation
       events of the replaced subscription are only recorded.
@@ -30,7 +36,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   An event that fails after verification is kept in `billing_webhook_failures`,
   outside the rolled back transaction, so it can be inspected.
 
-  See https://developer.paddle.com/webhooks/subscriptions/subscription-created
+  See https://developer.paddle.com/webhooks/subscriptions/subscription-created,
+  https://developer.paddle.com/webhooks/subscriptions/subscription-imported
   and https://developer.paddle.com/webhooks/subscriptions/subscription-updated
   """
 
@@ -40,6 +47,7 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   alias Plausible.Auth
   alias Plausible.Billing.PaddleBilling.{Subscription, SubscriptionEvent, WebhookFailure}
+  alias Plausible.Billing.PaddleClassic
   alias Plausible.Billing.Subscription.Status
   alias Plausible.Billing.SubscriptionState
   alias Plausible.Teams
@@ -49,6 +57,9 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   @spec subscription_created(map()) :: result()
   def subscription_created(event), do: handle(:created, event)
+
+  @spec subscription_imported(map()) :: result()
+  def subscription_imported(event), do: handle(:imported, event)
 
   @spec subscription_updated(map()) :: result()
   def subscription_updated(event), do: handle(:updated, event)
@@ -132,6 +143,13 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   defp entity_to_lock(:created, _data, _attrs), do: nil
 
+  defp entity_to_lock(:imported, data, _attrs) do
+    case classic_team_id(data) do
+      {:ok, team_id} -> {:team, team_id}
+      {:error, _} -> nil
+    end
+  end
+
   defp entity_to_lock(:updated, _data, attrs) do
     case find_existing(:updated, attrs.billing_subscription_id) do
       {:ok, %Subscription{team_id: team_id}} -> {:team, team_id}
@@ -199,6 +217,26 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   defp resolve_team(:created, _existing, _data), do: {:error, :invalid_custom_data}
 
+  defp resolve_team(:imported, _existing, data) do
+    with {:ok, team_id} <- classic_team_id(data) do
+      find_team(team_id)
+    end
+  end
+
+  defp classic_team_id(%{"import_meta" => %{"external_id" => classic_id}})
+       when is_binary(classic_id) do
+    team_id =
+      Repo.one(
+        from s in PaddleClassic.Subscription,
+          where: s.paddle_subscription_id == ^classic_id,
+          select: s.team_id
+      )
+
+    if team_id, do: {:ok, team_id}, else: {:error, :classic_subscription_not_found}
+  end
+
+  defp classic_team_id(_data), do: {:error, :invalid_import_meta}
+
   defp find_team(team_id) do
     case Teams.get(team_id) do
       nil -> {:error, :team_not_found}
@@ -264,7 +302,7 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     not is_nil(latest) and NaiveDateTime.compare(latest, occurred_at) == :gt
   end
 
-  defp check_transition(:created, _existing, team, attrs) do
+  defp check_transition(kind, _existing, team, attrs) when kind in [:created, :imported] do
     case Repo.get_by(Subscription, team_id: team.id) do
       %Subscription{billing_subscription_id: id, status: status}
       when id != attrs.billing_subscription_id and status != Status.deleted() ->
@@ -318,7 +356,7 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     )
   end
 
-  defp upsert_subscription(:created, _existing, team, attrs) do
+  defp upsert_subscription(kind, _existing, team, attrs) when kind in [:created, :imported] do
     %Subscription{team_id: team.id}
     |> Subscription.changeset(attrs)
     |> Repo.insert!(
