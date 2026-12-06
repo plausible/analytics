@@ -353,7 +353,7 @@ defmodule Plausible.TestUtils do
           # we only need to fake HeadObject, all the other S3 requests are "controlled"
           "HEAD" = conn.method
 
-          # we pretent the object is not found
+          # we pretend the object is not found
           Plug.Conn.send_resp(conn, 404, [])
         end)
       end

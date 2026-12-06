@@ -72,7 +72,7 @@ defmodule Plausible.Workers.SendEmailReportTest do
         html_body: html_body
       })
 
-      # Should find 2 visiors
+      # Should find 2 visitors
       assert text_of_element(html_body, ".page-count") == "2"
     end
 
