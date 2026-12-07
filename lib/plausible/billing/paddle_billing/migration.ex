@@ -53,6 +53,10 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
   @sandbox_plan_prices sandbox_prices_file |> File.read!() |> JSON.decode!()
 
   @plan_files ~w(legacy_plans plans_v1 plans_v2 plans_v3 plans_v4 plans_v5)
+  @sandbox_plan_files ~w(sandbox_legacy_plans sandbox_plans_v1 sandbox_plans_v2 sandbox_plans_v3 sandbox_plans_v4 sandbox_plans_v5)
+
+  def plan_files, do: @plan_files
+  def sandbox_plan_files, do: @sandbox_plan_files
 
   @doc """
   Creates the products and prices for the standard plans that don't exist in
