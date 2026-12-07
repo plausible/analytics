@@ -549,6 +549,21 @@ defmodule PlausibleWeb.Email do
     })
   end
 
+  def paddle_billing_error_report(trace_id, event_id, billing_subscription_id, reason) do
+    Map.new()
+    |> Map.put(:layout, nil)
+    |> base_email()
+    |> to("bugs@plausible.io")
+    |> tag("sentry")
+    |> subject("Failed Paddle Billing event Sentry Trace #{trace_id}")
+    |> render("paddle_billing_error_report_email.html", %{
+      event_id: event_id,
+      billing_subscription_id: billing_subscription_id,
+      reason: reason,
+      trace_id: trace_id
+    })
+  end
+
   def approaching_accept_traffic_until(notification) do
     base_email()
     |> to(notification.email)

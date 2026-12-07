@@ -61,13 +61,30 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       {:error, {:illegal_transition, _} = reason} ->
         record_failure(event, reason)
 
+        event_id = event["event_id"]
+        billing_subscription_id = get_in(event, ["data", "id"])
+
         Sentry.capture_message("Illegal Paddle Billing subscription transition",
           extra: %{
             reason: inspect(reason),
-            event_id: event["event_id"],
-            billing_subscription_id: get_in(event, ["data", "id"])
+            event_id: event_id,
+            billing_subscription_id: billing_subscription_id
           }
         )
+
+        if Application.get_env(:plausible, :environment) == "prod" do
+          {trace_id, _} = Sentry.get_last_event_id_and_source()
+
+          email =
+            PlausibleWeb.Email.paddle_billing_error_report(
+              trace_id,
+              event_id,
+              billing_subscription_id,
+              reason
+            )
+
+          Plausible.Mailer.send(email)
+        end
 
         {:ok, :rejected}
 

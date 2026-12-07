@@ -1,5 +1,5 @@
 defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
-  use Plausible.DataCase
+  use Plausible.DataCase, async: false
   use Plausible.Teams.Test
   use Bamboo.Test, shared: true
 
@@ -606,6 +606,34 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
                Teams.with_subscription(team).subscription
 
       assert_rejected(:revives_replaced_subscription)
+    end
+
+    test "error is reported via internal email on rejected event in prod", %{team: team} do
+      patch_env(:environment, "prod")
+
+      replace_with_second_subscription(team)
+
+      assert {:ok, :rejected} =
+               updated(occurred_at: "2026-11-12T10:00:00.000000Z", scheduled_change: nil)
+
+      assert %{billing_subscription_id: "sub_second", status: Status.active()} =
+               Teams.with_subscription(team).subscription
+
+      assert [%WebhookFailure{error: error, billing_event_id: billing_event_id}] =
+               Repo.all(WebhookFailure)
+
+      {trace_id, _} = Sentry.get_last_event_id_and_source()
+
+      assert_delivered_email_matches(%{
+        to: [nil: "bugs@plausible.io"],
+        subject: "Failed Paddle Billing event Sentry Trace " <> subject_trace_id,
+        html_body: html_body
+      })
+
+      assert subject_trace_id == trace_id
+      assert String.contains?(html_body, trace_id)
+      assert String.contains?(html_body, billing_event_id)
+      assert String.contains?(html_body, error)
     end
 
     test "an older event of a replaced subscription is stale, not illegal", %{team: team} do
