@@ -1,0 +1,6 @@
+fail-on: none
+
+# Plausible's own published images, so they are never flagged when referenced.
+ignore-images:
+  - plausible/analytics*
+  - ghcr.io/plausible/analytics*
