@@ -619,7 +619,7 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert %{billing_subscription_id: "sub_second", status: Status.active()} =
                Teams.with_subscription(team).subscription
 
-      assert [%WebhookFailure{error: error, billing_event_id: billing_event_id}] =
+      assert [%WebhookFailure{billing_event_id: billing_event_id}] =
                Repo.all(WebhookFailure)
 
       {trace_id, _} = Sentry.get_last_event_id_and_source()
@@ -633,7 +633,7 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert subject_trace_id == trace_id
       assert String.contains?(html_body, trace_id)
       assert String.contains?(html_body, billing_event_id)
-      assert String.contains?(html_body, error)
+      assert String.contains?(html_body, "A subscription that the customer replaced earlier")
     end
 
     test "an older event of a replaced subscription is stale, not illegal", %{team: team} do
