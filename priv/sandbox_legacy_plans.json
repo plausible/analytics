@@ -12,9 +12,9 @@
       "props",
       "stats_api"
     ],
-    "billing_product_id": "pro_01m6gdeejbsr75fx5tm6ndgpv8",
-    "billing_monthly_price_id": "pri_01m6gdef1rg0c0bj11rw17ce52",
-    "billing_yearly_price_id": "pri_01m6gdef9a06nw8dy30ypdwa5f"
+    "billing_product_id": "pro_01m97w66r802m18r5vm4epwt43",
+    "billing_monthly_price_id": "pri_01m97w66w7rmgmr7wq47jwv9h3",
+    "billing_yearly_price_id": "pri_01m97w670yjmdtes6krp2pavfd"
   },
   {
     "kind": "growth",
@@ -29,8 +29,8 @@
       "props",
       "stats_api"
     ],
-    "billing_product_id": "pro_01m6gdegf21em156qg3w3yqhyv",
+    "billing_product_id": "pro_01m97w6870k7d9z4aarrh6d6zv",
     "billing_monthly_price_id": null,
-    "billing_yearly_price_id": "pri_01m6gdegmd3f2nz350gwjj83rt"
+    "billing_yearly_price_id": "pri_01m97w68bx876k43tbyq02gar9"
   }
 ]
