@@ -42,13 +42,11 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
                         |> File.read!()
                         |> JSON.decode!()
                         |> Map.fetch!("multi_currency_classic_paddle_plan_ids")
-                        |> MapSet.new()
 
   @sandbox_multi_currency_plans sandbox_currency_parity_file
                                 |> File.read!()
                                 |> JSON.decode!()
                                 |> Map.fetch!("multi_currency_classic_paddle_plan_ids")
-                                |> MapSet.new()
 
   @plan_prices prices_file |> File.read!() |> JSON.decode!()
 
@@ -456,7 +454,7 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     |> Enum.reduce(acc, fn {interval, classic_plan_id}, acc ->
       description = price_description(canonical_plan, interval)
       price = Money.new!(Map.fetch!(plan_prices, classic_plan_id), :USD)
-      overrides? = MapSet.member?(multi_currency_plans, classic_plan_id)
+      overrides? = classic_plan_id in multi_currency_plans
       custom_data = %{"paddle_classic_plan_id" => classic_plan_id}
 
       billing_price =
