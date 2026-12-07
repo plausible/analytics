@@ -28,7 +28,8 @@ defmodule PlausibleWeb.MCP.MCPController do
   def handle(conn, _params) do
     with {:ok, message} <- Message.parse(conn.body_params),
          conn = assign_tool(conn, message),
-         {:ok, conn} <- authorize_and_rate_limit(conn, message) do
+         {:ok, conn} <- authorize_and_rate_limit(conn, message),
+         :ok <- check_api_block(conn, message) do
       conn = assign_site(conn, message)
 
       response =
@@ -98,6 +99,28 @@ defmodule PlausibleWeb.MCP.MCPController do
       {:ok, conn}
     end
   end
+
+  defp check_api_block(conn, %Request{method: "tools/call", id: id}) do
+    if Plausible.Teams.api_blocked?(conn.assigns.current_team) do
+      Plausible.OpenTelemetry.add_error_attribute(:rate_limit_monthly)
+
+      {:error,
+       Protocol.success_response(id, %{
+         content: [
+           Protocol.text_content(
+             "Your team reached its monthly API request limit. " <>
+               "Access comes back at the start of your next billing cycle. " <>
+               "To get access sooner, please upgrade your plan or contact us."
+           )
+         ],
+         isError: true
+       })}
+    else
+      :ok
+    end
+  end
+
+  defp check_api_block(_conn, _message), do: :ok
 
   on_ee do
     defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do

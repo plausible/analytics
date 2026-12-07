@@ -23,6 +23,8 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   `stats:read:*`, where valid site ID is expected among parameters too.
 
   All API requests are rate limited per API key, enforcing a given hourly request limit.
+  Requests from a team with a monthly API block get a 402 (see
+  `Plausible.Teams.api_blocked?/2`).
 
   The router can also set an optional `:tool` assign, for example
   `query_stats`. The plug adds it to the trace before the access checks, so
@@ -72,9 +74,10 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     end
 
     with {:ok, token} <- get_bearer_token(conn),
-         {:ok, api_key, limit_key, hourly_limit} <- find_api_key(conn, token, context),
+         {:ok, api_key, team, limit_key, hourly_limit} <- find_api_key(conn, token, context),
          Plausible.OpenTelemetry.add_credential_attributes(api_key),
-         :ok <- check_rate_limit(limit_key, hourly_limit) do
+         :ok <- check_rate_limit(limit_key, hourly_limit),
+         :ok <- check_api_block(team) do
       conn
       |> assign(:current_credential, api_key)
       |> authorize(api_key, requested_scope)
@@ -110,12 +113,20 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     end
   end
 
+  defp check_api_block(team) do
+    if Teams.api_blocked?(team) do
+      {:error, :rate_limit_monthly}
+    else
+      :ok
+    end
+  end
+
   ### Verification dispatched by scope
 
   defp find_api_key(conn, token, :site) do
     case Auth.find_api_key_for_team_of_site(token, conn.params["site_id"]) do
       {:ok, %{api_key: api_key, team: nil}} ->
-        {:ok, api_key, RateLimit.legacy_limit_key(api_key.user),
+        {:ok, api_key, nil, RateLimit.legacy_limit_key(api_key.user),
          RateLimit.legacy_hourly_request_limit()}
 
       {:ok, %{api_key: api_key, team: team}} ->
@@ -139,7 +150,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
             :pass
         end
 
-        {:ok, api_key, RateLimit.limit_key(team), team.hourly_api_request_limit}
+        {:ok, api_key, team, RateLimit.limit_key(team), team.hourly_api_request_limit}
 
       {:error, _} = error ->
         error
@@ -149,11 +160,11 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   defp find_api_key(_conn, token, _) do
     case Auth.find_api_key(token) do
       {:ok, %{api_key: api_key, team: nil}} ->
-        {:ok, api_key, RateLimit.legacy_limit_key(api_key.user),
+        {:ok, api_key, nil, RateLimit.legacy_limit_key(api_key.user),
          RateLimit.legacy_hourly_request_limit()}
 
       {:ok, %{api_key: api_key, team: team}} ->
-        {:ok, api_key, RateLimit.limit_key(team), team.hourly_api_request_limit}
+        {:ok, api_key, team, RateLimit.limit_key(team), team.hourly_api_request_limit}
 
       {:error, _} = error ->
         error
@@ -401,6 +412,13 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     H.payment_required(
       conn,
       "This Plausible site is locked due to missing active subscription. In order to access it, the site owner should subscribe to a suitable plan"
+    )
+  end
+
+  defp render_error(conn, _, {:error, :rate_limit_monthly}) do
+    H.payment_required(
+      conn,
+      "Your team reached its monthly API request limit. Access comes back at the start of your next billing cycle. To get access sooner, please upgrade your plan or contact us."
     )
   end
 

@@ -66,6 +66,22 @@ defmodule Plausible.Teams do
     def on_trial?(_), do: always(true)
   end
 
+  @doc """
+  Returns true when the team must not use the API (REST and MCP) because
+  it went over its monthly API request limit.
+  """
+  @spec api_blocked?(Teams.Team.t() | nil, Date.t()) :: boolean()
+  def api_blocked?(team, today \\ Date.utc_today())
+
+  def api_blocked?(nil, _today), do: false
+
+  def api_blocked?(%Teams.Team{api_blocked_until: nil}, _today), do: false
+
+  def api_blocked?(%Teams.Team{api_blocked_until: blocked_until} = team, today) do
+    not Date.before?(blocked_until, today) and
+      FunWithFlags.enabled?(:enforce_api_limits, for: team)
+  end
+
   @spec locked?(Teams.Team.t() | nil) :: boolean()
   def locked?(nil), do: false
 

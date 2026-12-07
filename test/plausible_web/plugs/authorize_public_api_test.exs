@@ -633,6 +633,81 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
     end
   end
 
+  describe "monthly API block ::" do
+    for key_type <- [:legacy_api_key, :team_scope_api_key] do
+      test "halts with 402 when the team is blocked (#{key_type})", %{
+        conn: conn
+      } do
+        user = new_user()
+        site = new_site(owner: user)
+        block_api(site.team, Date.utc_today())
+        api_key = insert_api_key(unquote(key_type), user: user)
+
+        conn =
+          authorize(conn, api_key, api_context: :site, api_scope: "stats:read:*", site: site)
+
+        assert conn.halted
+
+        assert json_response(conn, 402)["error"] ==
+                 "Your team reached its monthly API request limit. Access comes back at the start of your next billing cycle. To get access sooner, please upgrade your plan or contact us."
+      end
+    end
+
+    test "halts a team-scoped key without a site", %{conn: conn} do
+      user = new_user()
+      {:ok, team} = Plausible.Teams.get_or_create(user)
+      api_key = insert(:api_key, user: user, team: team, scopes: ["sites:provision:*"])
+      block_api(team, Date.utc_today())
+
+      conn = authorize(conn, api_key, api_scope: "sites:provision:*")
+
+      assert conn.halted
+      assert json_response(conn, 402)["error"] =~ "monthly API request limit"
+    end
+
+    test "passes when the flag is off for the team", %{conn: conn} do
+      user = new_user()
+      site = new_site(owner: user)
+      block_api(site.team, Date.utc_today(), flag: false)
+      api_key = insert_api_key(:team_scope_api_key, user: user)
+
+      conn =
+        authorize(conn, api_key, api_context: :site, api_scope: "stats:read:*", site: site)
+
+      refute conn.halted
+    end
+
+    test "passes from the day after the last blocked day", %{conn: conn} do
+      user = new_user()
+      site = new_site(owner: user)
+      block_api(site.team, Date.add(Date.utc_today(), -1))
+      api_key = insert_api_key(:team_scope_api_key, user: user)
+
+      conn =
+        authorize(conn, api_key, api_context: :site, api_scope: "stats:read:*", site: site)
+
+      refute conn.halted
+    end
+
+    test "does not affect the dashboard API" do
+      user = new_user()
+      site = new_site(owner: user)
+      block_api(site.team, Date.utc_today())
+
+      {:ok, conn: conn} = log_in(%{user: user, conn: build_conn() |> prepare_conn()})
+
+      assert conn |> get("/api/stats/#{site.domain}/current-visitors") |> json_response(200)
+    end
+  end
+
+  defp block_api(team, blocked_until, opts \\ []) do
+    team |> Ecto.Changeset.change(api_blocked_until: blocked_until) |> Repo.update!()
+
+    if Keyword.get(opts, :flag, true) do
+      FunWithFlags.enable(:enforce_api_limits, for_actor: team)
+    end
+  end
+
   defp prepare_conn_for_auth(conn) do
     conn
     |> put_private(PlausibleWeb.FirstLaunchPlug, :skip)

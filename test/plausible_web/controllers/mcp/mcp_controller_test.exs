@@ -1176,6 +1176,77 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     end
   end
 
+  describe "monthly API block" do
+    setup [:insert_token]
+
+    test "refuses a tool call with a tool error", %{
+      team: team,
+      token: t
+    } do
+      block_api(team, Date.utc_today())
+
+      resp = call_list_sites(t)
+
+      assert resp["result"]["isError"] == true
+
+      assert resp["result"]["content"] == [
+               %{
+                 "type" => "text",
+                 "text" =>
+                   "Your team reached its monthly API request limit. Access comes back at the start of your next billing cycle. To get access sooner, please upgrade your plan or contact us."
+               }
+             ]
+    end
+
+    test "refuses a legacy tool call", %{team: team, token: t} do
+      block_api(team, Date.utc_today())
+
+      resp =
+        build_conn()
+        |> put_req_header("authorization", "Bearer " <> t)
+        |> put_req_header("mcp-protocol-version", "2025-11-25")
+        |> post("/mcp", %{
+          "jsonrpc" => "2.0",
+          "id" => 1,
+          "method" => "tools/call",
+          "params" => %{"name" => "list_sites", "arguments" => %{}}
+        })
+        |> json_response(200)
+
+      assert %{
+               "isError" => true,
+               "content" => [
+                 %{"text" => "Your team reached its monthly API request limit." <> _}
+               ]
+             } = resp["result"]
+    end
+
+    test "does not refuse tools/list", %{team: team, token: t} do
+      block_api(team, Date.utc_today())
+
+      conn =
+        build_conn()
+        |> put_req_header("authorization", "Bearer " <> t)
+        |> put_req_header("mcp-protocol-version", @version)
+        |> put_req_header("mcp-method", "tools/list")
+        |> post("/mcp", @tools_list_request)
+
+      assert %{"result" => %{"tools" => [_ | _]}} = json_response(conn, 200)
+    end
+
+    test "allows a tool call when the flag is off for the team", %{team: team, token: t} do
+      block_api(team, Date.utc_today(), flag: false)
+
+      assert call_list_sites(t)["result"]["isError"] == false
+    end
+
+    test "allows a tool call from the day after the last blocked day", %{team: team, token: t} do
+      block_api(team, Date.add(Date.utc_today(), -1))
+
+      assert call_list_sites(t)["result"]["isError"] == false
+    end
+  end
+
   describe "rate limiting (hourly)" do
     setup [:insert_token, :avoid_hour_change]
 
@@ -1738,6 +1809,14 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     insert(:oauth_grant, user: user, team: team, access_token: token)
 
     {:ok, token: token}
+  end
+
+  defp block_api(team, blocked_until, opts \\ []) do
+    team |> Ecto.Changeset.change(api_blocked_until: blocked_until) |> Plausible.Repo.update!()
+
+    if Keyword.get(opts, :flag, true) do
+      FunWithFlags.enable(:enforce_api_limits, for_actor: team)
+    end
   end
 
   defp avoid_hour_change(_context) do

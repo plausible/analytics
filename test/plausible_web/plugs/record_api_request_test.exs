@@ -327,6 +327,13 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
         assert [%Entry{status: 200}] = recorded_entries(team)
       end
 
+      test "for a team with a monthly API block", %{conn: conn, site: site, team: team} do
+        block_api(team)
+
+        assert conn |> get("/api/v1/stats/aggregate", v1_aggregate(site)) |> json_response(402)
+        assert recorded_entries(team) == []
+      end
+
       test "for the dashboard and the docs query", %{user: user, site: site, team: team} do
         {:ok, conn: conn} = log_in(%{user: user, conn: build_conn() |> prepare_conn()})
 
@@ -449,6 +456,18 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
                  recorded_entries(team)
       end
 
+      test "records no row for a tool call of a team with a monthly API block", %{
+        team: team,
+        token: token
+      } do
+        block_api(team)
+
+        conn = mcp_post(token, "tools/call", %{"name" => "list_sites", "arguments" => %{}})
+
+        assert json_response(conn, 200)["result"]["isError"] == true
+        assert recorded_entries(team) == []
+      end
+
       @tag :capture_log
       test "records no row for a rate-limited tool call", %{team: team, token: token} do
         team |> Ecto.Changeset.change(hourly_api_request_limit: 0) |> Repo.update!()
@@ -523,6 +542,11 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
             "io.modelcontextprotocol/clientCapabilities" => %{}
           })
       })
+    end
+
+    defp block_api(team) do
+      team |> Ecto.Changeset.change(api_blocked_until: Date.utc_today()) |> Repo.update!()
+      FunWithFlags.enable(:enforce_api_limits, for_actor: team)
     end
 
     defp api_conn(api_key) do

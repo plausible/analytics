@@ -335,6 +335,39 @@ defmodule Plausible.TeamsTest do
     end
   end
 
+  describe "api_blocked?/2" do
+    setup do
+      {:ok, team} = Teams.get_or_create(new_user())
+      FunWithFlags.enable(:enforce_api_limits, for_actor: team)
+      {:ok, team: team}
+    end
+
+    test "is false without a team" do
+      refute Teams.api_blocked?(nil, ~D[2026-12-07])
+    end
+
+    test "is false without a block", %{team: team} do
+      refute Teams.api_blocked?(%{team | api_blocked_until: nil}, ~D[2026-12-07])
+    end
+
+    test "is true through the last blocked day", %{team: team} do
+      team = %{team | api_blocked_until: ~D[2026-12-31]}
+
+      assert Teams.api_blocked?(team, ~D[2026-12-07])
+      assert Teams.api_blocked?(team, ~D[2026-12-31])
+    end
+
+    test "is false from the day after the last blocked day", %{team: team} do
+      refute Teams.api_blocked?(%{team | api_blocked_until: ~D[2026-12-31]}, ~D[2027-01-01])
+    end
+
+    test "is false when the flag is off for the team", %{team: team} do
+      FunWithFlags.disable(:enforce_api_limits, for_actor: team)
+
+      refute Teams.api_blocked?(%{team | api_blocked_until: ~D[2026-12-31]}, ~D[2026-12-07])
+    end
+  end
+
   describe "update_accept_traffic_until" do
     @describetag :ee_only
     test "update" do
