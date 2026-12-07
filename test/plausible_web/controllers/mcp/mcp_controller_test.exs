@@ -54,7 +54,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
 
       assert metadata == %{
                "resource" => ProtectedResources.get_resource_url(ProtectedResources.mcp()),
-               "authorization_servers" => [PlausibleWeb.Endpoint.url()],
+               "authorization_servers" => [Plausible.OAuth.issuer()],
                "scopes_supported" => ProtectedResources.mcp().scopes_supported,
                "bearer_methods_supported" => ["header"]
              }
