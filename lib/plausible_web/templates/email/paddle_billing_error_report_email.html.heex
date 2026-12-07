@@ -1,0 +1,51 @@
+<h1>Paddle Billing Event Error report</h1>
+<p>
+  <br /> Sentry trace: <a href={sentry_link(@trace_id)}>{@trace_id}</a>
+  <br />
+</p>
+
+<h2>Event ID:</h2>
+<pre>
+<%= @event_id %>
+</pre>
+
+<h2>Billing Subscription ID:</h2>
+<pre>
+<%= @billing_subscription_id %>
+</pre>
+
+<h2>Reason:</h2>
+
+<%= case @reason do %>
+  <% {:illegal_transition, :overwrites_live_subscription} -> %>
+    <p>
+      The customer started a new subscription in Paddle, but they already have an active
+      subscription with us. We kept the existing subscription. The new one is not linked
+      to their account. The customer may now pay for two subscriptions. Find out which
+      one they want. Cancel the other one in Paddle, and refund it if it was charged.
+    </p>
+  <% {:illegal_transition, :revives_replaced_subscription} -> %>
+    <p>
+      A subscription that the customer replaced earlier became active again in Paddle.
+      Their account uses the newer subscription, so we ignored the change.
+    </p>
+
+    <p>
+      Check the old subscription in Paddle. If it is active or was charged,
+      cancel it and refund the charge. The customer's plan in Plausible did not change.
+    </p>
+  <% {:illegal_transition, :reactivates_canceled_subscription} -> %>
+    <p>
+      A subscription that was cancelled became active again in Paddle. Plausible still
+      treats it as cancelled, so the customer may pay without getting access.
+    </p>
+
+    <p>
+      Ask the customer whether they meant to resubscribe. If they did, ask engineering
+      to restore the subscription. If they did not, cancel it in Paddle and refund any charge.
+    </p>
+  <% other -> %>
+    <pre><%= inspect(other) %></pre>
+<% end %>
+
+<br />
