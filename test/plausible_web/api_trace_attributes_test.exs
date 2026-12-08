@@ -39,6 +39,7 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       assert attributes["plausible.team.id"] == site.team_id
     end
 
+    @tag :capture_log
     test "does not trace the team of a site a legacy API key cannot access" do
       api_key = insert(:api_key, user: new_user())
       site = new_site()
@@ -48,6 +49,7 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       refute Map.has_key?(attributes, "plausible.team.id")
     end
 
+    @tag :capture_log
     test "traces the error code of a site the API key cannot access" do
       user = new_user()
       api_key = insert(:api_key, user: user, team: team_of(user))
@@ -66,6 +68,7 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       assert attributes["plausible.error.code"] == :site_not_found
     end
 
+    @tag :capture_log
     test "traces the tool of a request that fails authorization" do
       attributes =
         trace(fn ->
