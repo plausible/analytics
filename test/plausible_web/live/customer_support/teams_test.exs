@@ -55,6 +55,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert text =~ "Members (1/unlimited)"
       end
 
+      @tag :skip_extra_billing_run
       test "shows Classic next to the subscription status", %{conn: conn, user: user} do
         team = user |> subscribe_to_growth_plan() |> team_of()
 
@@ -78,6 +79,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         refute text =~ "(Classic)"
       end
 
+      @tag :skip_extra_billing_run
       test "shows Billing for a team whose Classic subscription was imported", %{
         conn: conn,
         user: user
@@ -97,6 +99,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         refute text =~ "(Classic)"
       end
 
+      @tag :skip_extra_billing_run
       test "links a Classic subscription to Paddle Classic", %{conn: conn, user: user} do
         team = user |> subscribe_to_growth_plan() |> team_of()
         subscription = Plausible.Teams.with_subscription(team).subscription
