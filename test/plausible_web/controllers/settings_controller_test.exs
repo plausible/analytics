@@ -505,6 +505,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       team_member_usage_text = text_of_element(html, "[data-test-id='team-member-usage']")
       assert team_member_usage_text =~ "/ Unlimited"
+      assert element_exists?(html, "#team-member-usage-row")
     end
 
     test "does not show invoice section for a free subscription", %{conn: conn, user: user} do

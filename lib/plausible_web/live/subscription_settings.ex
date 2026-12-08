@@ -158,10 +158,10 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
 
       <.tile docs="subscription-plans">
         <:title>
-          <a id="subscription">Monthly usage</a>
+          <a id="subscription">Pageview usage</a>
         </:title>
 
-        <div class="flex flex-col gap-12">
+        <div class="flex flex-col gap-8">
           <PlausibleWeb.Components.Billing.Notice.usage_notification
             :if={
               @notification_type in [
@@ -201,38 +201,22 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
             team={@current_team}
           />
           <div class="grid grid-cols-2 gap-8">
-            <div class="flex flex-col gap-3">
-              <PlausibleWeb.Components.Billing.usage_progress_bar
-                id="site-usage-row"
-                usage={@site_usage}
-                limit={@site_limit}
-              />
-              <div class="flex justify-between flex-wrap text-sm font-medium text-gray-900 dark:text-gray-100">
-                <span>Owned sites</span>
-                <span data-test-id="sites-usage">
-                  {PlausibleWeb.TextHelpers.number_format(@site_usage)}
-                  {if is_number(@site_limit),
-                    do: "/ #{PlausibleWeb.TextHelpers.number_format(@site_limit)}"}
-                  {if @site_limit == :unlimited, do: "/ Unlimited"}
-                </span>
-              </div>
-            </div>
-            <div class="flex flex-col gap-3">
-              <PlausibleWeb.Components.Billing.usage_progress_bar
-                id="team-member-usage-row"
-                usage={@team_member_usage}
-                limit={@team_member_limit}
-              />
-              <div class="flex justify-between flex-wrap text-sm font-medium text-gray-900 dark:text-gray-100">
-                <span>Team members</span>
-                <span data-test-id="team-member-usage">
-                  {PlausibleWeb.TextHelpers.number_format(@team_member_usage)}
-                  {if is_number(@team_member_limit),
-                    do: "/ #{PlausibleWeb.TextHelpers.number_format(@team_member_limit)}"}
-                  {if @team_member_limit == :unlimited, do: "/ Unlimited"}
-                </span>
-              </div>
-            </div>
+            <PlausibleWeb.Components.Billing.usage_item
+              progress_bar_id="site-usage-row"
+              usage={@site_usage}
+              limit={@site_limit}
+              value_test_id="sites-usage"
+            >
+              <:label>Owned sites</:label>
+            </PlausibleWeb.Components.Billing.usage_item>
+            <PlausibleWeb.Components.Billing.usage_item
+              progress_bar_id="team-member-usage-row"
+              usage={@team_member_usage}
+              limit={@team_member_limit}
+              value_test_id="team-member-usage"
+            >
+              <:label>Team members</:label>
+            </PlausibleWeb.Components.Billing.usage_item>
           </div>
         </div>
       </.tile>

@@ -59,7 +59,8 @@ defmodule PlausibleWeb.Components.Billing do
   def render_monthly_pageview_usage(%{usage: usage} = assigns)
       when is_map_key(usage, :last_30_days) do
     ~H"""
-    <.monthly_pageview_usage_breakdown
+    <.pageview_usage_period
+      label="Total billable pageviews"
       usage={@usage.last_30_days}
       limit={@limit}
       period={:last_30_days}
@@ -78,8 +79,9 @@ defmodule PlausibleWeb.Components.Billing do
     assigns = assign(assigns, :show_all, show_all)
 
     ~H"""
-    <div id="monthly_pageview_usage_container" class="flex flex-col gap-12 pb-2">
-      <.monthly_pageview_usage_breakdown
+    <div id="monthly_pageview_usage_container" class="flex flex-col gap-8">
+      <.pageview_usage_period
+        label={if @show_all, do: "Current cycle", else: "Total billable pageviews"}
         usage={@usage.current_cycle}
         limit={@limit}
         period={:current_cycle}
@@ -87,14 +89,16 @@ defmodule PlausibleWeb.Components.Billing do
         total_pageview_usage_domain={@total_pageview_usage_domain}
       />
       <%= if @show_all do %>
-        <.monthly_pageview_usage_breakdown
+        <.pageview_usage_period
+          label="Last cycle"
           usage={@usage.last_cycle}
           limit={@limit}
           period={:last_cycle}
           expanded={false}
           total_pageview_usage_domain={@total_pageview_usage_domain}
         />
-        <.monthly_pageview_usage_breakdown
+        <.pageview_usage_period
+          label="Cycle before last"
           usage={@usage.penultimate_cycle}
           limit={@limit}
           period={:penultimate_cycle}
@@ -106,64 +110,106 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  attr(:label, :string, required: true)
   attr(:usage, :map, required: true)
   attr(:limit, :any, required: true)
   attr(:period, :atom, required: true)
   attr(:expanded, :boolean, required: true)
   attr(:total_pageview_usage_domain, :string, default: nil)
 
-  defp monthly_pageview_usage_breakdown(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :total_link,
-        dashboard_url(
-          assigns.total_pageview_usage_domain,
-          assigns.usage.date_range
-        )
-      )
-
+  defp pageview_usage_period(assigns) do
     ~H"""
-    <div class="flex flex-col gap-3" x-data={"{ open: #{@expanded} }"}>
-      <div class="flex flex-col gap-2">
-        <p class="text-xs text-gray-600 dark:text-gray-400">
-          {PlausibleWeb.TextHelpers.format_date_range(@usage.date_range)}
-          <span :if={@period in [:current_cycle, :last_30_days]}>{cycle_label(@period)}</span>
-        </p>
-        <.usage_progress_bar
-          :if={@limit != :unlimited}
-          id={"total_pageviews_#{@period}"}
-          usage={@usage.total}
-          limit={@limit}
-        />
+    <.usage_item
+      progress_bar_id={"total_pageviews_#{@period}"}
+      usage={@usage.total}
+      limit={if @limit != :unlimited, do: @limit}
+    >
+      <:label>
+        {@label}
+        <.tooltip :if={@total_pageview_usage_domain} centered?={true}>
+          <:tooltip_content>View billing period in dashboard</:tooltip_content>
+          <.link
+            href={dashboard_url(@total_pageview_usage_domain, @usage.date_range)}
+            class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
+            data-test-id="total-pageviews-dashboard-link"
+          >
+            <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
+          </.link>
+        </.tooltip>
+      </:label>
+      <.pageview_usage_breakdown
+        open={@expanded}
+        usage={@usage}
+        period={@period}
+        period_label={pageview_period_label(@period, @usage.date_range)}
+      />
+    </.usage_item>
+    """
+  end
+
+  attr :progress_bar_id, :string, required: true
+  attr :usage, :integer, required: true
+
+  attr :limit, :any,
+    required: true,
+    doc: "An integer, `:unlimited`, or `nil` to show the usage alone, with no progress bar"
+
+  attr :value_test_id, :string, default: nil
+  slot :label, required: true
+  slot :inner_block
+
+  def usage_item(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2 min-w-0">
+      <div class="flex justify-between items-baseline flex-wrap gap-x-3 text-sm font-medium text-gray-900 dark:text-gray-100">
+        <span class="flex items-center gap-1">{render_slot(@label)}</span>
+        <span data-test-id={@value_test_id}>
+          {PlausibleWeb.TextHelpers.number_format(@usage)}
+          <span :if={@limit} class="font-normal text-gray-500 dark:text-gray-400">
+            / {if @limit == :unlimited,
+              do: "Unlimited",
+              else: PlausibleWeb.TextHelpers.number_format(@limit)}
+          </span>
+        </span>
       </div>
-      <button
-        class="flex justify-between items-center flex-wrap w-full text-left"
-        x-on:click="open = !open"
-      >
-        <span class="flex items-center gap-1 text-sm font-medium text-gray-900 dark:text-gray-100">
-          <Heroicons.chevron_right
+      <.usage_progress_bar
+        :if={@limit}
+        id={@progress_bar_id}
+        usage={@usage}
+        limit={@limit}
+      />
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  attr :open, :boolean, required: true
+  attr :usage, :map, required: true
+  attr :period, :atom, required: true
+  attr :period_label, :string, required: true
+
+  defp pageview_usage_breakdown(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" x-data={"{ open: #{@open} }"}>
+      <div class="flex justify-between items-center flex-wrap gap-x-3 gap-y-1 text-xs">
+        <p class="text-gray-600 dark:text-gray-400">{@period_label}</p>
+        <button
+          type="button"
+          class="flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+          x-on:click="open = !open"
+          aria-expanded={to_string(@open)}
+          x-bind:aria-expanded="open"
+        >
+          <span x-text="open ? 'Hide breakdown' : 'Show breakdown'">
+            {if @open, do: "Hide breakdown", else: "Show breakdown"}
+          </span>
+          <Heroicons.chevron_down
             mini
-            class="size-4 transition-transform"
-            x-bind:class="open ? 'rotate-90' : ''"
-          /> Total billable pageviews
-          <.tooltip :if={@total_link} centered?={true}>
-            <:tooltip_content>View billing period in dashboard</:tooltip_content>
-            <.link
-              href={@total_link}
-              class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
-              data-test-id="total-pageviews-dashboard-link"
-              x-on:click.stop
-            >
-              <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
-            </.link>
-          </.tooltip>
-        </span>
-        <span class="ml-5 text-sm font-medium text-gray-900 dark:text-gray-100">
-          {PlausibleWeb.TextHelpers.number_format(@usage.total)}
-          {if is_number(@limit), do: "/ #{PlausibleWeb.TextHelpers.number_format(@limit)}"}
-        </span>
-      </button>
+            class="size-3.5 transition-transform"
+            x-bind:class="open ? 'rotate-180' : ''"
+          />
+        </button>
+      </div>
       <div x-show="open" class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100">
         <.pageview_usage_row
           id={"pageviews_#{@period}"}
@@ -231,8 +277,17 @@ defmodule PlausibleWeb.Components.Billing do
       "?period=custom&from=#{Date.to_iso8601(date_range.first)}&to=#{Date.to_iso8601(date_range.last)}"
   end
 
-  defp cycle_label(:current_cycle), do: "(current cycle)"
-  defp cycle_label(:last_30_days), do: "(last 30 days)"
+  defp pageview_period_label(:current_cycle, date_range) do
+    resets_on = date_range.last |> Date.add(1) |> Calendar.strftime("%b %-d")
+
+    "Resets #{resets_on} · #{PlausibleWeb.TextHelpers.format_date_range(date_range)}"
+  end
+
+  defp pageview_period_label(:last_30_days, date_range),
+    do: "#{PlausibleWeb.TextHelpers.format_date_range(date_range)} (last 30 days)"
+
+  defp pageview_period_label(_past_cycle, date_range),
+    do: PlausibleWeb.TextHelpers.format_date_range(date_range)
 
   @doc """
   Renders a color-coded progress bar based on usage percentage.
