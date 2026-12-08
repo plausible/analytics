@@ -7,7 +7,7 @@ defmodule Plausible.Billing.PaddleClassic.WebhooksTest do
   alias Plausible.Billing.Subscription
   alias Plausible.Repo
 
-  @subscription_id "subscription-123"
+  @subscription_id "paddle-sub-123"
   @plan_id_10k "654177"
   @plan_id_100k "654178"
 
@@ -168,7 +168,7 @@ defmodule Plausible.Billing.PaddleClassic.WebhooksTest do
       assert [report] = Sentry.Test.pop_sentry_reports()
 
       assert report.message.formatted =~
-               "Duplicate subscription_created webhook for paddle_subscription_id=subscription-123"
+               "Duplicate subscription_created webhook for paddle_subscription_id=paddle-sub-123"
 
       assert report.extra.paddle_subscription_id == @subscription_id
       assert report.extra.team_id == team.id
