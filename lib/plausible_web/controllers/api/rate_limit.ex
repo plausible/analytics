@@ -35,6 +35,18 @@ defmodule PlausibleWeb.Api.RateLimit do
     end
   end
 
+  @doc """
+  Returns the time until the hourly limit resets, e.g. "12 minutes". The
+  hourly limit resets at the start of each UTC hour.
+  """
+  @spec time_to_hourly_reset() :: String.t()
+  def time_to_hourly_reset() do
+    case 60 - DateTime.utc_now().minute do
+      1 -> "1 minute"
+      minutes -> "#{minutes} minutes"
+    end
+  end
+
   defp check_hourly(limit_key, hourly_limit) do
     case Plausible.RateLimit.check_rate(limit_key, to_timeout(hour: 1), hourly_limit) do
       {:allow, _} -> :ok

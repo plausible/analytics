@@ -44,18 +44,11 @@ defmodule PlausibleWeb.MCP.RateLimit do
 
   defp message(:rate_limit_hourly, hourly_limit) do
     "Your team reached its hourly request limit (#{hourly_limit} per hour). " <>
-      "The limit resets in #{minutes_to_next_full_hour()}."
+      "The limit resets in #{ApiRateLimit.time_to_hourly_reset()}."
   end
 
   defp message(:rate_limit_burst, _hourly_limit) do
     "Too many requests in a short time. The limit is #{ApiRateLimit.burst_request_limit()} " <>
       "per #{ApiRateLimit.burst_period_seconds()} seconds. Try again in a few seconds."
-  end
-
-  defp minutes_to_next_full_hour() do
-    case 60 - DateTime.utc_now().minute do
-      1 -> "1 minute"
-      minutes -> "#{minutes} minutes"
-    end
   end
 end

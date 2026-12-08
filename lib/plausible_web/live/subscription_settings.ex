@@ -52,6 +52,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         |> assign(:team_member_usage, team_member_usage)
         |> assign(:notification_type, notification_type)
         |> assign(:total_pageview_usage_domain, total_pageview_usage_domain)
+        |> assign(:api_requests, api_requests(team))
 
       {:ok, socket}
     end
@@ -221,6 +222,21 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         </div>
       </.tile>
 
+      <.tile :if={@api_requests} docs="data-access">
+        <:title>API and MCP usage</:title>
+
+        <PlausibleWeb.Components.Billing.usage_item
+          progress_bar_id="api-request-usage-row"
+          usage={@api_requests.usage}
+          limit={@api_requests.limit}
+        >
+          <:label>Requests this hour</:label>
+          <p class="text-xs text-gray-500 dark:text-gray-400">
+            Resets in {PlausibleWeb.Api.RateLimit.time_to_hourly_reset()}
+          </p>
+        </PlausibleWeb.Components.Billing.usage_item>
+      </.tile>
+
       <.tile :if={@subscription} docs="download-invoices">
         <:title>
           <a id="invoices">Invoices</a>
@@ -291,6 +307,15 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
   end
 
   on_ee do
+    defp api_requests(team) do
+      if team && FunWithFlags.enabled?(:display_api_usage, for: team) do
+        %{
+          usage: Plausible.ApiRequestLog.billable_requests_this_hour(team),
+          limit: Teams.Billing.mcp_hourly_request_limit(team)
+        }
+      end
+    end
+
     defp consolidated_view_domain(team) do
       view = Plausible.ConsolidatedView.get(team)
 
@@ -298,5 +323,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         view.domain
       end
     end
+  else
+    defp api_requests(_team), do: nil
   end
 end
