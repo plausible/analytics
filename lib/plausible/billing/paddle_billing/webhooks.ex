@@ -18,7 +18,10 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       subscription. Linking the team to the Paddle customer makes the Billing
       subscription the team's subscription. Paddle cancels the Classic
       subscription silently, without a webhook, so it is marked as deleted
-      here, without a cancellation email. It stays as history.
+      here, without a cancellation email. It stays as history. A team with
+      no or more than one Classic subscription fails the event, is reported
+      to Sentry and the bug report email, and waits for customer support.
+      Paddle retries the event in the meantime.
     * A team keeps one subscription row. When the team subscribes again after a
       cancellation, the new subscription replaces the row. Later cancellation
       events of the replaced subscription are only recorded.
@@ -73,33 +76,19 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
       {:error, {:illegal_transition, _} = reason} ->
         record_failure(event, reason)
+        report_error("Illegal Paddle Billing subscription transition", event, reason)
+        {:ok, :rejected}
 
-        event_id = event["event_id"]
-        billing_subscription_id = get_in(event, ["data", "id"])
+      {:error, {:unexpected_classic_subscriptions, _} = reason} = error ->
+        record_failure(event, reason)
 
-        Sentry.capture_message("Illegal Paddle Billing subscription transition",
-          extra: %{
-            reason: inspect(reason),
-            event_id: event_id,
-            billing_subscription_id: billing_subscription_id
-          }
+        report_error(
+          "Team of the imported subscription doesn't have exactly one Classic subscription",
+          event,
+          reason
         )
 
-        if Application.get_env(:plausible, :environment) == "prod" do
-          {trace_id, _} = Sentry.get_last_event_id_and_source()
-
-          email =
-            PlausibleWeb.Email.paddle_billing_error_report(
-              trace_id,
-              event_id,
-              billing_subscription_id,
-              reason
-            )
-
-          Plausible.Mailer.send(email)
-        end
-
-        {:ok, :rejected}
+        error
 
       {:error, reason} = error ->
         record_failure(event, reason)
@@ -107,6 +96,31 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
       other ->
         other
+    end
+  end
+
+  defp report_error(message, event, reason) do
+    event_id = event["event_id"]
+    billing_subscription_id = get_in(event, ["data", "id"])
+
+    Sentry.capture_message(message,
+      extra: %{
+        reason: inspect(reason),
+        event_id: event_id,
+        billing_subscription_id: billing_subscription_id
+      }
+    )
+
+    if Application.get_env(:plausible, :environment) == "prod" do
+      {trace_id, _} = Sentry.get_last_event_id_and_source()
+
+      trace_id
+      |> PlausibleWeb.Email.paddle_billing_error_report(
+        event_id,
+        billing_subscription_id,
+        reason
+      )
+      |> Plausible.Mailer.send()
     end
   end
 
@@ -358,17 +372,17 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   end
 
   defp apply_subscription(kind, existing, team, attrs) do
-    link_customer(team, attrs.billing_customer_id)
+    with :ok <- maybe_cancel_classic_subscription(kind, team) do
+      link_customer(team, attrs.billing_customer_id)
 
-    if kind == :imported, do: cancel_classic_subscriptions(team)
+      subscription = upsert_subscription(kind, existing, team, attrs)
 
-    subscription = upsert_subscription(kind, existing, team, attrs)
+      subscription
+      |> SubscriptionState.apply_subscription_state()
+      |> maybe_notify_cancellation(kind, existing, subscription)
 
-    subscription
-    |> SubscriptionState.apply_subscription_state()
-    |> maybe_notify_cancellation(kind, existing, subscription)
-
-    {:ok, :applied}
+      {:ok, :applied}
+    end
   end
 
   defp link_customer(team, customer_id) do
@@ -377,12 +391,26 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     )
   end
 
-  # Paddle cancels the Classic subscription silently on import, without a webhook
-  defp cancel_classic_subscriptions(team) do
-    Repo.update_all(from(s in PaddleClassic.Subscription, where: s.team_id == ^team.id),
-      set: [status: Status.deleted(), updated_at: NaiveDateTime.utc_now(:second)]
-    )
+  # Paddle cancels the Classic subscription silently on import, without a webhook.
+  # Any other number of Classic subscriptions than one must be settled by customer
+  # support first. Until then the event fails and Paddle retries it.
+  defp maybe_cancel_classic_subscription(:imported, team) do
+    query = from(s in PaddleClassic.Subscription, where: s.team_id == ^team.id)
+
+    case Repo.aggregate(query, :count) do
+      1 ->
+        Repo.update_all(query,
+          set: [status: Status.deleted(), updated_at: NaiveDateTime.utc_now(:second)]
+        )
+
+        :ok
+
+      count ->
+        {:error, {:unexpected_classic_subscriptions, %{team_id: team.id, count: count}}}
+    end
   end
+
+  defp maybe_cancel_classic_subscription(_kind, _team), do: :ok
 
   defp upsert_subscription(kind, _existing, team, attrs) when kind in [:created, :imported] do
     %Subscription{team_id: team.id}

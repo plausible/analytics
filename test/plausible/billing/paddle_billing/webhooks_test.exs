@@ -842,6 +842,60 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
 
       assert Repo.reload!(classic).status == Status.active()
     end
+
+    test "fails when the team has more than one Classic subscription, until it's settled", %{
+      team: team,
+      classic: classic
+    } do
+      Plausible.Test.Support.Sentry.setup(self())
+      other_classic = insert(:subscription, team: team)
+      event = imported_event(classic.paddle_subscription_id)
+
+      reason = {:unexpected_classic_subscriptions, %{team_id: team.id, count: 2}}
+
+      assert {:error, ^reason} = Webhooks.subscription_imported(event)
+
+      assert Repo.reload!(team).billing_customer_id == nil
+      refute Repo.exists?(Plausible.Billing.PaddleBilling.Subscription)
+      refute Repo.exists?(SubscriptionEvent)
+      assert Repo.reload!(classic).status == Status.active()
+      assert Repo.reload!(other_classic).status == Status.active()
+
+      assert [%WebhookFailure{error: error}] = Repo.all(WebhookFailure)
+      assert error == inspect(reason)
+
+      assert [report] = Sentry.Test.pop_sentry_reports()
+
+      assert report.message.formatted ==
+               "Team of the imported subscription doesn't have exactly one Classic subscription"
+
+      Repo.delete!(other_classic)
+
+      assert {:ok, :applied} = Webhooks.subscription_imported(event)
+      assert Repo.reload!(classic).status == Status.deleted()
+    end
+
+    test "reports more than one Classic subscription via internal email in prod", %{
+      team: team,
+      classic: classic
+    } do
+      patch_env(:environment, "prod")
+      insert(:subscription, team: team)
+
+      assert {:error, _} = imported(classic.paddle_subscription_id)
+
+      {trace_id, _} = Sentry.get_last_event_id_and_source()
+
+      assert_delivered_email_matches(%{
+        to: [nil: "bugs@plausible.io"],
+        subject: "Failed Paddle Billing event Sentry Trace " <> subject_trace_id,
+        html_body: html_body
+      })
+
+      assert subject_trace_id == trace_id
+      assert html_body =~ "team #{team.id}"
+      assert html_body =~ "The team has 2 Classic subscriptions"
+    end
   end
 
   describe "locking" do
