@@ -364,6 +364,12 @@ defmodule Plausible.Billing.PaddleBilling.Api do
       else: "https://api.paddle.com"
   end
 
+  def vendors_domain() do
+    if PaddleBilling.sandbox_mode?(),
+      do: "https://sandbox-vendors.paddle.com",
+      else: "https://vendors.paddle.com"
+  end
+
   defp req_headers() do
     config = get_config()
     api_key = Keyword.fetch!(config, :api_key)
