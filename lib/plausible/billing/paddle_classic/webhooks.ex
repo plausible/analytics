@@ -3,6 +3,9 @@ defmodule Plausible.Billing.PaddleClassic.Webhooks do
   Handles Paddle Classic webhook alerts: parses the payloads into subscription
   attributes and hands them to `Plausible.Billing.SubscriptionState`.
 
+  Teams moved to Paddle Billing are skipped: Paddle cancels their Classic
+  subscription silently on import, and Billing owns their state.
+
   To be deleted after the Paddle Billing migration.
   """
   use Plausible.Repo
@@ -38,17 +41,24 @@ defmodule Plausible.Billing.PaddleClassic.Webhooks do
   defp handle_subscription_created(params) do
     team = get_team!(params)
 
-    subscription_params =
-      params
-      |> format_subscription()
-      |> add_last_bill_date(params)
+    if on_classic?(team) do
+      subscription_params =
+        params
+        |> format_subscription()
+        |> add_last_bill_date(params)
 
-    SubscriptionState.create(team, subscription_params)
+      SubscriptionState.create(team, subscription_params)
+    else
+      report_ignored(
+        "Ignored an attempt to create a Paddle Classic subscription for a team on Paddle Billing",
+        team,
+        params
+      )
+    end
   end
 
   defp handle_subscription_updated(params) do
-    subscription =
-      Repo.get_by(PaddleClassic.Subscription, paddle_subscription_id: params["subscription_id"])
+    subscription = get_classic_subscription(params)
 
     # In a situation where the subscription is paused and a payment succeeds, we
     # get notified of two "subscription_updated" webhook alerts from Paddle at the
@@ -71,19 +81,13 @@ defmodule Plausible.Billing.PaddleClassic.Webhooks do
   end
 
   defp handle_subscription_cancelled(params) do
-    subscription =
-      Repo.get_by(PaddleClassic.Subscription, paddle_subscription_id: params["subscription_id"])
-
-    if subscription do
+    if subscription = get_classic_subscription(params) do
       SubscriptionState.cancel(subscription, %{status: params["status"]})
     end
   end
 
   defp handle_subscription_payment_succeeded(params) do
-    subscription =
-      Repo.get_by(PaddleClassic.Subscription, paddle_subscription_id: params["subscription_id"])
-
-    if subscription do
+    if subscription = get_classic_subscription(params) do
       {:ok, api_subscription} =
         PaddleClassic.api().get_subscription(subscription.paddle_subscription_id)
 
@@ -97,6 +101,42 @@ defmodule Plausible.Billing.PaddleClassic.Webhooks do
       })
     end
   end
+
+  defp get_classic_subscription(params) do
+    subscription =
+      PaddleClassic.Subscription
+      |> Repo.get_by(paddle_subscription_id: params["subscription_id"])
+      |> Repo.preload(:team)
+
+    cond do
+      is_nil(subscription) ->
+        nil
+
+      on_classic?(subscription.team) ->
+        subscription
+
+      true ->
+        report_ignored(
+          "Ignored a Paddle Classic #{params["alert_name"]} for a team on Paddle Billing",
+          subscription.team,
+          params
+        )
+    end
+  end
+
+  defp report_ignored(message, team, params) do
+    Sentry.capture_message(message,
+      extra: %{
+        team_id: team.id,
+        paddle_subscription_id: params["subscription_id"],
+        billing_customer_id: team.billing_customer_id
+      }
+    )
+
+    nil
+  end
+
+  defp on_classic?(team), do: is_nil(team.billing_customer_id)
 
   defp get_team!(%{"passthrough" => passthrough}) do
     case parse_passthrough!(passthrough) do

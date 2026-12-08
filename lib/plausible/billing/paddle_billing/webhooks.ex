@@ -16,7 +16,9 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       Paddle imports a Classic subscription. `import_meta.external_id` is the
       Classic subscription id, and the team is the one of that Classic
       subscription. Linking the team to the Paddle customer makes the Billing
-      subscription the team's subscription. The Classic one stays as history.
+      subscription the team's subscription. Paddle cancels the Classic
+      subscription silently, without a webhook, so it is marked as deleted
+      here, without a cancellation email. It stays as history.
     * A team keeps one subscription row. When the team subscribes again after a
       cancellation, the new subscription replaces the row. Later cancellation
       events of the replaced subscription are only recorded.
@@ -358,6 +360,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   defp apply_subscription(kind, existing, team, attrs) do
     link_customer(team, attrs.billing_customer_id)
 
+    if kind == :imported, do: cancel_classic_subscriptions(team)
+
     subscription = upsert_subscription(kind, existing, team, attrs)
 
     subscription
@@ -370,6 +374,13 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   defp link_customer(team, customer_id) do
     Repo.update_all(from(t in Teams.Team, where: t.id == ^team.id),
       set: [billing_customer_id: customer_id]
+    )
+  end
+
+  # Paddle cancels the Classic subscription silently on import, without a webhook
+  defp cancel_classic_subscriptions(team) do
+    Repo.update_all(from(s in PaddleClassic.Subscription, where: s.team_id == ^team.id),
+      set: [status: Status.deleted(), updated_at: NaiveDateTime.utc_now(:second)]
     )
   end
 

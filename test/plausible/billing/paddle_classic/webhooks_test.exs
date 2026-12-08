@@ -3,6 +3,7 @@ defmodule Plausible.Billing.PaddleClassic.WebhooksTest do
   @moduletag :skip_extra_billing_run
   use Bamboo.Test, shared: true
   require Plausible.Billing.Subscription.Status
+  alias Plausible.Billing.PaddleClassic
   alias Plausible.Billing.PaddleClassic.Webhooks
   alias Plausible.Billing.Subscription
   alias Plausible.Repo
@@ -579,6 +580,111 @@ defmodule Plausible.Billing.PaddleClassic.WebhooksTest do
       })
 
       assert Repo.reload!(schedule).status == :cancelled
+    end
+  end
+
+  describe "teams on Paddle Billing already" do
+    setup do
+      user = new_user() |> subscribe_to_growth_plan()
+      team = team_of(user)
+
+      Repo.update_all(from(t in Plausible.Teams.Team, where: t.id == ^team.id),
+        set: [billing_customer_id: "ctm_123"]
+      )
+
+      classic = Repo.get_by!(PaddleClassic.Subscription, team_id: team.id)
+
+      Plausible.Test.Support.Sentry.setup(self())
+
+      {:ok, user: user, team: Repo.reload!(team), classic: classic}
+    end
+
+    test "subscription_created doesn't store a Classic subscription and reports it", %{
+      user: user,
+      team: team
+    } do
+      assert {:ok, nil} =
+               @subscription_created_params
+               |> Map.merge(%{
+                 "subscription_id" => "subscription-new",
+                 "passthrough" => "ee:true;user:#{user.id};team:#{team.id}"
+               })
+               |> Webhooks.subscription_created()
+
+      refute Repo.get_by(PaddleClassic.Subscription, paddle_subscription_id: "subscription-new")
+
+      assert [report] = Sentry.Test.pop_sentry_reports()
+
+      assert report.message.formatted ==
+               "Ignored an attempt to create a Paddle Classic subscription for a team on Paddle Billing"
+
+      assert report.extra == %{
+               team_id: team.id,
+               paddle_subscription_id: "subscription-new",
+               billing_customer_id: "ctm_123"
+             }
+    end
+
+    test "subscription_updated doesn't change the Classic subscription and reports it", %{
+      user: user,
+      team: team,
+      classic: classic
+    } do
+      assert {:ok, nil} =
+               @subscription_updated_params
+               |> Map.merge(%{
+                 "subscription_id" => classic.paddle_subscription_id,
+                 "passthrough" => "ee:true;user:#{user.id};team:#{team.id}",
+                 "status" => "past_due"
+               })
+               |> Webhooks.subscription_updated()
+
+      assert Repo.reload!(classic) == classic
+      assert_ignored_reported("subscription_updated", team, classic)
+    end
+
+    test "subscription_cancelled doesn't cancel, sends no email and reports it", %{
+      team: team,
+      classic: classic
+    } do
+      assert {:ok, nil} =
+               Webhooks.subscription_cancelled(%{
+                 "alert_name" => "subscription_cancelled",
+                 "subscription_id" => classic.paddle_subscription_id,
+                 "status" => "deleted"
+               })
+
+      assert Repo.reload!(classic) == classic
+      assert_no_emails_delivered()
+      assert_ignored_reported("subscription_cancelled", team, classic)
+    end
+
+    test "subscription_payment_succeeded doesn't record the payment and reports it", %{
+      team: team,
+      classic: classic
+    } do
+      assert {:ok, nil} =
+               Webhooks.subscription_payment_succeeded(%{
+                 "alert_name" => "subscription_payment_succeeded",
+                 "subscription_id" => classic.paddle_subscription_id
+               })
+
+      assert Repo.reload!(classic) == classic
+      assert Repo.reload!(team).accept_traffic_until == team.accept_traffic_until
+      assert_ignored_reported("subscription_payment_succeeded", team, classic)
+    end
+
+    defp assert_ignored_reported(alert_name, team, classic) do
+      assert [report] = Sentry.Test.pop_sentry_reports()
+
+      assert report.message.formatted ==
+               "Ignored a Paddle Classic #{alert_name} for a team on Paddle Billing"
+
+      assert report.extra == %{
+               team_id: team.id,
+               paddle_subscription_id: classic.paddle_subscription_id,
+               billing_customer_id: "ctm_123"
+             }
     end
   end
 end

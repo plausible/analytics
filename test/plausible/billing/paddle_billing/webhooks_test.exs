@@ -734,8 +734,26 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
                status: Status.active(),
                next_bill_date: ~D[2026-12-10]
              } = team.subscription
+    end
 
-      assert Repo.reload(classic)
+    test "marks the imported Classic subscription as deleted and keeps it as history", %{
+      classic: classic
+    } do
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+
+      assert %{status: Status.deleted(), next_bill_date: next_bill_date} =
+               Repo.reload!(classic)
+
+      assert next_bill_date == classic.next_bill_date
+    end
+
+    test "doesn't touch the Classic subscription of another team", %{classic: classic} do
+      {:ok, other_team} = Teams.get_or_create(new_user())
+      other_classic = insert(:subscription, team: other_team)
+
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+
+      assert Repo.reload!(other_classic).status == Status.active()
     end
 
     test "imports paused and past due subscriptions" do
@@ -821,6 +839,8 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
 
       assert Teams.with_subscription(team).subscription.billing_subscription_id ==
                @subscription_id
+
+      assert Repo.reload!(classic).status == Status.active()
     end
   end
 
