@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - Added light-mode support to tooltips
 - Added the ability to remove yourself as a guest member via Account Settings
 - Create a new team from any team in the team switcher, and choose to move My Personal Sites into it or start with an empty team
+- Add `API_KEY_HASH_SECRET` env var for hashing API keys, which defaults to `SECRET_KEY_BASE`
 
 ### Removed
 
