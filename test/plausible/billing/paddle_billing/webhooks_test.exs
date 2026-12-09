@@ -709,6 +709,195 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
     end
   end
 
+  describe "subscription.imported" do
+    @describetag :skip_extra_billing_run
+
+    setup %{team: team} do
+      classic = insert(:subscription, team: team, paddle_subscription_id: "1234567")
+      {:ok, classic: classic}
+    end
+
+    test "stores the subscription for the team of the imported Classic subscription", %{
+      team: team,
+      classic: classic
+    } do
+      assert Teams.with_subscription(team).subscription.type == :classic
+
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+
+      team = Teams.with_subscription(Repo.reload!(team))
+      assert team.billing_customer_id == @customer_id
+
+      assert %{
+               type: :billing,
+               billing_subscription_id: @subscription_id,
+               status: Status.active(),
+               next_bill_date: ~D[2026-12-10]
+             } = team.subscription
+    end
+
+    test "marks the imported Classic subscription as deleted and keeps it as history", %{
+      classic: classic
+    } do
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+
+      assert %{status: Status.deleted(), next_bill_date: next_bill_date} =
+               Repo.reload!(classic)
+
+      assert next_bill_date == classic.next_bill_date
+    end
+
+    test "doesn't touch the Classic subscription of another team", %{classic: classic} do
+      {:ok, other_team} = Teams.get_or_create(new_user())
+      other_classic = insert(:subscription, team: other_team)
+
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+
+      assert Repo.reload!(other_classic).status == Status.active()
+    end
+
+    test "imports paused and past due subscriptions" do
+      for status <- ~w(paused past_due) do
+        {:ok, team} = Teams.get_or_create(new_user())
+        classic = insert(:subscription, team: team)
+
+        assert {:ok, :applied} =
+                 imported(classic.paddle_subscription_id, id: "sub_#{status}", status: status)
+
+        assert Teams.with_subscription(team).subscription.status ==
+                 String.to_existing_atom(status)
+      end
+    end
+
+    test "records the event with its payload", %{team: team, classic: classic} do
+      event = imported_event(classic.paddle_subscription_id)
+
+      assert {:ok, :applied} = Webhooks.subscription_imported(event)
+
+      assert %{team_id: team_id, original_event_type: :"subscription.imported"} =
+               Repo.one!(SubscriptionEvent)
+
+      assert team_id == team.id
+    end
+
+    test "ignores a duplicate delivery", %{classic: classic} do
+      event = imported_event(classic.paddle_subscription_id)
+
+      assert {:ok, :applied} = Webhooks.subscription_imported(event)
+      assert {:ok, :duplicate} = Webhooks.subscription_imported(event)
+    end
+
+    test "lets subscription.updated apply to the imported subscription", %{
+      team: team,
+      classic: classic
+    } do
+      imported(classic.paddle_subscription_id)
+
+      assert {:ok, :applied} =
+               updated(occurred_at: "2026-11-11T10:00:00.000000Z", status: "past_due")
+
+      assert Teams.with_subscription(team).subscription.status == Status.past_due()
+    end
+
+    test "sends no emails", %{classic: classic} do
+      imported(classic.paddle_subscription_id)
+
+      assert_no_emails_delivered()
+    end
+
+    test "takes a lock on the team", %{classic: classic} do
+      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+      assert advisory_locks() == 1
+    end
+
+    test "rejects an unknown Classic subscription and keeps the event" do
+      assert {:error, :classic_subscription_not_found} = imported("999999")
+
+      assert [%{error: error}] = Repo.all(WebhookFailure)
+      assert error == inspect(:classic_subscription_not_found)
+      refute Repo.exists?(Plausible.Billing.PaddleBilling.Subscription)
+    end
+
+    test "rejects an event without the Classic subscription id" do
+      for import_meta <- [nil, %{"imported_from" => "paddle_classic"}] do
+        event = subscription_event("subscription.imported", data: %{import_meta: import_meta})
+
+        assert {:error, :invalid_import_meta} = Webhooks.subscription_imported(event)
+      end
+
+      refute Repo.exists?(Plausible.Billing.PaddleBilling.Subscription)
+    end
+
+    test "doesn't replace a live Billing subscription of the team", %{
+      team: team,
+      classic: classic
+    } do
+      Plausible.Test.Support.Sentry.setup(self())
+      created(team)
+
+      assert {:ok, :rejected} = imported(classic.paddle_subscription_id, id: "sub_imported")
+
+      assert Teams.with_subscription(team).subscription.billing_subscription_id ==
+               @subscription_id
+
+      assert Repo.reload!(classic).status == Status.active()
+    end
+
+    test "fails when the team has more than one Classic subscription, until it's settled", %{
+      team: team,
+      classic: classic
+    } do
+      Plausible.Test.Support.Sentry.setup(self())
+      other_classic = insert(:subscription, team: team)
+      event = imported_event(classic.paddle_subscription_id)
+
+      reason = {:unexpected_classic_subscriptions, %{team_id: team.id, count: 2}}
+
+      assert {:error, ^reason} = Webhooks.subscription_imported(event)
+
+      assert Repo.reload!(team).billing_customer_id == nil
+      refute Repo.exists?(Plausible.Billing.PaddleBilling.Subscription)
+      refute Repo.exists?(SubscriptionEvent)
+      assert Repo.reload!(classic).status == Status.active()
+      assert Repo.reload!(other_classic).status == Status.active()
+
+      assert [%WebhookFailure{error: error}] = Repo.all(WebhookFailure)
+      assert error == inspect(reason)
+
+      assert [report] = Sentry.Test.pop_sentry_reports()
+
+      assert report.message.formatted ==
+               "Team of the imported subscription doesn't have exactly one Classic subscription"
+
+      Repo.delete!(other_classic)
+
+      assert {:ok, :applied} = Webhooks.subscription_imported(event)
+      assert Repo.reload!(classic).status == Status.deleted()
+    end
+
+    test "reports more than one Classic subscription via internal email in prod", %{
+      team: team,
+      classic: classic
+    } do
+      patch_env(:environment, "prod")
+      insert(:subscription, team: team)
+
+      assert {:error, _} = imported(classic.paddle_subscription_id)
+
+      {trace_id, _} = Sentry.get_last_event_id_and_source()
+
+      assert_delivered_email_matches(%{
+        to: [nil: "bugs@plausible.io"],
+        subject: "Failed Paddle Billing event Sentry Trace " <> subject_trace_id,
+        html_body: html_body
+      })
+
+      assert subject_trace_id == trace_id
+      assert html_body =~ "team #{team.id}"
+      assert html_body =~ "The team has 2 Classic subscriptions"
+    end
+  end
+
   describe "locking" do
     test "events of a team share one lock, whatever their subscription", %{team: team} do
       assert advisory_locks() == 0
@@ -778,6 +967,19 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
     "subscription.created"
     |> subscription_event(event_overrides(occurred_at, data))
     |> Webhooks.subscription_created()
+  end
+
+  defp imported(classic_id, data \\ []) do
+    classic_id
+    |> imported_event(data)
+    |> Webhooks.subscription_imported()
+  end
+
+  defp imported_event(classic_id, data \\ []) do
+    import_meta = %{"external_id" => classic_id, "imported_from" => "paddle_classic"}
+    data = data |> Map.new() |> Map.put(:import_meta, import_meta)
+
+    subscription_event("subscription.imported", data: data)
   end
 
   defp updated(data) do

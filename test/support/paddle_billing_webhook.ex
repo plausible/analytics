@@ -2,8 +2,9 @@ defmodule Plausible.Billing.PaddleBilling.WebhookFixtures do
   @moduledoc """
   Builders of Paddle Billing webhook events and signed webhook requests.
 
-  Events follow the payloads documented for `subscription.created` and
-  `subscription.updated`, reduced to the fields we read.
+  Events follow the payloads documented for `subscription.created`,
+  `subscription.imported` and `subscription.updated`, reduced to the fields
+  we read.
   """
 
   use PlausibleWeb.VerifiedRoutes

@@ -173,11 +173,14 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
   end
 
   defp subscription_bar(assigns) do
+    assigns = assign(assigns, :paddle_type, paddle_type(assigns.team.subscription))
+
     ~H"""
     <div class="grid grid-cols-1 divide-y border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:bg-gray-850 text-gray-900 dark:text-gray-400 dark:divide-gray-800 dark:border-gray-600">
       <div class="px-6 py-5 text-center text-sm font-medium">
         <span>
           <strong>Subscription status</strong> <br />{subscription_status(@team)}
+          <span :if={@paddle_type}>({@paddle_type})</span>
           <div :if={
             @team.subscription &&
               @team.subscription.status == Plausible.Billing.Subscription.Status.deleted() &&
@@ -290,6 +293,14 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
     Enum.at(list, idx)
   end
 
+  defp paddle_type(%Subscription{type: :billing}), do: "Billing"
+
+  defp paddle_type(%Subscription{type: :classic, paddle_subscription_id: id})
+       when is_binary(id),
+       do: "Classic"
+
+  defp paddle_type(_subscription), do: nil
+
   defp subscription_status(team) do
     cond do
       team && team.subscription ->
@@ -298,11 +309,11 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
             team.subscription.status
           )
 
-        if team.subscription.paddle_subscription_id do
-          assigns = %{status_str: status_str, subscription: team.subscription}
+        if url = manage_url(team.subscription) do
+          assigns = %{status_str: status_str, url: url}
 
           ~H"""
-          <.styled_link new_tab={true} href={manage_url(@subscription)}>{@status_str}</.styled_link>
+          <.styled_link new_tab={true} href={@url}>{@status_str}</.styled_link>
           """
         else
           status_str
@@ -316,31 +327,34 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
     end
   end
 
-  defp manage_url(%{paddle_subscription_id: paddle_id} = _subscription) do
-    Plausible.Billing.PaddleClassic.Api.vendors_domain() <>
-      "/subscriptions/customers/manage/" <> paddle_id
+  defp manage_url(%Subscription{type: :billing, billing_subscription_id: id}) do
+    Plausible.Billing.PaddleBilling.Api.vendors_domain() <> "/subscriptions-v2/" <> id
   end
+
+  defp manage_url(%Subscription{type: :classic, paddle_subscription_id: id})
+       when is_binary(id) do
+    Plausible.Billing.PaddleClassic.Api.vendors_domain() <>
+      "/subscriptions/customers/manage/" <> id
+  end
+
+  defp manage_url(_subscription), do: nil
 
   defp subscription_plan(team) do
     subscription = team.subscription
+    url = manage_url(subscription)
 
     cond do
-      Plausible.Billing.Subscription.Status.active?(subscription) &&
-          subscription.paddle_subscription_id ->
+      Plausible.Billing.Subscription.Status.active?(subscription) && url ->
         quota = PlausibleWeb.AuthView.subscription_quota(subscription)
         interval = PlausibleWeb.AuthView.subscription_interval(subscription)
 
-        assigns = %{quota: quota, interval: interval, subscription: subscription}
+        assigns = %{quota: quota, interval: interval, url: url}
 
         ~H"""
-        <.styled_link new_tab={true} href={manage_url(@subscription)}>
+        <.styled_link new_tab={true} href={@url}>
           {@quota} ({@interval})
         </.styled_link>
         """
-
-      Plausible.Billing.Subscription.Status.active?(subscription) &&
-          subscription.type == :billing ->
-        "#{PlausibleWeb.AuthView.subscription_quota(subscription)} (#{PlausibleWeb.AuthView.subscription_interval(subscription)})"
 
       Plausible.Billing.Subscription.Status.active?(subscription) &&
           Plausible.Billing.Subscription.manual_subscription?(subscription) ->

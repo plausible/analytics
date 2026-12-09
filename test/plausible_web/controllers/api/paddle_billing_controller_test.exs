@@ -116,6 +116,25 @@ defmodule PlausibleWeb.Api.PaddleBillingControllerTest do
       assert Repo.aggregate(SubscriptionEvent, :count) == 1
     end
 
+    @tag :skip_extra_billing_run
+    test "applies subscription.imported", %{conn: conn, team: team} do
+      classic = insert(:subscription, team: team)
+
+      imported =
+        subscription_event("subscription.imported",
+          data: %{
+            import_meta: %{
+              "external_id" => classic.paddle_subscription_id,
+              "imported_from" => "paddle_classic"
+            }
+          }
+        )
+
+      assert conn |> post_signed(imported) |> response(200)
+
+      assert %{type: :billing} = Teams.with_subscription(team).subscription
+    end
+
     test "applies subscription.updated", %{conn: conn, team: team} do
       assert conn |> post_signed(created_event(team)) |> response(200)
 

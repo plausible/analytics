@@ -44,6 +44,17 @@
       Ask the customer whether they meant to resubscribe. If they did, ask engineering
       to restore the subscription. If they did not, cancel it in Paddle and refund any charge.
     </p>
+  <% {:unexpected_classic_subscriptions, %{team_id: team_id, count: count}} -> %>
+    <p>
+      Paddle imported a Classic subscription of team {team_id} into Paddle Billing.
+      The team has {count} Classic subscriptions with us, but the import expects exactly one.
+      We did not apply the import.
+    </p>
+
+    <p>
+      Settle the team's Classic subscriptions, so that only the imported one is left.
+      Paddle retries the import, and the next retry after the fix applies it.
+    </p>
   <% other -> %>
     <pre><%= inspect(other) %></pre>
 <% end %>

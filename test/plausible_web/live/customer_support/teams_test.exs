@@ -14,6 +14,11 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
       ~p"/cs/teams/team/#{id}?#{qs}"
     end
 
+    defp team_page_text(conn, team) do
+      {:ok, _lv, html} = live(conn, open_team(team.id))
+      text(html)
+    end
+
     setup [:create_user, :log_in, :create_site]
 
     setup %{user: user} do
@@ -48,6 +53,99 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert text =~ team.name
         assert text =~ "Sites (1/unlimited)"
         assert text =~ "Members (1/unlimited)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "shows Classic next to the subscription status", %{conn: conn, user: user} do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Classic)"
+        refute text =~ "(Billing)"
+      end
+
+      test "shows Billing next to the subscription status", %{conn: conn, user: user} do
+        team =
+          team_of(user)
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription, team: team, billing_customer_id: "ctm_1")
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Billing)"
+        refute text =~ "(Classic)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "shows Billing for a team whose Classic subscription was imported", %{
+        conn: conn,
+        user: user
+      } do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+
+        team =
+          team
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription, team: team, billing_customer_id: "ctm_1")
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Billing)"
+        refute text =~ "(Classic)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "links a Classic subscription to Paddle Classic", %{conn: conn, user: user} do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+        subscription = Plausible.Teams.with_subscription(team).subscription
+
+        {:ok, lv, _html} = live(conn, open_team(team.id))
+
+        url =
+          "https://vendors.paddle.com/subscriptions/customers/manage/" <>
+            subscription.paddle_subscription_id
+
+        assert has_element?(lv, ~s|a[href="#{url}"]|, "Active")
+      end
+
+      test "links a Billing subscription to Paddle Billing", %{conn: conn, user: user} do
+        team =
+          team_of(user)
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription,
+          team: team,
+          billing_customer_id: "ctm_1",
+          billing_subscription_id: "sub_01m8v5apy59hk4a3cagshd1h2f"
+        )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id))
+
+        url = "https://sandbox-vendors.paddle.com/subscriptions-v2/sub_01m8v5apy59hk4a3cagshd1h2f"
+
+        assert has_element?(lv, ~s|a[href="#{url}"]|, "Active")
+      end
+
+      test "shows no Paddle type for a team without a Paddle subscription", %{
+        conn: conn,
+        user: user
+      } do
+        team = team_of(user)
+        {:ok, free_team} = Plausible.Teams.get_or_create(new_user())
+        insert(:free_subscription, team: free_team)
+
+        for team <- [team, free_team] do
+          text = team_page_text(conn, team)
+
+          refute text =~ "(Classic)"
+          refute text =~ "(Billing)"
+        end
       end
 
       test "delete team", %{conn: conn, user: user} do
