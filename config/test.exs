@@ -80,4 +80,6 @@ config :plausible, Plausible.Auth.SSO.Domain.Verification,
 
 config :plausible, Plausible.Session.Salts, interval: :timer.hours(1)
 
+config :plausible, Plausible.ApiRequestLog.HourlyUsage, interval: 100
+
 config :plausible, max_goals_per_site: 10
