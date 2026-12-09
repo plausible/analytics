@@ -128,8 +128,7 @@ defmodule Plausible.Billing do
 
     %{
       date: date,
-      price: price,
-      currency: entry["currency"] |> PlausibleWeb.BillingView.present_currency(),
+      price: format_price(price, no_fraction_if_integer?: false),
       url: entry["receipt_url"]
     }
   end
@@ -149,7 +148,7 @@ defmodule Plausible.Billing do
 
     %{
       date: date,
-      price: format_price(price),
+      price: format_price(price, no_fraction_if_integer?: false),
       transaction_id: entry["id"]
     }
   end
@@ -283,9 +282,10 @@ defmodule Plausible.Billing do
     |> Decimal.round(digits)
   end
 
-  @spec format_price(Money.t()) :: String.t()
-  def format_price(money) do
-    Money.to_string!(money, fractional_digits: 2, no_fraction_if_integer: true)
+  @spec format_price(Money.t(), Keyword.t()) :: String.t()
+  def format_price(money, opts \\ []) do
+    no_fraction_if_integer? = Keyword.get(opts, :no_fraction_if_integer?, true)
+    Money.to_string!(money, fractional_digits: 2, no_fraction_if_integer: no_fraction_if_integer?)
   end
 
   def cancelled_subscription_notice_dismiss_id(id) do
