@@ -296,6 +296,8 @@ Plausible.Stats.Filters.html
 Plausible.Stats.Funnel.html
 Plausible.Stats.FunnelQuery.Builder.html
 Plausible.Stats.FunnelQuery.DashboardParser.html
+Plausible.Stats.FunnelQuery.LegacyDashboardParams.html
+Plausible.Stats.FunnelQuery.ParsedParams.html
 Plausible.Stats.FunnelQuery.html
 Plausible.Stats.Goal.Revenue.html
 Plausible.Stats.Goals.html
@@ -655,8 +657,8 @@ dist/lato-latin-ext-300-normal-VPGGJKJL.woff2
 dist/lato-latin-ext-400-normal-N27NCBWW.woff2
 dist/lato-latin-ext-700-normal-Q2L5DVMW.woff2
 dist/remixicon-NKANDIL5.woff2
-dist/search_data-6AD5CE32.js
-dist/sidebar_items-20D5C20B.js
+dist/search_data-ED8F27D5.js
+dist/sidebar_items-013977B2.js
 index.html
 readme.html
 search.html
