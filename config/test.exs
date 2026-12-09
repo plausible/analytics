@@ -6,7 +6,7 @@ config :plausible, PlausibleWeb.Endpoint, server: false
 
 config :bcrypt_elixir, :log_rounds, 4
 
-config :sentry, test_mode: true
+config :sentry, test_mode: true, dedup_events: false
 
 config :plausible, Plausible.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
