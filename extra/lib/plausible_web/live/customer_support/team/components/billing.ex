@@ -451,7 +451,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     changeset = EnterprisePlan.update_changeset(socket.assigns.editing_plan, params)
 
     case Plausible.Repo.update(changeset) do
-      {:ok, _plan} ->
+      {:ok, plan} ->
+        maybe_sync_team_api_limit(socket.assigns.team, plan)
         success("Plan updated")
         plans = get_plans(socket.assigns.team.id)
 
@@ -470,6 +471,23 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   # Helper functions
+  defp maybe_sync_team_api_limit(%{subscription: nil}, _plan), do: :ok
+
+  defp maybe_sync_team_api_limit(team, %EnterprisePlan{id: plan_id} = plan) do
+    case Plans.get_enterprise_plan(team.subscription) do
+      %EnterprisePlan{id: ^plan_id} ->
+        Plausible.Repo.update_all(
+          from(t in Teams.Team, where: t.id == ^team.id),
+          set: [hourly_api_request_limit: plan.hourly_api_request_limit]
+        )
+
+      _ ->
+        :ok
+    end
+
+    :ok
+  end
+
   defp get_plan_attrs(plan) when is_map(plan) do
     Map.take(plan, [
       :billing_interval,
