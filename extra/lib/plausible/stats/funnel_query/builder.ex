@@ -6,6 +6,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
   alias Plausible.{Funnel, Funnels, Segments}
   alias Plausible.Stats.{Comparisons, Filters, FunnelQuery, QueryError, QueryPeriod, Sampling}
   alias Plausible.Stats.FunnelQuery.ParsedParams
+  alias Plausible.Stats.Goal.Revenue
 
   def build(site, params, debug_metadata \\ %{})
 
@@ -43,7 +44,8 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
       {:ok,
        struct!(funnel_query,
          sample_rate: sample_rate,
-         comparison_utc_time_range: comparison_utc_time_range(funnel_query)
+         comparison_utc_time_range: comparison_utc_time_range(funnel_query),
+         revenue_available: Revenue.available?(site)
        )}
     end
   end

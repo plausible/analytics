@@ -209,7 +209,7 @@ defmodule PlausibleWeb.Api.StatsController do
            {:ok, parsed_params} <- FunnelQuery.DashboardParser.parse(params, now: now),
            {:ok, funnel_query} <-
              FunnelQuery.Builder.build(site, parsed_params, debug_metadata(conn)),
-           {:ok, funnel} <- Stats.funnel(site, funnel_query) do
+           {:ok, funnel} <- Stats.funnel(funnel_query) do
         json(conn, funnel)
       else
         {:error, %QueryError{code: code}}
