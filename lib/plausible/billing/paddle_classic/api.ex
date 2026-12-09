@@ -91,15 +91,20 @@ defmodule Plausible.Billing.PaddleClassic.Api do
           {:ok, list()}
           | {:error, :request_failed}
   def get_invoices(nil), do: {:ok, []}
-  def get_invoices(%{paddle_subscription_id: nil}), do: {:ok, []}
+
+  def get_invoices(%{paddle_subscription_id: nil, legacy_paddle_subscription_id: nil}),
+    do: {:ok, []}
 
   def get_invoices(subscription) do
     config = get_config()
 
+    subscription_id =
+      subscription.paddle_subscription_id || subscription.legacy_paddle_subscription_id
+
     params = %{
       vendor_id: config[:vendor_id],
       vendor_auth_code: config[:vendor_auth_code],
-      subscription_id: subscription.paddle_subscription_id,
+      subscription_id: subscription_id,
       is_paid: 1,
       from: Date.shift(Date.utc_today(), year: -5) |> Calendar.strftime("%Y-%m-%d"),
       to: Date.shift(Date.utc_today(), day: 1) |> Calendar.strftime("%Y-%m-%d")
