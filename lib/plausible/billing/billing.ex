@@ -150,7 +150,7 @@ defmodule Plausible.Billing do
     %{
       date: date,
       price: format_price(price),
-      transaction_id: entry["transaction_id"]
+      transaction_id: entry["id"]
     }
   end
 
