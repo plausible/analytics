@@ -896,6 +896,39 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert html_body =~ "team #{team.id}"
       assert html_body =~ "The team has 2 Classic subscriptions"
     end
+
+    test "sends the internal email only on the first failure of an import", %{
+      team: team,
+      classic: classic
+    } do
+      Plausible.Test.Support.Sentry.setup(self())
+      patch_env(:environment, "prod")
+      insert(:subscription, team: team)
+      event = imported_event(classic.paddle_subscription_id)
+
+      assert {:error, _} = Webhooks.subscription_imported(event)
+      assert_delivered_email_matches(%{to: [nil: "bugs@plausible.io"]})
+
+      assert {:error, _} = Webhooks.subscription_imported(event)
+      assert_no_emails_delivered()
+
+      assert length(Repo.all(WebhookFailure)) == 2
+      assert length(Sentry.Test.pop_sentry_reports()) == 2
+    end
+
+    test "sends the internal email for each failing import event", %{
+      team: team,
+      classic: classic
+    } do
+      patch_env(:environment, "prod")
+      insert(:subscription, team: team)
+
+      assert {:error, _} = imported(classic.paddle_subscription_id)
+      assert_delivered_email_matches(%{to: [nil: "bugs@plausible.io"]})
+
+      assert {:error, _} = imported(classic.paddle_subscription_id)
+      assert_delivered_email_matches(%{to: [nil: "bugs@plausible.io"]})
+    end
   end
 
   describe "locking" do

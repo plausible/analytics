@@ -21,7 +21,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       here, without a cancellation email. It stays as history. A team with
       no or more than one Classic subscription fails the event, is reported
       to Sentry and the bug report email, and waits for customer support.
-      Paddle retries the event in the meantime.
+      Paddle retries the event in the meantime. Only the first failure of the
+      event sends the email.
     * A team keeps one subscription row. When the team subscribes again after a
       cancellation, the new subscription replaces the row. Later cancellation
       events of the replaced subscription are only recorded.
@@ -80,12 +81,14 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
         {:ok, :rejected}
 
       {:error, {:unexpected_classic_subscriptions, _} = reason} = error ->
+        first_failure? = first_failure?(event)
         record_failure(event, reason)
 
         report_error(
           "Team of the imported subscription doesn't have exactly one Classic subscription",
           event,
-          reason
+          reason,
+          email?: first_failure?
         )
 
         error
@@ -99,7 +102,7 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
     end
   end
 
-  defp report_error(message, event, reason) do
+  defp report_error(message, event, reason, opts \\ []) do
     event_id = event["event_id"]
     billing_subscription_id = get_in(event, ["data", "id"])
 
@@ -111,7 +114,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       }
     )
 
-    if Application.get_env(:plausible, :environment) == "prod" do
+    if Application.get_env(:plausible, :environment) == "prod" and
+         Keyword.get(opts, :email?, true) do
       {trace_id, _} = Sentry.get_last_event_id_and_source()
 
       trace_id
@@ -122,6 +126,10 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
       )
       |> Plausible.Mailer.send()
     end
+  end
+
+  defp first_failure?(event) do
+    not Repo.exists?(from(f in WebhookFailure, where: f.billing_event_id == ^event["event_id"]))
   end
 
   defp record_failure(event, reason) do
