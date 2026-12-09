@@ -152,7 +152,8 @@ subscription silently, without a webhook, so it is marked as deleted
 here, without a cancellation email. It stays as history. A team with
 no or more than one Classic subscription fails the event, is reported
 to Sentry and the bug report email, and waits for customer support.
-Paddle retries the event in the meantime.</li><li>A team keeps one subscription row. When the team subscribes again after a
+Paddle retries the event in the meantime. Only the first failure of the
+event sends the email.</li><li>A team keeps one subscription row. When the team subscribes again after a
 cancellation, the new subscription replaces the row. Later cancellation
 events of the replaced subscription are only recorded.</li><li>Illegal transitions are rejected: replacing a live subscription, and
 bringing back a canceled or a replaced subscription. The event is kept in
@@ -251,7 +252,7 @@ attributes of the local subscription.</p></div>
     </a>
     <h1 class="signature" translate="no">result()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L60" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L61" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -291,7 +292,7 @@ attributes of the local subscription.</p></div>
     </a>
     <h1 class="signature" translate="no">subscription_attrs(data, occurred_at)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L448" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L456" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -318,7 +319,7 @@ attributes of the local subscription.</p>
     </a>
     <h1 class="signature" translate="no">subscription_created(event)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L64" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L65" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -344,7 +345,7 @@ attributes of the local subscription.</p>
     </a>
     <h1 class="signature" translate="no">subscription_imported(event)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L67" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L68" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -370,7 +371,7 @@ attributes of the local subscription.</p>
     </a>
     <h1 class="signature" translate="no">subscription_updated(event)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L70" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_billing/webhooks.ex#L71" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
