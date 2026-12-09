@@ -37,7 +37,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.Team do
         |> assign(:tab, tab)
         |> assign(:tab_params, tab_params)
 
-      {:noreply, go_to_tab(socket, tab, params, :team, tab_component(tab))}
+      {:noreply, socket}
     else
       {:noreply, redirect(socket, to: ~p"/cs")}
     end
