@@ -52,7 +52,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         |> assign(:team_member_usage, team_member_usage)
         |> assign(:notification_type, notification_type)
         |> assign(:total_pageview_usage_domain, total_pageview_usage_domain)
-        |> assign(:api_requests, api_requests(team))
+        |> assign(:api_requests, if(connected?(socket), do: api_requests(team)))
 
       {:ok, socket}
     end

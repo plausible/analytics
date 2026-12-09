@@ -4,6 +4,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
   use Plausible.Repo
 
   import Mox
+  import Phoenix.LiveViewTest, only: [live: 2]
 
   import Ecto.Query
 
@@ -702,7 +703,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       FunWithFlags.enable(:display_api_usage, for_actor: team)
 
-      html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
+      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
 
       assert text(html) =~ "API and MCP usage"
       assert text(html) =~ "Requests this hour 0 / 1,234"
@@ -712,7 +713,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
     test "hides API and MCP usage without the feature flag", %{conn: conn, user: user} do
       new_site(owner: user)
 
-      html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
+      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
 
       refute text(html) =~ "API and MCP usage"
     end
