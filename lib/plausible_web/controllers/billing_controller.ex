@@ -181,7 +181,8 @@ defmodule PlausibleWeb.BillingController do
     end
   end
 
-  def redirect_billing_invoice(conn, %{"transaction_id" => transaction_id}) do
+  def redirect_billing_invoice(conn, %{"transaction_id" => transaction_id})
+      when is_binary(transaction_id) do
     case Plausible.Billing.PaddleBilling.api().get_invoice(transaction_id) do
       {:ok, %{"url" => invoice_url}} ->
         redirect(conn, external: invoice_url)

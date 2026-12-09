@@ -37,6 +37,5 @@ defmodule Plausible.Billing.PaddleBilling.TestApiMock do
     end
   end
 
-  def get_invoice(transaction_id),
-    do: {:ok, %{url: "https://example.com/invoice/#{transaction_id}"}}
+  defdelegate get_invoice(transaction_id), to: Api
 end

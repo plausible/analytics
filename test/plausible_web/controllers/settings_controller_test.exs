@@ -540,8 +540,59 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     @tag :ee_only
     @tag :skip_extra_billing_run
-    test "shows message on failed invoice request'", %{conn: conn, user: user} do
+    test "shows Classic and Billing invoices on the list if available", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+        legacy_paddle_subscription_id: "sub_classic_123"
+      )
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Dec 2, 2026"
+      assert html =~ "€160.00"
+      assert html =~ "Dec 24, 2020"
+      assert html =~ "€11.11"
+      assert html =~ "Nov 24, 2020"
+      assert html =~ "$22.00"
+    end
+
+    @tag :ee_only
+    test "shows Billing invoices on the list for Billing subscription", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Dec 2, 2026"
+      assert html =~ "€160.00"
+      refute html =~ "Dec 24, 2020"
+      refute html =~ "€11.11"
+    end
+
+    @tag :ee_only
+    @tag :skip_extra_billing_run
+    test "shows message on failed Classic invoice request'", %{conn: conn, user: user} do
       subscribe_to_plan(user, "558018", paddle_subscription_id: "invalid_subscription_id")
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Invoices"
+      assert text(html) =~ "We couldn't retrieve your invoices"
+    end
+
+    @tag :ee_only
+    @tag :skip_extra_billing_run
+    test "shows message on failed Billing invoice request'", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+        billing_subscription_id: "invalid_subscription_id"
+      )
 
       html =
         conn

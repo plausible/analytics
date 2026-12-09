@@ -657,6 +657,59 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
   end
 
+  describe "GET /billing/invoice/:transaction_id" do
+    setup [:create_user, :log_in]
+
+    test "redirects to invoice PDF when provided valid transaction ID", %{conn: conn, user: user} do
+      plan = billing_plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+
+      transaction_id = "txn_123"
+
+      expect(Plausible.HTTPClient.Mock, :get, fn url, _headers, params ->
+        assert url ==
+                 "https://sandbox-api.paddle.com/transactions/#{transaction_id}/invoice"
+
+        assert json_map(params) == %{"disposition" => "inline"}
+
+        {:ok,
+         %Finch.Response{
+           status: 200,
+           headers: [{"content-type", "application/json"}],
+           body: %{
+             "data" => %{"url" => "https://example.com/invoice/someid123"},
+             "meta" => %{}
+           }
+         }}
+      end)
+
+      conn = get(conn, ~p"/billing/invoice/#{transaction_id}")
+
+      assert redirected_to(conn, 302) == "https://example.com/invoice/someid123"
+    end
+
+    test "redirects with error on failed API fetch", %{conn: conn, user: user} do
+      plan = billing_plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+
+      expect(Plausible.HTTPClient.Mock, :get, fn _url, _headers, _params ->
+        {:error,
+         Plausible.HTTPClient.Non200Error.new(%Finch.Response{
+           status: 403,
+           headers: [{"content-type", "application/json"}],
+           body: %{"error" => %{"code" => "forbidden"}}
+         })}
+      end)
+
+      conn = get(conn, ~p"/billing/invoice/txn_123")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
+
+      assert length(Sentry.Test.pop_sentry_reports()) == 1
+    end
+  end
+
   defp json_map(params), do: params |> Jason.encode!() |> Jason.decode!()
 
   defp paddle_subscription(subscription, price_id, opts \\ []) do
