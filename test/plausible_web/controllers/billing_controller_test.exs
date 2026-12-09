@@ -107,7 +107,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       conn: conn,
       user: user
     } do
-      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
       new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
 
@@ -141,7 +141,7 @@ defmodule PlausibleWeb.BillingControllerTest do
       conn: conn,
       user: user
     } do
-      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
 
       expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
@@ -356,7 +356,7 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
 
     test "renders Paddle's preview of a Billing plan change", %{conn: conn, user: user} do
-      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
       new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
 
@@ -395,7 +395,7 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
 
     test "shows a Billing credit as a negative amount due now", %{conn: conn, user: user} do
-      subscribe_to_billing_plan(user, plan(4, :growth, 10_000).billing_monthly_price_id)
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
       new_plan = Plausible.Billing.Plans.find(@v4_business_plan)
 
@@ -562,7 +562,7 @@ defmodule PlausibleWeb.BillingControllerTest do
         conn: conn,
         user: user
       } do
-        plan = plan(4, :growth, 10_000)
+        plan = billing_plan(4, :growth, 10_000)
         subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
         {:ok, team} = Plausible.Teams.get_by_owner(user)
         subscription = Plausible.Teams.Billing.get_subscription(team)
@@ -602,7 +602,7 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
 
     test "redirects with error on failed API fetch", %{conn: conn, user: user} do
-      plan = plan(4, :growth, 10_000)
+      plan = billing_plan(4, :growth, 10_000)
       subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
 
       expect(Plausible.HTTPClient.Mock, :post, fn _url, _headers, _params ->
@@ -633,7 +633,7 @@ defmodule PlausibleWeb.BillingControllerTest do
     end
 
     test "redirects with error on inactive subscription", %{conn: conn, user: user} do
-      plan = plan(4, :growth, 10_000)
+      plan = billing_plan(4, :growth, 10_000)
       subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
       {:ok, team} = Plausible.Teams.get_by_owner(user)
       subscription = Plausible.Teams.Billing.get_subscription(team)
@@ -682,13 +682,6 @@ defmodule PlausibleWeb.BillingControllerTest do
       headers: [{"content-type", "application/json"}],
       body: %{"data" => data}
     }
-  end
-
-  defp plan(generation, kind, limit) do
-    Enum.find(
-      Plausible.Billing.Plans.all(),
-      &(&1.generation == generation and &1.kind == kind and &1.monthly_pageview_limit == limit)
-    )
   end
 
   defp configure_enterprise_plan(%{user: user}, attrs \\ []) do
