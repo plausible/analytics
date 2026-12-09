@@ -615,6 +615,7 @@ defmodule PlausibleWeb.Router do
     get "/billing/upgrade-success", BillingController, :upgrade_success
     get "/billing/subscription/ping", BillingController, :ping_subscription
     get "/billing/portal/:destination", BillingController, :redirect_billing_portal
+    get "/billing/invoice/:transaction_id", BillingController, :redirect_billing_invoice
 
     scope alias: Live, assigns: %{connect_live_socket: true} do
       pipe_through [:app_layout, PlausibleWeb.RequireAccountPlug]

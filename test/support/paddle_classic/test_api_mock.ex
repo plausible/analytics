@@ -47,8 +47,8 @@ defmodule Plausible.Billing.PaddleClassic.TestApiMock do
      }}
   end
 
-  def get_invoices(nil), do: {:error, :no_invoices}
-  def get_invoices(%{paddle_subscription_id: nil}), do: {:error, :no_invoices}
+  def get_invoices(nil), do: {:ok, []}
+  def get_invoices(%{paddle_subscription_id: nil}), do: {:ok, []}
 
   def get_invoices(subscription) do
     case subscription.paddle_subscription_id do

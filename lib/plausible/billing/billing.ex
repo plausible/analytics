@@ -74,6 +74,86 @@ defmodule Plausible.Billing do
     end)
   end
 
+  def get_invoices(subscription) do
+    with {:ok, classic_invoices} <- get_classic_invoices(subscription),
+         {:ok, billing_invoices} <- get_billing_invoices(subscription) do
+      {:ok, billing_invoices ++ classic_invoices}
+    end
+  end
+
+  defp get_classic_invoices(subscription) do
+    case PaddleClassic.api().get_invoices(subscription) do
+      {:ok, data} ->
+        {:ok, Enum.map(data, &parse_classic_invoice/1)}
+
+      {:error, :request_failed} ->
+        {:error, :request_failed}
+    end
+  end
+
+  defp get_billing_invoices(nil) do
+    {:ok, []}
+  end
+
+  defp get_billing_invoices(%{billing_subscription_id: nil}) do
+    {:ok, []}
+  end
+
+  defp get_billing_invoices(subscription) do
+    case PaddleBilling.api().get_invoices(subscription.billing_subscription_id) do
+      {:ok, data} ->
+        {:ok, Enum.map(data, &parse_billing_invoice/1)}
+
+      {:error, reason} ->
+        Sentry.capture_message("Failed to retrieve invoices from Paddle Billing",
+          extra: %{
+            extra: inspect(reason),
+            billing_subscription_id: subscription.billing_subscription_id
+          }
+        )
+
+        {:error, :request_failed}
+    end
+  end
+
+  defp parse_classic_invoice(entry) do
+    date =
+      entry["payout_date"]
+      |> Date.from_iso8601!()
+      |> Calendar.strftime("%b %-d, %Y")
+
+    amount = (entry["amount"] / 1) |> :erlang.float_to_binary(decimals: 2)
+    currency_code = entry["currency"]
+    price = Money.new!(currency_code, amount)
+
+    %{
+      date: date,
+      price: price,
+      currency: entry["currency"] |> PlausibleWeb.BillingView.present_currency(),
+      url: entry["receipt_url"]
+    }
+  end
+
+  defp parse_billing_invoice(entry) do
+    date =
+      entry["billed_at"]
+      |> NaiveDateTime.from_iso8601!()
+      |> Calendar.strftime("%b %-d, %Y")
+
+    amount =
+      (entry["details"]["payout_totals"]["total"] / 100)
+      |> :erlang.float_to_binary(decimals: 2)
+
+    currency_code = entry["currency_code"]
+    price = Money.new!(currency_code, amount)
+
+    %{
+      date: date,
+      price: format_price(price),
+      transaction_id: entry["transaction_id"]
+    }
+  end
+
   @doc """
   Returns the team's most recently created enterprise plan, or `nil` if it has none.
   """

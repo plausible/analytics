@@ -90,9 +90,8 @@ defmodule Plausible.Billing.PaddleClassic.Api do
   @spec get_invoices(Plausible.Billing.Subscription.t() | nil) ::
           {:ok, list()}
           | {:error, :request_failed}
-          | {:error, :no_invoices}
-  def get_invoices(nil), do: {:error, :no_invoices}
-  def get_invoices(%{paddle_subscription_id: nil}), do: {:error, :no_invoices}
+  def get_invoices(nil), do: {:ok, []}
+  def get_invoices(%{paddle_subscription_id: nil}), do: {:ok, []}
 
   def get_invoices(subscription) do
     config = get_config()

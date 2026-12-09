@@ -322,10 +322,6 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
-  defp subscription_url(subscription_id) when is_binary(subscription_id) do
-    Path.join([api_domain(), "/subscriptions", subscription_id])
-  end
-
   @spec create_portal_session(String.t(), String.t()) :: {:ok, map()} | {:error, any()}
   def create_portal_session(billing_customer_id, billing_subscription_id)
       when is_binary(billing_customer_id) and is_binary(billing_subscription_id) do
@@ -346,12 +342,64 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  def get_invoices(subscription_id) when is_binary(subscription_id) do
+    params = %{
+      subscription_id: subscription_id,
+      order_by: "billed_at[DESC]",
+      status: "completed"
+    }
+
+    case HTTPClient.impl().get(transactions_url(), req_headers(), params) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        {:ok, data}
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
+  def get_invoice(transaction_id) do
+    params = %{disposition: "inline"}
+
+    case HTTPClient.impl().get(invoice_url(transaction_id), req_headers(), params) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        {:ok, data}
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
   defp products_url() do
     Path.join(api_domain(), "/products")
   end
 
   defp prices_url() do
     Path.join(api_domain(), "/prices")
+  end
+
+  defp transactions_url() do
+    Path.join([api_domain(), "/transactions"])
+  end
+
+  defp invoice_url(transaction_id) when is_binary(transaction_id) do
+    Path.join([api_domain(), "/transactions", transaction_id, "/invoice"])
+  end
+
+  defp subscription_url(subscription_id) when is_binary(subscription_id) do
+    Path.join([api_domain(), "/subscriptions", subscription_id])
   end
 
   defp portal_session_url(customer_id) when is_binary(customer_id) do

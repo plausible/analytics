@@ -19,7 +19,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
       {:ok, redirect(socket, to: ~p"/sites")}
     else
       subscription = Teams.Billing.get_subscription(team)
-      invoices = Plausible.Billing.PaddleClassic.api().get_invoices(subscription)
+      invoices = Plausible.Billing.get_invoices(subscription)
       pageview_usage = Teams.Billing.monthly_pageview_usage(team)
       site_usage = Teams.Billing.site_usage(team)
       team_member_usage = Teams.Billing.team_member_usage(team)
@@ -239,7 +239,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
           <a id="invoices">Invoices</a>
         </:title>
         <%= case @invoices do %>
-          <% {:error, :no_invoices} -> %>
+          <% {:ok, []} -> %>
             <p class="mt-10 mb-12 text-center text-sm text-gray-600 dark:text-gray-400">
               You don't have any invoices yet.
             </p>
@@ -250,7 +250,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
           <% {:ok, invoice_list} when is_list(invoice_list) -> %>
             <div x-data="{showAll: false}" x-cloak>
               <.table
-                rows={Enum.with_index(format_invoices(invoice_list))}
+                rows={Enum.with_index(invoice_list)}
                 row_attrs={
                   fn {_invoice, idx} ->
                     %{
@@ -261,9 +261,9 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
               >
                 <:tbody :let={{invoice, _idx}}>
                   <.td>{invoice.date}</.td>
-                  <.td>{invoice.currency <> invoice.amount}</.td>
+                  <.td>{invoice.price}</.td>
                   <.td class="flex justify-end">
-                    <.styled_link href={invoice.url} new_tab={true}></.styled_link>
+                    <.styled_link href={invoice_url(invoice)} new_tab={true}></.styled_link>
                   </.td>
                 </:tbody>
                 <tr :if={length(invoice_list) > 3}>
@@ -302,6 +302,9 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
     <% end %>
     """
   end
+
+  defp invoice_url(%{url: url}), do: url
+  defp invoice_url(%{transaction_id: transaction_id}), do: ~p"/billing/invoice/#{transaction_id}"
 
   on_ee do
     defp api_requests(team) do
