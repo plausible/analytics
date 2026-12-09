@@ -102,6 +102,7 @@ defmodule PlausibleWeb.Api.ExternalStatsController.AuthTest do
     end
   end
 
+  @tag :ee_only
   test "limits the rate of API requests", %{user: user} do
     site = new_site(owner: user)
 
@@ -112,22 +113,23 @@ defmodule PlausibleWeb.Api.ExternalStatsController.AuthTest do
 
     api_key = insert(:api_key, user_id: user.id)
 
-    build_conn()
-    |> with_api_key(api_key.key)
-    |> get("/api/v1/stats/aggregate", %{"site_id" => site.domain})
+    request = fn ->
+      build_conn()
+      |> with_api_key(api_key.key)
+      |> get("/api/v1/stats/aggregate", %{"site_id" => site.domain})
+    end
 
-    build_conn()
-    |> with_api_key(api_key.key)
-    |> get("/api/v1/stats/aggregate", %{"site_id" => site.domain})
+    for _ <- 1..3, do: assert(request.().status == 200)
 
-    build_conn()
-    |> with_api_key(api_key.key)
-    |> get("/api/v1/stats/aggregate", %{"site_id" => site.domain})
+    assert throttled =
+             eventually(fn ->
+               flush_api_request_log()
+               conn = request.()
+               {conn.status == 429, conn}
+             end)
 
-    build_conn()
-    |> with_api_key(api_key.key)
-    |> get("/api/v1/stats/aggregate", %{"site_id" => site.domain})
-    |> assert_error(
+    assert_error(
+      throttled,
       429,
       "Too many API requests. The limit is 3 per hour. Please contact us to request more capacity."
     )

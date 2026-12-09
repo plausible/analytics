@@ -91,6 +91,7 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       assert attributes["plausible.error.code"] == :failed_schema_validation
     end
 
+    @tag :ee_only
     @tag :capture_log
     test "traces the credential on rate-limited requests" do
       user = new_user(team: [hourly_api_request_limit: 0])
@@ -214,6 +215,7 @@ defmodule PlausibleWeb.APITraceAttributesTest do
       refute Map.has_key?(attributes, "plausible.tool")
     end
 
+    @tag :ee_only
     @tag :capture_log
     test "traces the credential and error code on rate-limited requests" do
       user = new_user(team: [hourly_api_request_limit: 0])

@@ -235,7 +235,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         user = new_user()
         api_key = insert_api_key(unquote(key_type), user: user, scopes: ["sites:read:*"])
 
-        limit = PlausibleWeb.Api.RateLimit.burst_request_limit()
+        limit = 60
 
         # The limiter uses a fixed time window, so a client straddling a window
         # boundary can legitimately get up to `2 * limit` requests through in
@@ -260,6 +260,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
                  "Too many API requests in a short period of time. The limit is 60 per 10 seconds. Please throttle your requests."
       end
 
+      @tag :ee_only
       test "halts with error when over hourly request limit" do
         # the lower value is ignored in the test
         {legacy_hourly_limit, team_hourly_limit} =
@@ -280,24 +281,38 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
 
         limit = 100
 
-        # See the burst test above: with a fixed window, only the
-        # `2 * limit + 1`th request is guaranteed to be throttled.
-        conns =
-          for _ <- 1..(2 * limit + 1) do
-            get_fresh_conn() |> authorize(api_key, api_scope: "sites:read:*")
-          end
-
-        {allowed, rest} = Enum.split(conns, limit)
-
         # The first `limit` requests pass, which also confirms the higher of the
         # two configured limits (not the ignored lower one) is the one applied.
-        assert Enum.all?(allowed, &(not &1.halted))
-        assert Enum.all?(allowed, &(&1.assigns.current_user.id == user.id))
+        for _ <- 1..limit do
+          conn = get_fresh_conn() |> authorize(api_key, api_scope: "sites:read:*")
+          refute conn.halted
+          assert conn.assigns.current_user.id == user.id
+        end
 
-        assert throttled = Enum.find(rest, & &1.halted)
+        log_api_requests(team_of(user), api_key, limit)
+
+        assert throttled =
+                 eventually(fn ->
+                   conn = get_fresh_conn() |> authorize(api_key, api_scope: "sites:read:*")
+                   {conn.halted, conn}
+                 end)
 
         assert json_response(throttled, 429)["error"] ==
                  "Too many API requests. The limit is 100 per hour. Please contact us to request more capacity."
+      end
+
+      @tag :ce_build_only
+      test "accepts requests regardless of the hourly limit", %{conn: conn} do
+        patch_env(PlausibleWeb.Api.RateLimit,
+          legacy_per_user_hourly_request_limit: 0,
+          burst_request_limit: 60,
+          burst_period_seconds: 10
+        )
+
+        user = new_user(team: [hourly_api_request_limit: 0])
+        api_key = insert_api_key(unquote(key_type), user: user)
+
+        refute authorize(conn, api_key, api_scope: "sites:read:*").halted
       end
 
       test "passes and sets current user when valid API key with required scope provided", %{
@@ -404,9 +419,12 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
       assert conn.assigns.current_user.id == legacy_api_key_user.id
     end
 
+    @tag :ee_only
     test "legacy API key requests are rate limited to configured requests per hour _per user_, but their team's team-scoped keys are on an independent rate limit" do
+      limit = 100
+
       patch_env(PlausibleWeb.Api.RateLimit,
-        legacy_per_user_hourly_request_limit: 100,
+        legacy_per_user_hourly_request_limit: limit,
         # relax burst request limit to check hourly request limit
         burst_request_limit: 200,
         burst_period_seconds: 30
@@ -416,7 +434,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
       _site = new_site(owner: legacy_api_key_user)
       legacy_api_key = insert_api_key(:legacy_api_key, user: legacy_api_key_user)
 
-      1..PlausibleWeb.Api.RateLimit.legacy_hourly_request_limit()
+      1..limit
       |> Enum.map(fn _ ->
         conn =
           get_fresh_conn()
@@ -585,6 +603,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
       end
     end
 
+    @tag :ee_only
     @tag :capture_log
     test "legacy API key requests count towards the rate limit of the team of the site" do
       user = new_user()
@@ -614,21 +633,27 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         assert conn.assigns.current_user.id == user.id
       end)
 
+      log_api_requests(site.team, legacy_api_key, team_hourly_request_limit)
+
       [
         legacy_api_key,
         team_scope_api_key_of_other_team
       ]
       |> Enum.map(fn api_key ->
-        conn =
-          get_fresh_conn()
-          |> authorize(api_key,
-            api_context: :site,
-            api_scope: "sites:read:*",
-            site: site
-          )
+        assert conn =
+                 eventually(fn ->
+                   conn =
+                     get_fresh_conn()
+                     |> authorize(api_key,
+                       api_context: :site,
+                       api_scope: "sites:read:*",
+                       site: site
+                     )
+
+                   {conn.halted, conn}
+                 end)
 
         assert json_response(conn, 429)["error"] =~ "Too many API requests."
-        assert conn.halted
       end)
     end
   end
@@ -661,6 +686,31 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
   defp insert_api_key(:team_scope_api_key, opts) do
     team = opts |> Keyword.fetch!(:user) |> team_of()
     insert(:api_key, opts |> Keyword.put(:team, team))
+  end
+
+  # The plug alone logs nothing. On EE, the hourly limit reads the API request log.
+  on_ee do
+    defp log_api_requests(team, api_key, count) do
+      for _ <- 1..count do
+        :ok =
+          Plausible.ApiRequestLog.record(%{
+            team_id: team.id,
+            site_id: nil,
+            credential: api_key,
+            interface: :rest,
+            operation: "GET /api/v1/sites",
+            tool: "list_sites",
+            status: 200,
+            billable: true,
+            request_id: "F-request-id",
+            user_agent: ""
+          })
+      end
+
+      Plausible.ApiRequestLog.WriteBuffer.flush()
+    end
+  else
+    defp log_api_requests(_team, _api_key, _count), do: :ok
   end
 
   defp get_fresh_conn(),
