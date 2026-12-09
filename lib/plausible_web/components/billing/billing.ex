@@ -277,12 +277,6 @@ defmodule PlausibleWeb.Components.Billing do
       "?period=custom&from=#{Date.to_iso8601(date_range.first)}&to=#{Date.to_iso8601(date_range.last)}"
   end
 
-  defp pageview_period_label(:current_cycle, date_range) do
-    resets_on = date_range.last |> Date.add(1) |> Calendar.strftime("%b %-d")
-
-    "Resets #{resets_on} · #{PlausibleWeb.TextHelpers.format_date_range(date_range)}"
-  end
-
   defp pageview_period_label(:last_30_days, date_range),
     do: "#{PlausibleWeb.TextHelpers.format_date_range(date_range)} (last 30 days)"
 

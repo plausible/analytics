@@ -201,13 +201,13 @@ defmodule PlausibleWeb.Components.BillingTest do
       refute element_exists?(html, "#total_pageviews_penultimate_cycle")
     end
 
-    test "shows the next reset date for the current cycle" do
+    test "shows the date range of the current cycle" do
       usage = %{current_cycle: @cycle, last_cycle: @cycle, penultimate_cycle: @cycle}
 
       html = render_monthly_pageview_usage(usage, 10_000)
 
       assert text_of_element(html, "#monthly_pageview_usage_container") =~
-               "Total billable pageviews 0 / 10,000 Resets Feb 1 · Jan 1, 2024 - Jan 31, 2024"
+               "Total billable pageviews 0 / 10,000 Jan 1, 2024 - Jan 31, 2024"
     end
 
     test "shows all three cycles when last cycle is exceeded" do
