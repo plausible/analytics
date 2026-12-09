@@ -19,7 +19,23 @@ defmodule Plausible.Billing.PaddleBilling.TestApiMock do
 
   defdelegate create_portal_session(billing_customer_id, billing_subscription_id), to: Api
 
-  def get_invoices(_), do: {:ok, []}
+  def get_invoices(subscription_id) do
+    case subscription_id do
+      "invalid_subscription_id" ->
+        {:error, :request_failed}
+
+      _ ->
+        {:ok,
+         [
+           %{
+             "id" => "txn_123",
+             "billed_at" => "2026-12-02T10:24:01.163479Z",
+             "currency_code" => "EUR",
+             "details" => %{"payout_totals" => %{"total" => "16000"}}
+           }
+         ]}
+    end
+  end
 
   def get_invoice(transaction_id),
     do: {:ok, %{url: "https://example.com/invoice/#{transaction_id}"}}
