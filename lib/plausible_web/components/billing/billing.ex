@@ -205,12 +205,16 @@ defmodule PlausibleWeb.Components.Billing do
           </span>
           <Heroicons.chevron_down
             mini
-            class="size-3.5 transition-transform"
-            x-bind:class="open ? 'rotate-180' : ''"
+            class={["size-3.5 transition-transform", @open && "rotate-180"]}
+            x-bind:class="{ 'rotate-180': open }"
           />
         </button>
       </div>
-      <div x-show="open" class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100">
+      <div
+        x-show="open"
+        x-cloak={!@open}
+        class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100"
+      >
         <.pageview_usage_row
           id={"pageviews_#{@period}"}
           label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
