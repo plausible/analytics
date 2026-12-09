@@ -11,7 +11,7 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
 
   def build(site, %ParsedParams{} = params, debug_metadata) do
     with :ok <- validate_not_consolidated_view(site),
-         {:ok, funnel} <- get_funnel(site, params.funnel_id),
+         {:ok, funnel} <- get_funnel(site, params),
          {:ok, filters} <- Segments.Filters.preload_and_resolve(site, params.filters),
          :ok <- validate_no_goal_filters(filters),
          :ok <- validate_no_page_filters(filters),
@@ -52,6 +52,16 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
     build(site, struct!(ParsedParams, params), debug_metadata)
   end
 
+  def build!(site, params, debug_metadata \\ %{}) do
+    case build(site, params, debug_metadata) do
+      {:ok, funnel_query} ->
+        funnel_query
+
+      {:error, %QueryError{message: message}} ->
+        raise "Failed to build funnel query: #{inspect(message)}"
+    end
+  end
+
   defp validate_not_consolidated_view(site) do
     if Plausible.Sites.consolidated?(site) do
       {:error,
@@ -64,7 +74,9 @@ defmodule Plausible.Stats.FunnelQuery.Builder do
     end
   end
 
-  defp get_funnel(site, funnel_id) do
+  defp get_funnel(_site, %ParsedParams{funnel: %Funnel{} = funnel}), do: {:ok, funnel}
+
+  defp get_funnel(site, %ParsedParams{funnel_id: funnel_id}) do
     case Funnels.get(site, funnel_id) do
       %Funnel{} = funnel ->
         {:ok, funnel}

@@ -9,7 +9,7 @@ defmodule PlausibleWeb.Live.FunnelSettings.Form do
   import PlausibleWeb.Live.Components.Form
 
   alias Plausible.Funnels
-  alias Plausible.Stats.Query
+  alias Plausible.Stats.{FunnelQuery, Query}
 
   def mount(_params, %{"domain" => domain} = session, socket) do
     site =
@@ -572,9 +572,9 @@ defmodule PlausibleWeb.Live.FunnelSettings.Form do
            }
          } = socket
        ) do
-    with {:ok, {definition, query}} <-
+    with {:ok, funnel_query} <-
            build_ephemeral_funnel(site, steps, funnel_type: funnel_type, goals: goals),
-         {:ok, funnel} <- Plausible.Stats.funnel(site, query, definition) do
+         {:ok, funnel} <- Plausible.Stats.funnel(site, funnel_query) do
       assign(socket, evaluation_result: funnel)
     else
       _ ->
@@ -616,13 +616,7 @@ defmodule PlausibleWeb.Live.FunnelSettings.Form do
         opts
       )
 
-    query =
-      Query.Builder.build!(site,
-        metrics: [:pageviews],
-        input_date_range: query_date_range()
-      )
-
-    {:ok, {definition, query}}
+    FunnelQuery.Builder.build(site, funnel: definition, input_date_range: query_date_range())
   end
 
   defp query_date_range() do

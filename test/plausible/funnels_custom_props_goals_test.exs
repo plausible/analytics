@@ -6,7 +6,7 @@ defmodule Plausible.FunnelsCustomPropsGoals do
     alias Plausible.Goals
     alias Plausible.Funnels
     alias Plausible.Stats
-    alias Plausible.Stats.Query
+    alias Plausible.Stats.FunnelQuery
 
     describe "Plausible.Stats.Funnel - with custom property goals" do
       setup do
@@ -57,9 +57,10 @@ defmodule Plausible.FunnelsCustomPropsGoals do
           build(:event, name: "Purchase", user_id: 300)
         ])
 
-        query = Query.Builder.build!(site, input_date_range: :all)
+        query =
+          FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        {:ok, funnel_data} = Stats.funnel(site, query, funnel.id)
+        {:ok, funnel_data} = Stats.funnel(site, query)
 
         assert funnel_data[:all_visitors] == 3
         assert funnel_data[:entering_visitors] == 3
@@ -120,9 +121,10 @@ defmodule Plausible.FunnelsCustomPropsGoals do
           )
         ])
 
-        query = Query.Builder.build!(site, input_date_range: :all)
+        query =
+          FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        {:ok, funnel_data} = Stats.funnel(site, query, funnel.id)
+        {:ok, funnel_data} = Stats.funnel(site, query)
 
         assert funnel_data[:all_visitors] == 4
         assert funnel_data[:entering_visitors] == 4
@@ -200,9 +202,10 @@ defmodule Plausible.FunnelsCustomPropsGoals do
           )
         ])
 
-        query = Query.Builder.build!(site, input_date_range: :all)
+        query =
+          FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        {:ok, funnel_data} = Stats.funnel(site, query, funnel.id)
+        {:ok, funnel_data} = Stats.funnel(site, query)
 
         assert funnel_data[:all_visitors] == 3
         assert funnel_data[:entering_visitors] == 2
@@ -244,9 +247,10 @@ defmodule Plausible.FunnelsCustomPropsGoals do
           build(:event, name: "Convert", user_id: 200)
         ])
 
-        query = Query.Builder.build!(site, input_date_range: :all)
+        query =
+          FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        {:ok, funnel_data} = Stats.funnel(site, query, funnel.id)
+        {:ok, funnel_data} = Stats.funnel(site, query)
 
         assert funnel_data[:all_visitors] == 2
         assert funnel_data[:entering_visitors] == 2
