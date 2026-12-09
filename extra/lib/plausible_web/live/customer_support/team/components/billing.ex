@@ -450,9 +450,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     params = params |> update_features_to_list() |> sanitize_params()
     changeset = EnterprisePlan.update_changeset(socket.assigns.editing_plan, params)
 
-    case Plausible.Repo.update(changeset) do
-      {:ok, plan} ->
-        maybe_sync_team_api_limit(socket.assigns.team, plan)
+    case update_plan(changeset, socket.assigns.team) do
+      {:ok, _plan} ->
         success("Plan updated")
         plans = get_plans(socket.assigns.team.id)
 
@@ -471,6 +470,19 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   # Helper functions
+  defp update_plan(changeset, team) do
+    Plausible.Repo.transaction(fn ->
+      case Plausible.Repo.update(changeset) do
+        {:ok, plan} ->
+          maybe_sync_team_api_limit(team, plan)
+          plan
+
+        {:error, changeset} ->
+          Plausible.Repo.rollback(changeset)
+      end
+    end)
+  end
+
   defp maybe_sync_team_api_limit(%{subscription: nil}, _plan), do: :ok
 
   defp maybe_sync_team_api_limit(team, %EnterprisePlan{id: plan_id} = plan) do
