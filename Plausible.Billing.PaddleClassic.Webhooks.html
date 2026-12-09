@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-243686CD.js"></script>
+    <script src="dist/sidebar_items-4B16CAD0.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -139,7 +139,8 @@ Pages
 
     <section id="moduledoc">
 <p>Handles Paddle Classic webhook alerts: parses the payloads into subscription
-attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html"><code class="inline">Plausible.Billing.SubscriptionState</code></a>.</p><p>To be deleted after the Paddle Billing migration.</p>
+attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html"><code class="inline">Plausible.Billing.SubscriptionState</code></a>.</p><p>Teams moved to Paddle Billing are skipped: Paddle cancels their Classic
+subscription silently on import, and Billing owns their state.</p><p>To be deleted after the Paddle Billing migration.</p>
     </section>
 
 </div>
@@ -209,7 +210,7 @@ attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html">
     </a>
     <h1 class="signature" translate="no">subscription_cancelled(params)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L26" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L29" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -229,7 +230,7 @@ attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html">
     </a>
     <h1 class="signature" translate="no">subscription_created(params)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L14" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L17" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -249,7 +250,7 @@ attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html">
     </a>
     <h1 class="signature" translate="no">subscription_payment_succeeded(params)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L32" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L35" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -269,7 +270,7 @@ attributes and hands them to <a href="Plausible.Billing.SubscriptionState.html">
     </a>
     <h1 class="signature" translate="no">subscription_updated(params)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L20" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/paddle_classic/webhooks.ex#L23" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
