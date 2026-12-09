@@ -324,9 +324,8 @@ defmodule PlausibleWeb.Live.VerificationTest do
         }
       })
 
-      {:ok, lv} = kick_off_live_verification(conn, site)
+      {lv, html} = get_lv(conn, site)
 
-      html = render(lv)
       assert html =~ @in_progress_text
       refute class_of_element(html, @banner) =~ "hidden"
 
