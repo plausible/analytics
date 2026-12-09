@@ -141,7 +141,7 @@ defmodule Plausible.Billing do
       |> Calendar.strftime("%b %-d, %Y")
 
     amount =
-      (entry["details"]["payout_totals"]["total"] / 100)
+      (String.to_integer(entry["details"]["payout_totals"]["total"]) / 100)
       |> :erlang.float_to_binary(decimals: 2)
 
     currency_code = entry["currency_code"]
