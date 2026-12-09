@@ -706,7 +706,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert text(html) =~ "API and MCP usage"
       assert text(html) =~ "Requests this hour 0 / 1,234"
-      assert text(html) =~ ~r/Resets in \d+ minutes?/
     end
 
     @tag :ee_only

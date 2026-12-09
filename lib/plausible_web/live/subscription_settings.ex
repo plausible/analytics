@@ -231,9 +231,6 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
           limit={@api_requests.limit}
         >
           <:label>Requests this hour</:label>
-          <p class="text-xs text-gray-500 dark:text-gray-400">
-            Resets in {PlausibleWeb.Api.RateLimit.time_to_hourly_reset()}
-          </p>
         </PlausibleWeb.Components.Billing.usage_item>
       </.tile>
 
