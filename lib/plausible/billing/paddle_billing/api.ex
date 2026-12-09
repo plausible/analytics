@@ -342,6 +342,7 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @spec get_invoices(String.t()) :: {:ok, [map()]} | {:error, any()}
   def get_invoices(subscription_id) when is_binary(subscription_id) do
     params = %{
       subscription_id: subscription_id,
@@ -364,6 +365,7 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @spec get_invoice(String.t()) :: {:ok, map()} | {:error, any()}
   def get_invoice(transaction_id) do
     params = %{disposition: "inline"}
 
