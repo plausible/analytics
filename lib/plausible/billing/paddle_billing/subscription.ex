@@ -23,7 +23,7 @@ defmodule Plausible.Billing.PaddleBilling.Subscription do
     :status
   ]
 
-  @optional_fields [:last_bill_date]
+  @optional_fields [:legacy_paddle_subscription_id, :last_bill_date]
 
   schema "billing_subscriptions" do
     field :billing_subscription_id, :string

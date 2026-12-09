@@ -114,7 +114,7 @@ defmodule Plausible.Teams.Billing do
                price_id
              ),
            {:ok, attrs} <-
-             PaddleBilling.Webhooks.subscription_attrs(data, NaiveDateTime.utc_now()) do
+             PaddleBilling.Webhooks.subscription_attrs(:updated, data, NaiveDateTime.utc_now()) do
         PaddleBilling.Subscription
         |> Repo.get!(subscription.id)
         |> PaddleBilling.Subscription.changeset(
