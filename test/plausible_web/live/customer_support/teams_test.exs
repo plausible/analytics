@@ -14,6 +14,20 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
       ~p"/cs/teams/team/#{id}?#{qs}"
     end
 
+    defp submit_hourly_api_request_limit(conn, team, plan, limit) do
+      {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+
+      lv
+      |> element(~s|button[phx-click="edit-plan"][phx-value-id="#{plan.id}"]|)
+      |> render_click()
+
+      lv
+      |> element("form#save-plan")
+      |> render_submit(%{"enterprise_plan" => %{"hourly_api_request_limit" => limit}})
+
+      assert text(render(lv)) =~ "Plan updated"
+    end
+
     defp team_page_text(conn, team) do
       {:ok, _lv, html} = live(conn, open_team(team.id))
       text(html)
@@ -1128,6 +1142,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert text(html) =~ "500"
         assert text(html) =~ "100"
         assert text(html) =~ "8,000"
+      end
+
+      test "updating the subscribed plan updates the team's hourly API limit", %{
+        conn: conn,
+        user: user
+      } do
+        subscribe_to_enterprise_plan(user, hourly_api_request_limit: 1000)
+        team = team_of(user)
+        plan = Plausible.Repo.get_by!(Plausible.Billing.EnterprisePlan, team_id: team.id)
+
+        submit_hourly_api_request_limit(conn, team, plan, "8000")
+
+        assert Plausible.Repo.reload!(team).hourly_api_request_limit == 8000
+      end
+
+      test "updating a plan the team is not subscribed to keeps the team's hourly API limit",
+           %{conn: conn, user: user} do
+        subscribe_to_enterprise_plan(user, hourly_api_request_limit: 1000)
+        team = team_of(user)
+
+        other_plan =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "other-plan",
+            hourly_api_request_limit: 1000
+          )
+
+        submit_hourly_api_request_limit(conn, team, other_plan, "8000")
+
+        assert Plausible.Repo.reload!(team).hourly_api_request_limit ==
+                 Plausible.Teams.Team.default_hourly_api_request_limit()
       end
 
       test "handles validation errors when updating plan", %{conn: conn, user: user} do
