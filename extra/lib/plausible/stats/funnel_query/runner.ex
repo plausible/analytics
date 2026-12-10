@@ -1,15 +1,52 @@
 defmodule Plausible.Stats.FunnelQuery.Runner do
+  @moduledoc """
+  Executes a `%FunnelQuery{}` and its comparison query. Builds a
+  `%FunnelQuery.Result{}`.
+  """
+
   alias Plausible.Funnel
 
   import Ecto.Query
   import Plausible.Stats.SQL.Fragments
-  import Plausible.Stats.Util, only: [percentage: 2]
 
   alias Plausible.ClickhouseRepo
-  alias Plausible.Stats.{Base, FunnelQuery}
+  alias Plausible.Stats.{Base, Comparisons, FunnelQuery}
   alias Plausible.Stats.Goal.Revenue
 
   @funnel_window_duration 86_400
+
+  defstruct [
+    :site,
+    :main_query,
+    :main_results,
+    :comparison_query,
+    :comparison_results
+  ]
+
+  def run(site, %FunnelQuery{} = funnel_query) do
+    %__MODULE__{site: site, main_query: funnel_query}
+    |> execute_main_query()
+    |> add_comparison_query()
+    |> execute_comparison_query()
+    |> FunnelQuery.Result.from()
+  end
+
+  defp execute_main_query(%__MODULE__{main_query: funnel_query} = runner) do
+    struct!(runner, main_results: evaluate(funnel_query))
+  end
+
+  defp add_comparison_query(%__MODULE__{main_query: funnel_query} = runner)
+       when not is_nil(funnel_query.include.compare) do
+    struct!(runner, comparison_query: Comparisons.get_comparison_query(funnel_query))
+  end
+
+  defp add_comparison_query(runner), do: runner
+
+  defp execute_comparison_query(%__MODULE__{comparison_query: nil} = runner), do: runner
+
+  defp execute_comparison_query(%__MODULE__{comparison_query: funnel_query} = runner) do
+    struct!(runner, comparison_results: evaluate(funnel_query))
+  end
 
   defp evaluate(%FunnelQuery{funnel: funnel} = query) do
     query
@@ -51,40 +88,18 @@ defmodule Plausible.Stats.FunnelQuery.Runner do
   end
 
   defp compute(query, funnel) do
-    revenue_steps = revenue_steps(query, Funnel.steps(funnel))
+    steps = Funnel.steps(funnel)
+    revenue_steps = revenue_steps(query, steps)
 
-    funnel_data =
-      query
-      |> FunnelQuery.to_core()
-      |> Base.base_event_query()
-      |> maybe_exclude_engagement_events(funnel)
-      |> funnel_query(funnel, revenue_steps)
-      # We pass the query struct to record query metadata for
-      # the CH debug console.
-      |> ClickhouseRepo.all(query: query)
-
-    visitors_by_step = Map.new(funnel_data, &{&1.step, &1.visitors})
-
-    # Funnel definition steps are 1-indexed, if there's index 0 in the resulting query,
-    # it signifies the number of visitors that haven't entered the funnel.
-    not_entering_visitors = Map.get(visitors_by_step, 0, 0)
-
-    all_visitors = funnel_data |> Enum.map(& &1.visitors) |> Enum.sum()
-
-    revenue_totals_by_step = revenue_totals(funnel_data, revenue_steps)
-
-    steps = backfill_steps(visitors_by_step, revenue_totals_by_step, funnel)
-
-    visitors_at_first_step = List.first(steps).visitors
-
-    %{
-      steps: steps,
-      all_visitors: all_visitors,
-      entering_visitors: visitors_at_first_step,
-      entering_visitors_percentage: percentage(visitors_at_first_step, all_visitors),
-      never_entering_visitors: all_visitors - visitors_at_first_step,
-      never_entering_visitors_percentage: percentage(not_entering_visitors, all_visitors)
-    }
+    query
+    |> FunnelQuery.to_core()
+    |> Base.base_event_query()
+    |> maybe_exclude_engagement_events(funnel)
+    |> funnel_query(funnel, revenue_steps)
+    # We pass the query struct to record query metadata for
+    # the CH debug console.
+    |> ClickhouseRepo.all(query: query)
+    |> build_results(steps, revenue_steps)
   end
 
   # Performance optimization -- filter out engagement events
@@ -203,74 +218,69 @@ defmodule Plausible.Stats.FunnelQuery.Runner do
     )
   end
 
-  defp backfill_steps(visitors_by_step, revenue_by_step, funnel) do
-    # Directly from ClickHouse we only get visitor counts per step index,
-    # but no totals including previous steps are aggregated.
-    # Hence we need to perform the appropriate backfill
-    # and also calculate dropoff and conversion rate for each step.
-    # In case ClickHouse returns 0-index funnel result, we're going to ignore it
-    # anyway, since we fold over steps as per definition, that are always
-    # indexed starting from 1.
-    max_step = Enum.max_by(Funnel.steps(funnel), & &1.step_order).step_order
+  defp build_results(funnel_data, steps, revenue_steps) do
+    [all_visitors, first_visitors | _] = reached = reached_visitors(funnel_data, length(steps))
+    revenue_by_step = revenue_totals(funnel_data, revenue_steps)
 
-    funnel
-    |> Funnel.steps()
-    |> Enum.reduce({nil, nil, []}, fn step, {total_visitors, visitors_at_previous, acc} ->
-      # first step contains the total number of all visitors qualifying for the funnel,
-      # with each subsequent step needing to accumulate sum of the previous one(s)
-      visitors_at_step =
-        step.step_order..max_step
-        |> Enum.map(&Map.get(visitors_by_step, &1, 0))
-        |> Enum.sum()
-
-      # accumulate current_visitors for the next iteration
-      current_visitors = visitors_at_step
-
-      # First step contains the total number of visitors that we base percentage dropoff on
-      total_visitors =
-        total_visitors ||
-          current_visitors
-
-      # Dropoff is 0 for the first step, otherwise we subtract current from previous
-      dropoff = if visitors_at_previous, do: visitors_at_previous - current_visitors, else: 0
-
-      dropoff_percentage = percentage(dropoff, visitors_at_previous)
-      conversion_rate = percentage(current_visitors, total_visitors)
-      conversion_rate_step = percentage(current_visitors, visitors_at_previous)
-
-      computed_step =
-        %{
-          dropoff: dropoff,
-          dropoff_percentage: dropoff_percentage,
-          conversion_rate: conversion_rate,
-          conversion_rate_step: conversion_rate_step,
-          visitors: visitors_at_step,
-          label: to_string(Funnel.as_goal(step))
-        }
-        |> Map.merge(revenue_metrics(step, revenue_by_step, visitors_at_step))
-
-      {total_visitors, current_visitors, [computed_step | acc]}
-    end)
-    |> elem(2)
-    |> Enum.reverse()
+    %{
+      all_visitors: all_visitors,
+      steps: build_steps(steps, reached, first_visitors, revenue_by_step)
+    }
   end
 
-  defp revenue_metrics(step, revenue_by_step, visitors_at_step) do
-    case Map.fetch(revenue_by_step, step.step_order) do
-      {:ok, revenue} ->
-        currency = Funnel.as_goal(step).currency
+  # ClickHouse returns the visitors by the last level that they reached
+  # (level 0 for the visitors that did not enter the funnel). A visitor
+  # that reached a level also reached all the levels before it. This
+  # function returns a plain list of integers, where the value at each
+  # index represents the number of visitors who reached that step.
+  defp reached_visitors(funnel_data, step_count) do
+    visitors_by_level = Map.new(funnel_data, &{&1.step, &1.visitors})
 
-        %{
-          revenue: Revenue.format_revenue_metric(revenue, currency),
-          revenue_per_visitor:
-            Revenue.format_revenue_metric(per_visitor(revenue, visitors_at_step), currency)
-        }
-
-      :error ->
-        %{}
+    for level <- 0..step_count do
+      level..step_count
+      |> Enum.map(&Map.get(visitors_by_level, &1, 0))
+      |> Enum.sum()
     end
+  end
+
+  defp build_steps([], _reached, _first_visitors, _revenue_by_step), do: []
+
+  defp build_steps(
+         [step | steps],
+         [previous_visitors | [visitors | _] = reached],
+         first_visitors,
+         revenue_by_step
+       ) do
+    revenue = Map.get(revenue_by_step, step.step_order)
+    revenue_metrics = revenue_metrics(step, revenue, visitors)
+
+    step_result =
+      %{
+        dropoff: previous_visitors - visitors,
+        conversion_rate: percentage(visitors, first_visitors),
+        conversion_rate_step: percentage(visitors, previous_visitors),
+        visitors: visitors,
+        name: to_string(Funnel.as_goal(step))
+      }
+      |> Map.merge(revenue_metrics)
+
+    [step_result | build_steps(steps, reached, first_visitors, revenue_by_step)]
+  end
+
+  defp revenue_metrics(_step, nil = _revenue, _visitors), do: %{}
+
+  defp revenue_metrics(step, revenue, visitors) do
+    currency = Funnel.as_goal(step).currency
+
+    %{
+      revenue: Revenue.format_revenue_metric(revenue, currency),
+      revenue_per_visitor: Revenue.format_revenue_metric(per_visitor(revenue, visitors), currency)
+    }
   end
 
   defp per_visitor(_revenue, 0), do: Decimal.new(0)
   defp per_visitor(revenue, visitors), do: revenue |> Decimal.div(visitors) |> Decimal.round(3)
+
+  defp percentage(_count, 0), do: 0.0
+  defp percentage(count, total), do: Float.round(count / total * 100, 2)
 end
