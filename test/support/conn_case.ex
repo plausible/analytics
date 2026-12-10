@@ -21,11 +21,12 @@ defmodule PlausibleWeb.ConnCase do
       use Plausible
       use Plausible.Teams.Test
 
+      use PlausibleWeb.VerifiedRoutes
+
       import Plausible.Test.Support.HTML
       import Plug.Conn
       import Phoenix.ConnTest
 
-      alias PlausibleWeb.Router.Helpers, as: Routes
       import Plausible.Factory
       import Plausible.AssertMatches
 
@@ -41,6 +42,7 @@ defmodule PlausibleWeb.ConnCase do
     end
 
     Plausible.Test.Support.Sandbox.allow_salts_process()
+    Plausible.Test.Support.TLSServer.use_real_ip_check()
 
     conn = Phoenix.ConnTest.build_conn() |> Plausible.TestUtils.prepare_conn()
     {:ok, conn: conn}

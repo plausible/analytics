@@ -12,7 +12,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w69j8ezn9h8az7pa6tgpq",
+    "billing_monthly_price_id": "pri_01m97w69q5tgwd5wq1w72eds6w",
+    "billing_yearly_price_id": "pri_01m97w69vt7trrndn4desr7m1p"
   },
   {
     "kind": "growth",
@@ -27,7 +30,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6b1pf2vj34gkj2hq88nv",
+    "billing_monthly_price_id": "pri_01m97w6b5zzy21nhfdgpsnbdxr",
+    "billing_yearly_price_id": "pri_01m97w6babpk1v16dxyfhhvbn2"
   },
   {
     "kind": "growth",
@@ -42,7 +48,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6cfvykq5d4yqsk0m3qtn",
+    "billing_monthly_price_id": "pri_01m97w6ckthn42ghm86ecvy77d",
+    "billing_yearly_price_id": "pri_01m97w6crjq7f8psfhqmzkyq2f"
   },
   {
     "kind": "growth",
@@ -57,7 +66,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6dxrask3px9v1ccrwf9a",
+    "billing_monthly_price_id": "pri_01m97w6e245wmkz8t2r01me29z",
+    "billing_yearly_price_id": "pri_01m97w6e6nmqfbzt42v8bmhm34"
   },
   {
     "kind": "growth",
@@ -72,7 +84,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6fca310et2h7nce4dmh5",
+    "billing_monthly_price_id": "pri_01m97w6fgnjgrq7ytc5w959xf4",
+    "billing_yearly_price_id": "pri_01m97w6fpapgg7kpfew6tfgaj0"
   },
   {
     "kind": "growth",
@@ -87,7 +102,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6gvb92ax5ata4pvt4r8q",
+    "billing_monthly_price_id": "pri_01m97w6gzqfmmxgwrznwjyhrpd",
+    "billing_yearly_price_id": "pri_01m97w6h44j3bqr0zt11c7j6th"
   },
   {
     "kind": "growth",
@@ -102,7 +120,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6j9nnn4tth0sewyts33t",
+    "billing_monthly_price_id": "pri_01m97w6jdv3sew1hjn79awh966",
+    "billing_yearly_price_id": "pri_01m97w6jj96j5gy9kwr4ae2vy2"
   },
   {
     "kind": "growth",
@@ -117,7 +138,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6kqzsxj12s0v3z0xfskd",
+    "billing_monthly_price_id": "pri_01m97w6kw4ne71hj3pg5yrqn4f",
+    "billing_yearly_price_id": "pri_01m97w6m0jks3y1n39rgvqfb6h"
   },
   {
     "kind": "growth",
@@ -132,7 +156,10 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6n673n7de3zhqpysadgn",
+    "billing_monthly_price_id": "pri_01m97w6na67b0n3sj3za1rv5qc",
+    "billing_yearly_price_id": "pri_01m97w6nezy2ybqn87cjnshbxc"
   },
   {
     "kind": "growth",
@@ -147,6 +174,9 @@
       "props",
       "stats_api",
       "shared_links"
-    ]
+    ],
+    "billing_product_id": "pro_01m97w6pmdjnmsa1g8fgzn0eyn",
+    "billing_monthly_price_id": "pri_01m97w6prgqdzg114d3smxdfww",
+    "billing_yearly_price_id": "pri_01m97w6pwnt96ymn4yvfba4mqg"
   }
 ]

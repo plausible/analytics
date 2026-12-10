@@ -3,9 +3,9 @@ defmodule Plausible.DataMigration.BackfillTeamsHourlyRequestLimitTest do
 
   import ExUnit.CaptureIO
 
-  alias Plausible.Auth
   alias Plausible.DataMigration.BackfillTeamsHourlyRequestLimit
   alias Plausible.Repo
+  alias Plausible.Teams.Team
 
   describe "run/1" do
     test "runs for empty dataset" do
@@ -28,6 +28,7 @@ defmodule Plausible.DataMigration.BackfillTeamsHourlyRequestLimitTest do
       assert real_run_output =~ "Done!"
     end
 
+    @tag :skip_extra_billing_run
     test "updates teams with active subscriptions and matching enterprise plans" do
       user1 =
         new_user() |> subscribe_to_enterprise_plan(hourly_api_request_limit: 5000)
@@ -60,13 +61,13 @@ defmodule Plausible.DataMigration.BackfillTeamsHourlyRequestLimitTest do
       assert Repo.reload(team1).hourly_api_request_limit == 5000
 
       assert Repo.reload(team2).hourly_api_request_limit ==
-               Auth.ApiKey.default_hourly_request_limit()
+               Team.default_hourly_api_request_limit()
 
       assert Repo.reload(team3).hourly_api_request_limit ==
-               Auth.ApiKey.default_hourly_request_limit()
+               Team.default_hourly_api_request_limit()
 
       assert Repo.reload(team4).hourly_api_request_limit ==
-               Auth.ApiKey.default_hourly_request_limit()
+               Team.default_hourly_api_request_limit()
     end
   end
 end

@@ -11,7 +11,7 @@ defmodule Plausible.Teams.Billing do
   alias Plausible.Teams
   alias Plausible.Workers.CheckUsage
 
-  alias Plausible.Billing.{EnterprisePlan, Feature, Plan, Plans, Quota}
+  alias Plausible.Billing.{EnterprisePlan, Feature, PaddleBilling, Plan, Plans, Quota}
   alias Plausible.Billing.Feature.{Goals, Props, SitesAPI, StatsAPI, SharedLinks, SSO}
 
   require Plausible.Billing.Subscription.Status
@@ -45,6 +45,44 @@ defmodule Plausible.Teams.Billing do
     Teams.with_subscription(team).subscription
   end
 
+  @doc """
+  Returns the Paddle integration a new subscription of the team goes through.
+  A team with a Billing subscription stays on Billing. A team stays on Classic
+  while its Classic subscription runs, so that Paddle can import it into
+  Billing. An expired, `free_10k` or manual Classic subscription doesn't hold
+  the team on Classic, because Paddle can't import it. Other teams get Billing
+  when the `:billing_subscriptions` flag is enabled for them. Without a team
+  yet, only the flag's global state counts.
+  """
+  @spec new_subscription_type(Teams.Team.t() | nil) :: :classic | :billing
+  def new_subscription_type(team) do
+    case get_subscription(team) do
+      %Subscription{type: :billing} ->
+        :billing
+
+      %Subscription{type: :classic} = subscription ->
+        if not importable?(subscription) and billing_subscriptions?(team),
+          do: :billing,
+          else: :classic
+
+      nil ->
+        if billing_subscriptions?(team), do: :billing, else: :classic
+    end
+  end
+
+  defp importable?(%Subscription{paddle_plan_id: "free_10k"}), do: false
+
+  defp importable?(%Subscription{paddle_plan_id: plan_id} = subscription) do
+    plan_id != Subscription.manual_plan_id() and
+      not Subscriptions.expired?(subscription)
+  end
+
+  @spec billing_subscriptions?(Teams.Team.t() | nil) :: boolean()
+  def billing_subscriptions?(nil), do: FunWithFlags.enabled?(:billing_subscriptions)
+
+  def billing_subscriptions?(team),
+    do: FunWithFlags.enabled?(:billing_subscriptions, for: team)
+
   def change_plan(team, new_plan_id) do
     subscription = active_subscription_for(team)
     plan = Plausible.Billing.Plans.find(new_plan_id)
@@ -63,17 +101,50 @@ defmodule Plausible.Teams.Billing do
          do: do_change_plan(subscription, new_plan_id)
   end
 
+  # The `subscription.updated` webhook brings the same change. Applying the
+  # API response now shows the new plan without waiting for it.
+  defp do_change_plan(%Subscription{type: :billing} = subscription, new_plan_id) do
+    Repo.transact(fn ->
+      with {:ok, price_id} <-
+             Plausible.Billing.billing_price_id(subscription.team_id, new_plan_id),
+           :ok <- Plausible.Billing.lock_team_or_user({:team, subscription.team_id}),
+           {:ok, data} <-
+             PaddleBilling.api().change_subscription_price(
+               subscription.billing_subscription_id,
+               price_id
+             ),
+           {:ok, attrs} <-
+             PaddleBilling.Webhooks.subscription_attrs(data, NaiveDateTime.utc_now()) do
+        PaddleBilling.Subscription
+        |> Repo.get!(subscription.id)
+        |> PaddleBilling.Subscription.changeset(
+          Map.take(attrs, [
+            :billing_product_id,
+            :billing_price_id,
+            :billing_interval,
+            :next_bill_amount,
+            :next_bill_date
+          ])
+        )
+        |> Repo.update()
+      end
+    end)
+  end
+
   defp do_change_plan(subscription, new_plan_id) do
     res =
-      Plausible.Billing.paddle_api().update_subscription(subscription.paddle_subscription_id, %{
-        plan_id: new_plan_id
-      })
+      Plausible.Billing.PaddleClassic.api().update_subscription(
+        subscription.paddle_subscription_id,
+        %{
+          plan_id: new_plan_id
+        }
+      )
 
     case res do
       {:ok, response} ->
         amount = :erlang.float_to_binary(response["next_payment"]["amount"] / 1, decimals: 2)
 
-        Subscription.changeset(subscription, %{
+        Plausible.Billing.PaddleClassic.Subscription.changeset(subscription, %{
           paddle_plan_id: Integer.to_string(response["plan_id"]),
           next_bill_amount: amount,
           next_bill_date: response["next_payment"]["date"]
@@ -91,19 +162,6 @@ defmodule Plausible.Teams.Billing do
     team
     |> Ecto.assoc(:enterprise_plan)
     |> Repo.exists?()
-  end
-
-  def latest_enterprise_plan_with_price(team, customer_ip) do
-    enterprise_plan =
-      Repo.one!(
-        from(e in EnterprisePlan,
-          where: e.team_id == ^team.id,
-          order_by: [desc: e.inserted_at],
-          limit: 1
-        )
-      )
-
-    {enterprise_plan, Plausible.Billing.Plans.get_price_for(enterprise_plan, customer_ip)}
   end
 
   def has_active_subscription?(nil), do: false
@@ -233,6 +291,7 @@ defmodule Plausible.Teams.Billing do
     Teams.owned_sites_count(team)
   end
 
+  @spec team_member_limit(Teams.Team.t() | nil) :: non_neg_integer() | :unlimited
   on_ee do
     @team_member_limit_for_trials 10
 
@@ -256,7 +315,16 @@ defmodule Plausible.Teams.Billing do
       team_member_limit(team) == 0
     end
   else
-    def team_member_limit(_team), do: :unlimited
+    def team_member_limit(_team) do
+      # The `else` branch is not reachable.
+      # This a workaround for Elixir 1.18+ compiler
+      # being too smart.
+      if :erlang.phash2(1, 1) == 0 do
+        :unlimited
+      else
+        0
+      end
+    end
 
     def solo?(_team), do: always(false)
   end
@@ -324,7 +392,10 @@ defmodule Plausible.Teams.Billing do
 
       _any ->
         Sentry.capture_message("Unknown monthly pageview limit for plan",
-          extra: %{paddle_plan_id: subscription.paddle_plan_id}
+          extra: %{
+            paddle_plan_id: subscription.paddle_plan_id,
+            billing_price_id: subscription.billing_price_id
+          }
         )
 
         @monthly_pageview_limit_for_trials
@@ -708,6 +779,30 @@ defmodule Plausible.Teams.Billing do
     features
     |> Enum.concat(@free_features)
     |> Enum.uniq()
+  end
+
+  @mcp_hourly_request_limit_without_stats_api 300
+
+  @doc """
+  Returns how many MCP tool calls the team can make per hour. MCP tool calls
+  and Stats API requests share one budget.
+
+  Teams on a plan without the Stats API get a lower limit. All other teams get
+  the same limit as for the Stats API.
+  """
+  @spec mcp_hourly_request_limit(Teams.Team.t()) :: pos_integer()
+  def mcp_hourly_request_limit(team) do
+    team = Teams.with_subscription(team)
+
+    case Plans.get_subscription_plan(team.subscription) do
+      %Plan{features: features} ->
+        if StatsAPI in features,
+          do: team.hourly_api_request_limit,
+          else: @mcp_hourly_request_limit_without_stats_api
+
+      _enterprise_free_10k_or_no_plan ->
+        team.hourly_api_request_limit
+    end
   end
 
   defp active_subscription_query(team) do

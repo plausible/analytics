@@ -4,6 +4,8 @@ defmodule PlausibleWeb.Email do
   """
 
   use Plausible
+  use PlausibleWeb.VerifiedRoutes
+
   import Bamboo.Email
   import Bamboo.PostmarkHelper
 
@@ -258,7 +260,7 @@ defmodule PlausibleWeb.Email do
   end
 
   def new_user_invitation(email, invitation_id, site, inviter) do
-    priority_email()
+    untrusted_recipient_email()
     |> to(email)
     |> tag("new-user-invitation")
     |> subject("[#{Plausible.product_name()}] You've been invited to #{site.domain}")
@@ -270,7 +272,7 @@ defmodule PlausibleWeb.Email do
   end
 
   def existing_user_invitation(email, site, inviter) do
-    priority_email()
+    untrusted_recipient_email()
     |> to(email)
     |> tag("existing-user-invitation")
     |> subject("[#{Plausible.product_name()}] You've been invited to #{site.domain}")
@@ -281,7 +283,7 @@ defmodule PlausibleWeb.Email do
   end
 
   def new_user_team_invitation(email, invitation_id, team, inviter) do
-    priority_email()
+    untrusted_recipient_email()
     |> to(email)
     |> tag("new-user-team-invitation")
     |> subject("[#{Plausible.product_name()}] You've been invited to \"#{team.name}\" team")
@@ -293,7 +295,7 @@ defmodule PlausibleWeb.Email do
   end
 
   def existing_user_team_invitation(email, team, inviter) do
-    priority_email()
+    untrusted_recipient_email()
     |> to(email)
     |> tag("existing-user-team-invitation")
     |> subject("[#{Plausible.product_name()}] You've been invited to \"#{team.name}\" team")
@@ -312,7 +314,7 @@ defmodule PlausibleWeb.Email do
   end
 
   def ownership_transfer_request(email, invitation_id, site, inviter, new_owner_account) do
-    priority_email()
+    untrusted_recipient_email()
     |> to(email)
     |> tag("ownership-transfer-request")
     |> subject("[#{Plausible.product_name()}] Request to transfer ownership of #{site.domain}")
@@ -508,11 +510,9 @@ defmodule PlausibleWeb.Email do
       end
 
     download_url =
-      PlausibleWeb.Router.Helpers.site_url(
-        PlausibleWeb.Endpoint,
-        :download_export,
-        site.domain
-      ) <> "?__team=#{site.team.identifier}"
+      url(~p"/#{site.domain}/download/export?#{[__team: site.team.identifier]}")
+
+    deletion_date = export_deletion_date(site.team, expires_at)
 
     priority_email()
     |> to(user)
@@ -522,7 +522,8 @@ defmodule PlausibleWeb.Email do
       user: user,
       site: site,
       download_url: download_url,
-      expires_in: expires_in
+      expires_in: expires_in,
+      deletion_date: deletion_date
     )
   end
 
@@ -548,6 +549,21 @@ defmodule PlausibleWeb.Email do
     })
   end
 
+  def paddle_billing_error_report(trace_id, event_id, billing_subscription_id, reason) do
+    Map.new()
+    |> Map.put(:layout, nil)
+    |> base_email()
+    |> to("bugs@plausible.io")
+    |> tag("sentry")
+    |> subject("Failed Paddle Billing event Sentry Trace #{trace_id}")
+    |> render("paddle_billing_error_report_email.html", %{
+      event_id: event_id,
+      billing_subscription_id: billing_subscription_id,
+      reason: reason,
+      trace_id: trace_id
+    })
+  end
+
   def approaching_accept_traffic_until(notification) do
     base_email()
     |> to(notification.email)
@@ -556,11 +572,12 @@ defmodule PlausibleWeb.Email do
     |> render("approaching_accept_traffic_until.html",
       time: "next week",
       user: %{email: notification.email, name: notification.name},
-      team: notification.team
+      team: notification.team,
+      deletion_date: nil
     )
   end
 
-  def approaching_accept_traffic_until_tomorrow(notification) do
+  def approaching_accept_traffic_until_tomorrow(notification, deletion_date \\ nil) do
     base_email()
     |> to(notification.email)
     |> tag("drop-traffic-warning-final")
@@ -568,7 +585,41 @@ defmodule PlausibleWeb.Email do
     |> render("approaching_accept_traffic_until.html",
       time: "tomorrow",
       user: %{email: notification.email, name: notification.name},
-      team: notification.team
+      team: notification.team,
+      deletion_date: deletion_date
+    )
+  end
+
+  def deletion_full_notice_email(user, team, schedule, sites_summary) do
+    deletion_date = PlausibleWeb.EmailView.date_format(schedule.deletion_date)
+
+    base_email()
+    |> to(user)
+    |> tag("deletion-full-notice")
+    |> subject("Your Plausible dashboards and stats will be deleted on #{deletion_date}")
+    |> render("deletion_full_notice_email.html",
+      user: user,
+      team: team,
+      category: schedule.category,
+      deletion_date: schedule.deletion_date,
+      sites_summary: sites_summary
+    )
+  end
+
+  def deletion_reminder_email(user, team, schedule, sites_summary) do
+    deletion_date = PlausibleWeb.EmailView.date_format(schedule.deletion_date)
+
+    base_email()
+    |> to(user)
+    |> tag("deletion-reminder")
+    |> subject(
+      "Final notice: your Plausible dashboards and stats will be deleted on #{deletion_date}"
+    )
+    |> render("deletion_reminder_email.html",
+      user: user,
+      team: team,
+      deletion_date: schedule.deletion_date,
+      sites_summary: sites_summary
     )
   end
 
@@ -601,11 +652,23 @@ defmodule PlausibleWeb.Email do
   """
   def priority_email(), do: priority_email(%{layout: "priority_email.html"})
 
-  def priority_email(%{layout: layout}) do
+  def priority_email(%{layout: layout}), do: transactional_email("priority", layout)
+
+  @doc """
+    For emails sent to addresses typed in by users (invitations, ownership transfers), which may
+    be mistyped, nonexistent or abusive. A separate 'untrusted-recipients' Postmark stream keeps
+    their bounces and spam complaints from hurting the 'priority' stream's reputation.
+
+    Same layout as priority emails (no unsubscribe), but unlike them, still subject to e-mail
+    suppressions (see `Plausible.Mailer`).
+  """
+  def untrusted_recipient_email(), do: transactional_email("untrusted-recipients")
+
+  defp transactional_email(message_stream, layout \\ "priority_email.html") do
     email = base_email(%{layout: layout})
 
     if ee?() do
-      put_param(email, "MessageStream", "priority")
+      put_param(email, "MessageStream", message_stream)
     else
       email
     end
@@ -687,5 +750,22 @@ defmodule PlausibleWeb.Email do
       |> String.split(" ", trim: true)
       |> Enum.join(" ")
     end)
+  end
+
+  # The download only works while the site exists. When the team's scheduled
+  # deletion lands before the export link expires, the email says so, so the
+  # export isn't lost to the deletion. A deletion on the same day as the expiry
+  # counts too, since it may run earlier in the day. A snoozed schedule is on hold, and an
+  # export without an expiry (local storage) only ends with the deletion.
+  defp export_deletion_date(team, expires_at) do
+    case Plausible.TeamDeletionSchedules.active_schedule_for_team(team) do
+      %{status: status, deletion_date: %Date{} = deletion_date} when status != :snoozed ->
+        if is_nil(expires_at) or Date.compare(deletion_date, DateTime.to_date(expires_at)) != :gt do
+          deletion_date
+        end
+
+      _ ->
+        nil
+    end
   end
 end

@@ -142,6 +142,28 @@ defmodule PlausibleWeb.EmailTest do
     end
   end
 
+  describe "untrusted recipient email" do
+    @tag :ee_only
+    test "team invitations, guest invitations and site transfers use the `untrusted-recipients` stream" do
+      site = build(:site)
+      team = build(:team, identifier: Ecto.UUID.generate())
+      inviter = build(:user)
+      invitee = build(:user)
+
+      emails = [
+        Email.new_user_invitation("new@example.com", "invitation-id", site, inviter),
+        Email.existing_user_invitation("existing@example.com", site, inviter),
+        Email.new_user_team_invitation("new@example.com", "invitation-id", team, inviter),
+        Email.existing_user_team_invitation("existing@example.com", team, inviter),
+        Email.ownership_transfer_request("new@example.com", "transfer-id", site, inviter, invitee)
+      ]
+
+      for email <- emails do
+        assert %{"MessageStream" => "untrusted-recipients"} = email.private[:message_params]
+      end
+    end
+  end
+
   describe "over_limit_email/3" do
     test "renders usage, suggested plan, and links to upgrade and account settings" do
       user = build(:user)
@@ -178,9 +200,7 @@ defmodule PlausibleWeb.EmailTest do
              ) ==
                "account settings"
 
-      assert html_body =~
-               PlausibleWeb.Router.Helpers.billing_url(PlausibleWeb.Endpoint, :choose_plan) <>
-                 "?__team=#{team.identifier}"
+      assert html_body =~ url(~p"/billing/choose-plan?#{[__team: team.identifier]}")
     end
 
     test "asks enterprise level usage to contact us" do
@@ -239,9 +259,7 @@ defmodule PlausibleWeb.EmailTest do
              ) ==
                "account settings"
 
-      assert html_body =~
-               PlausibleWeb.Router.Helpers.billing_url(PlausibleWeb.Endpoint, :choose_plan) <>
-                 "?__team=#{team.identifier}"
+      assert html_body =~ url(~p"/billing/choose-plan?#{[__team: team.identifier]}")
     end
 
     test "asks enterprise level usage to contact us" do
@@ -356,7 +374,7 @@ defmodule PlausibleWeb.EmailTest do
       assert body =~ "Hey John,"
 
       assert body =~
-               "Your sites are still sending us data, but your account is no longer active. We'll stop counting your stats next week."
+               "Your sites are still sending us data, but your account is no longer active. We'll stop counting new stats next week."
     end
 
     test "renders final warning" do
@@ -379,7 +397,148 @@ defmodule PlausibleWeb.EmailTest do
       assert body =~ plausible_link(team: team, label: "start a Plausible subscription")
 
       assert body =~
-               "Your sites are still sending us data, but your account is no longer active. We'll stop counting your stats tomorrow."
+               "Your sites are still sending us data, but your account is no longer active. We'll stop counting new stats tomorrow."
+    end
+
+    test "final warning does not mention deletion when no deletion_date is given" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate())
+
+      notification = %{
+        id: user.id,
+        email: user.email,
+        deadline: Date.add(Date.utc_today(), 1),
+        site_ids: [1, 2, 3],
+        name: user.name,
+        team: team
+      }
+
+      %{html_body: body} =
+        PlausibleWeb.Email.approaching_accept_traffic_until_tomorrow(notification)
+
+      refute body =~ "permanently delete"
+    end
+
+    test "final warning mentions the deletion date when given" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate())
+
+      notification = %{
+        id: user.id,
+        email: user.email,
+        deadline: Date.add(Date.utc_today(), 1),
+        site_ids: [1, 2, 3],
+        name: user.name,
+        team: team
+      }
+
+      deletion_date = ~D[2026-10-19]
+
+      %{html_body: body} =
+        PlausibleWeb.Email.approaching_accept_traffic_until_tomorrow(notification, deletion_date)
+
+      assert body =~
+               "If you don't subscribe, we'll permanently delete your Plausible dashboards and all their stats on #{PlausibleWeb.EmailView.date_format(deletion_date)}. This cannot be undone."
+
+      assert body =~ ~s|<a href="https://plausible.io/docs/export-stats">export your stats</a>|
+    end
+  end
+
+  describe "deletion_full_notice_email/4" do
+    test "renders trial copy for an expired_trial schedule" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate(), name: "My Team")
+
+      schedule =
+        build(:team_deletion_schedule, category: :expired_trial, deletion_date: ~D[2026-10-19])
+
+      sites_summary = %{domains: ["a.example.com", "b.example.com"], more_count: 0}
+
+      %{html_body: body, subject: subject} =
+        PlausibleWeb.Email.deletion_full_notice_email(user, team, schedule, sites_summary)
+
+      assert body =~ PlausibleWeb.EmailView.choose_plan_url(team)
+      assert body =~ ~s|<a href="https://plausible.io/docs/export-stats">export your stats</a>|
+
+      body = text(body)
+
+      assert subject == "Your Plausible dashboards and stats will be deleted on 19 Oct 2026"
+      assert body =~ "Your Plausible trial ended a while ago"
+      refute body =~ "subscription lapsed"
+
+      assert body =~
+               "we'll permanently delete the Plausible dashboards and stats for your My Team team on 19 Oct 2026. This cannot be undone."
+
+      assert body =~ "This covers a.example.com, b.example.com."
+    end
+
+    test "renders subscription copy for a churned_subscription schedule" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate())
+
+      schedule =
+        build(:team_deletion_schedule,
+          category: :churned_subscription,
+          deletion_date: ~D[2026-10-19]
+        )
+
+      sites_summary = %{domains: [], more_count: 0}
+
+      %{html_body: body} =
+        PlausibleWeb.Email.deletion_full_notice_email(user, team, schedule, sites_summary)
+
+      assert body =~ "Your Plausible subscription lapsed a while ago"
+      refute body =~ "trial ended"
+    end
+
+    test "caps the listed domains and mentions how many more there are" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate())
+      schedule = build(:team_deletion_schedule, deletion_date: ~D[2026-10-19])
+      sites_summary = %{domains: ["a.example.com", "b.example.com"], more_count: 7}
+
+      %{html_body: body} =
+        PlausibleWeb.Email.deletion_full_notice_email(user, team, schedule, sites_summary)
+
+      assert body =~ "This covers a.example.com, b.example.com (and 7 more sites)."
+    end
+
+    test "omits the site list entirely when there are no domains to show" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate())
+      schedule = build(:team_deletion_schedule, deletion_date: ~D[2026-10-19])
+      sites_summary = %{domains: [], more_count: 0}
+
+      %{html_body: body} =
+        PlausibleWeb.Email.deletion_full_notice_email(user, team, schedule, sites_summary)
+
+      refute body =~ "This covers"
+    end
+  end
+
+  describe "deletion_reminder_email/4" do
+    test "renders the deletion date, site list, and subscribe link" do
+      user = build(:user, id: 123, name: "John Doe")
+      team = build(:team, identifier: Ecto.UUID.generate(), name: "My Team")
+      schedule = build(:team_deletion_schedule, deletion_date: ~D[2026-10-19])
+      sites_summary = %{domains: ["a.example.com"], more_count: 3}
+
+      %{html_body: body, subject: subject} =
+        PlausibleWeb.Email.deletion_reminder_email(user, team, schedule, sites_summary)
+
+      assert body =~ PlausibleWeb.EmailView.choose_plan_url(team)
+      assert body =~ ~s|<a href="https://plausible.io/docs/export-stats">export your stats</a>|
+
+      body = text(body)
+
+      assert subject ==
+               "Final notice: your Plausible dashboards and stats will be deleted on 19 Oct 2026"
+
+      assert body =~
+               "We'll permanently delete the Plausible dashboards and stats for your My Team team on 19 Oct 2026."
+
+      assert body =~ "This covers a.example.com (and 3 more sites)."
+      assert body =~ "This cannot be undone."
     end
   end
 
@@ -402,6 +561,8 @@ defmodule PlausibleWeb.EmailTest do
 
       assert email.html_body =~
                "You’ve created your Plausible account but haven’t added a site yet."
+
+      assert email.html_body =~ "/sites/new?flow=register"
     end
 
     test "site setup help email", %{user: user, site: site} do
@@ -414,7 +575,10 @@ defmodule PlausibleWeb.EmailTest do
     test "site setup success email", %{user: user, site: site} do
       email = PlausibleWeb.Email.site_setup_success(user, site)
 
-      assert email.html_body =~ "Your first visitor is now visible in Plausible."
+      assert email.html_body =~
+               "Your first visitor on #{site.domain} is now visible in Plausible."
+
+      assert email.html_body =~ "/#{URI.encode_www_form(site.domain)}\""
     end
   end
 
@@ -450,6 +614,68 @@ defmodule PlausibleWeb.EmailTest do
 
         assert email.text_body =~ unquote(failure_phrase)
       end
+    end
+  end
+
+  describe "export_success/3" do
+    setup do
+      user = new_user()
+      site = new_site(owner: user) |> Plausible.Repo.preload(:team)
+
+      {:ok, user: user, site: site}
+    end
+
+    test "warns when the team's deletion falls before the link expires", %{user: user, site: site} do
+      insert(:team_deletion_schedule, team: site.team, deletion_date: ~D[2026-10-21])
+
+      %{html_body: body} = Email.export_success(user, site, ~U[2026-10-27 03:10:00Z])
+
+      assert text(body) =~
+               "Your stats for #{site.domain} are scheduled to be deleted on 21 Oct 2026, and this link stops working then"
+
+      refute body =~ "Note that this link will expire"
+    end
+
+    test "warns when the deletion falls on the same day the link expires", %{
+      user: user,
+      site: site
+    } do
+      insert(:team_deletion_schedule, team: site.team, deletion_date: ~D[2026-10-27])
+
+      %{html_body: body} = Email.export_success(user, site, ~U[2026-10-27 03:10:00Z])
+
+      assert text(body) =~
+               "Your stats for #{site.domain} are scheduled to be deleted on 27 Oct 2026"
+
+      refute body =~ "Note that this link will expire"
+    end
+
+    test "says nothing when the deletion falls after the link expires", %{user: user, site: site} do
+      insert(:team_deletion_schedule, team: site.team, deletion_date: ~D[2026-11-30])
+
+      %{html_body: body} = Email.export_success(user, site, ~U[2026-10-27 03:10:00Z])
+
+      refute body =~ "scheduled to be deleted"
+      assert body =~ "Note that this link will expire"
+    end
+
+    test "says nothing while the deletion is snoozed", %{user: user, site: site} do
+      insert(:team_deletion_schedule,
+        team: site.team,
+        deletion_date: ~D[2026-10-21],
+        status: :snoozed,
+        snoozed_until: ~D[2026-12-01]
+      )
+
+      %{html_body: body} = Email.export_success(user, site, ~U[2026-10-27 03:10:00Z])
+
+      refute body =~ "scheduled to be deleted"
+    end
+
+    test "says nothing when no deletion is scheduled", %{user: user, site: site} do
+      %{html_body: body} = Email.export_success(user, site, ~U[2026-10-27 03:10:00Z])
+
+      refute body =~ "scheduled to be deleted"
     end
   end
 

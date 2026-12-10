@@ -17,7 +17,6 @@ defmodule PlausibleWeb.CustomerSupport.Live do
       alias PlausibleWeb.CustomerSupport.Components.Layout
       import PlausibleWeb.CustomerSupport.Live
       import PlausibleWeb.Components.Generic
-      alias PlausibleWeb.Router.Helpers, as: Routes
 
       def mount(_params, _session, socket) do
         {:ok, socket}
@@ -60,7 +59,6 @@ defmodule PlausibleWeb.CustomerSupport.Live do
   end
 
   use Phoenix.Component
-  import Phoenix.LiveView
 
   attr :to, :string, required: true
   attr :tab, :string, required: true
@@ -133,22 +131,5 @@ defmodule PlausibleWeb.CustomerSupport.Live do
       </div>
     </div>
     """
-  end
-
-  def go_to_tab(socket, tab, params, resource_key, component) do
-    tab_params = Map.drop(params, ["id", "tab"])
-    resource = Map.get(socket.assigns, resource_key)
-
-    update_params = [
-      id: "#{resource_key}-#{resource.id}-#{tab}",
-      tab: tab,
-      tab_params: tab_params
-    ]
-
-    update_params = Keyword.put(update_params, resource_key, resource)
-
-    send_update(component, update_params)
-
-    socket
   end
 end

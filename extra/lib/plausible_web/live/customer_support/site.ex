@@ -29,9 +29,9 @@ defmodule PlausibleWeb.Live.CustomerSupport.Site do
         |> assign(:site, site)
         |> assign(:tab, tab)
 
-      {:noreply, go_to_tab(socket, tab, params, :site, tab_component(tab))}
+      {:noreply, socket}
     else
-      {:noreply, redirect(socket, to: Routes.customer_support_path(socket, :index))}
+      {:noreply, redirect(socket, to: ~p"/cs")}
     end
   end
 
@@ -82,9 +82,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.Site do
         </p>
         <p class="text-sm font-medium">
           Team:
-          <.styled_link patch={
-            Routes.customer_support_team_path(PlausibleWeb.Endpoint, :show, @site.team.id)
-          }>
+          <.styled_link patch={~p"/cs/teams/team/#{@site.team.id}"}>
             {@site.team.name}
           </.styled_link>
         </p>

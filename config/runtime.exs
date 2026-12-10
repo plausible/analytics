@@ -6,12 +6,17 @@ if config_env() in [:dev, :test, :load] do
   Envy.load(["config/.env.#{config_env()}"])
 end
 
+if config_env() == :dev do
+  # git-ignored env var overrides, useful for temporarily storing e.g. dev API keys
+  Envy.load([".envrc.local"])
+end
+
 if config_env() == :ce_dev do
-  Envy.load(["config/.env.dev"])
+  Envy.load(["config/.env.dev", "config/.env.ce_dev"])
 end
 
 if config_env() == :ce_test do
-  Envy.load(["config/.env.test"])
+  Envy.load(["config/.env.test", "config/.env.ce_test"])
 end
 
 if config_env() == :e2e_test do
@@ -145,6 +150,18 @@ end
   |> get_var_from_path_or_env("CLICKHOUSE_MAX_BUFFER_SIZE_BYTES", "100000")
   |> Integer.parse()
 
+ch_query_timeout_ms = get_int_from_path_or_env(config_dir, "CLICKHOUSE_QUERY_TIMEOUT_MS", 15_000)
+
+# Server-side ClickHouse limit for stats queries. Kept slightly above the
+# client-side timeout by default (15s/20s), so that ClickHouse stops queries
+# the client has already given up on.
+ch_max_execution_time_sec =
+  get_int_from_path_or_env(
+    config_dir,
+    "CLICKHOUSE_MAX_EXECUTION_TIME_SEC",
+    div(ch_query_timeout_ms, 1000) + 5
+  )
+
 persistor_backend =
   case get_var_from_path_or_env(config_dir, "PERSISTOR_BACKEND", "embedded") do
     "embedded" -> Plausible.Ingestion.Persistor.Embedded
@@ -250,20 +267,26 @@ runtime_metadata = [
 config :plausible, :runtime_metadata, runtime_metadata
 
 sentry_dsn = get_var_from_path_or_env(config_dir, "SENTRY_DSN")
-honeycomb_api_key = get_var_from_path_or_env(config_dir, "HONEYCOMB_API_KEY")
-honeycomb_dataset = get_var_from_path_or_env(config_dir, "HONEYCOMB_DATASET")
-paddle_auth_code = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_AUTH_CODE")
-paddle_vendor_id = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_ID")
+paddle_classic_auth_code = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_AUTH_CODE")
+paddle_classic_vendor_id = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_ID")
+paddle_billing_api_key = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_API_KEY")
+
+paddle_billing_webhook_secret =
+  get_var_from_path_or_env(config_dir, "PADDLE_BILLING_WEBHOOK_SECRET")
+
+paddle_billing_client_token = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_CLIENT_TOKEN")
+
+paddle_billing_sandbox_mode =
+  get_bool_from_path_or_env(config_dir, "PADDLE_BILLING_SANDBOX_MODE", true)
+
 google_cid = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_ID")
 google_secret = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_SECRET")
 postmark_api_key = get_var_from_path_or_env(config_dir, "POSTMARK_API_KEY")
-help_scout_app_id = get_var_from_path_or_env(config_dir, "HELP_SCOUT_APP_ID")
-help_scout_app_secret = get_var_from_path_or_env(config_dir, "HELP_SCOUT_APP_SECRET")
-help_scout_signature_key = get_var_from_path_or_env(config_dir, "HELP_SCOUT_SIGNATURE_KEY")
-help_scout_vault_key = get_var_from_path_or_env(config_dir, "HELP_SCOUT_VAULT_KEY")
+postmark_webhook_username = get_var_from_path_or_env(config_dir, "POSTMARK_WEBHOOK_USERNAME")
+postmark_webhook_password = get_var_from_path_or_env(config_dir, "POSTMARK_WEBHOOK_PASSWORD")
 
 otlp_endpoint =
-  get_var_from_path_or_env(config_dir, "OTLP_ENDPOINT", "https://api.honeycomb.io:443")
+  get_var_from_path_or_env(config_dir, "OTLP_ENDPOINT")
 
 geolite2_country_db =
   get_var_from_path_or_env(
@@ -605,9 +628,15 @@ config :sentry,
   send_max_attempts: 1,
   before_send: {Plausible.SentryFilter, :before_send}
 
-config :plausible, :paddle,
-  vendor_auth_code: paddle_auth_code,
-  vendor_id: paddle_vendor_id
+config :plausible, :paddle_classic,
+  vendor_auth_code: paddle_classic_auth_code,
+  vendor_id: paddle_classic_vendor_id
+
+config :plausible, :paddle_billing,
+  api_key: paddle_billing_api_key,
+  webhook_secret: paddle_billing_webhook_secret,
+  client_token: paddle_billing_client_token,
+  sandbox_mode: paddle_billing_sandbox_mode
 
 config :plausible, :google,
   client_id: google_cid,
@@ -615,11 +644,10 @@ config :plausible, :google,
   api_url: "https://www.googleapis.com",
   reporting_api_url: "https://analyticsreporting.googleapis.com"
 
-config :plausible, Plausible.HelpScout,
-  app_id: help_scout_app_id,
-  app_secret: help_scout_app_secret,
-  signature_key: help_scout_signature_key,
-  vault_key: help_scout_vault_key
+config :plausible, Plausible.Postmark,
+  api_key: postmark_api_key,
+  webhook_username: postmark_webhook_username,
+  webhook_password: postmark_webhook_password
 
 config :plausible, :imported,
   max_buffer_size: get_int_from_path_or_env(config_dir, "IMPORTED_MAX_BUFFER_SIZE", 10_000)
@@ -662,7 +690,7 @@ ch_query_condition_cache_settings =
 config :plausible, Plausible.ClickhouseRepo,
   queue_target: 500,
   queue_interval: 2000,
-  timeout: 15_000,
+  timeout: ch_query_timeout_ms,
   url: ch_db_url,
   transport_opts: ch_transport_opts,
   settings:
@@ -671,11 +699,10 @@ config :plausible, Plausible.ClickhouseRepo,
       join_algorithm: "direct,parallel_hash,hash",
       # stops queries when ClickhouseRepo connection :timeout value reached
       cancel_http_readonly_queries_on_client_close: 1,
-      # stops queries when they will likely take over 20s
-      # NB! when :timeout is overridden to be over 20s,
-      # for it to have meaningful effect,
-      # this must be overridden as well
-      max_execution_time: 20
+      # stops queries when they will likely take over
+      # CLICKHOUSE_MAX_EXECUTION_TIME_SEC seconds, which defaults to
+      # CLICKHOUSE_QUERY_TIMEOUT_MS / 1000 + 5 (20s)
+      max_execution_time: ch_max_execution_time_sec
     ] ++ ch_query_condition_cache_settings
 
 config :plausible, Plausible.IngestRepo,
@@ -846,14 +873,26 @@ cloud_cron = [
   {"0 15 * * *", Plausible.Workers.NotifyAnnualRenewal},
   # Every midnight
   {"0 0 * * *", Plausible.Workers.LockSites},
+  # Daily at 6, ahead of ScanInactiveTeams - restarts the notice cycle for
+  # any lapsed snoozes so they're immediately eligible again same-day
+  {"0 6 * * *", Plausible.Workers.UnsnoozeTeamDeletions},
+  # Daily at 7, ahead of AcceptTrafficUntil/SendTrialNotifications
+  {"0 7 * * *", Plausible.Workers.ScanInactiveTeams},
   # Daily at 8
   {"0 8 * * *", Plausible.Workers.AcceptTrafficUntil},
+  # Weekdays at 9, after AcceptTrafficUntil - no deletion notices go out on
+  # weekends; anything due Sat/Sun is simply picked up on Monday instead
+  {"0 9 * * 1-5", Plausible.Workers.SendDeletionNotifications},
+  # Daily at 10, after SendDeletionNotifications
+  {"0 10 * * *", Plausible.Workers.ExecuteTeamDeletions},
   # Every Tuesday, 3:00 UTC
   {"0 3 * * TUE", Plausible.Workers.ClickhouseCleanSites},
   # Daily at 5:00 UTC
   {"0 5 * * *", Plausible.Workers.SetLegacyTimeOnPageCutoff},
   # Daily at 2:00 UTC
-  {"0 2 * * *", Plausible.Workers.ScoreTrialProspects}
+  {"0 2 * * *", Plausible.Workers.ScoreTrialProspects},
+  # Daily at 23:00 UTC
+  {"0 23 * * *", Plausible.Workers.CleanEmailSuppressions}
 ]
 
 crontab = if(is_selfhost, do: base_cron, else: base_cron ++ cloud_cron)
@@ -873,7 +912,8 @@ base_queues = [
   domain_change_transition: 1,
   check_accept_traffic_until: 1,
   clickhouse_clean_sites: 1,
-  locations_sync: 1
+  locations_sync: 1,
+  clean_email_suppressions: 1
 ]
 
 cloud_queues = [
@@ -881,6 +921,10 @@ cloud_queues = [
   check_usage: 1,
   notify_annual_renewal: 1,
   lock_sites: 1,
+  scan_inactive_teams: 1,
+  unsnooze_team_deletions: 1,
+  deletion_notification_emails: 1,
+  execute_team_deletions: 1,
   legacy_time_on_page_cutoff: 1,
   purge_cdn_cache: 1,
   sso_domain_ownership_verification: 32,
@@ -905,7 +949,7 @@ if config_env() in [:prod, :ce, :load] do
       {Oban.Plugins.Reindexer, schedule: "0 1 * * *"}
     ],
     queues: if(cron_enabled, do: queues, else: []),
-    peer: if(cron_enabled, do: Oban.Peers.Postgres, else: false)
+    peer: if(cron_enabled, do: Oban.Peers.Database, else: false)
 else
   config :plausible, Oban,
     repo: Plausible.Repo,
@@ -973,23 +1017,26 @@ if geonames_source_file do
   config :location, :geonames_source_file, geonames_source_file
 end
 
-if honeycomb_api_key && honeycomb_dataset do
-  config :opentelemetry,
-    resource: Plausible.OpenTelemetry.resource_attributes(runtime_metadata),
-    span_processor: :batch,
-    traces_exporter: :otlp
+cond do
+  otlp_endpoint ->
+    config :opentelemetry,
+      resource: Plausible.OpenTelemetry.resource_attributes(runtime_metadata),
+      span_processor: :batch,
+      traces_exporter: :otlp
 
-  config :opentelemetry_exporter,
-    otlp_protocol: :grpc,
-    otlp_endpoint: otlp_endpoint,
-    otlp_headers: [
-      {"x-honeycomb-team", honeycomb_api_key},
-      {"x-honeycomb-dataset", honeycomb_dataset}
-    ]
-else
-  config :opentelemetry,
-    sampler: :always_off,
-    traces_exporter: :none
+    config :opentelemetry_exporter,
+      otlp_protocol: :grpc,
+      otlp_endpoint: otlp_endpoint
+
+  config_env() in [:test, :ce_test] ->
+    config :opentelemetry,
+      traces_exporter: :none,
+      processors: [{:otel_simple_processor, %{}}]
+
+  true ->
+    config :opentelemetry,
+      sampler: :always_off,
+      traces_exporter: :none
 end
 
 beam_metrics_enabled? = get_bool_from_path_or_env(config_dir, "BEAM_METRICS_ENABLED", false)

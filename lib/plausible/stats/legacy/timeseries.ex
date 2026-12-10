@@ -5,7 +5,7 @@ defmodule Plausible.Stats.Legacy.Timeseries do
 
   use Plausible
   use Plausible.ClickhouseRepo
-  alias Plausible.Stats.{Query, QueryRunner, Metrics, QueryOptimizer}
+  alias Plausible.Stats.{Query, Metrics}
 
   def timeseries(site, query, metrics) do
     [time_dimension] = query.dimensions
@@ -19,9 +19,9 @@ defmodule Plausible.Stats.Legacy.Timeseries do
       |> Query.set_include(:drop_unavailable_revenue_metrics, true)
       |> Query.set_include(:time_labels, true)
       |> Query.set_include(:time_label_result_indices, true)
-      |> QueryOptimizer.optimize()
+      |> Query.Optimizer.optimize()
 
-    query_result = QueryRunner.run(site, query)
+    query_result = Query.Runner.run(site, query)
 
     {
       build_result(query_result, query),

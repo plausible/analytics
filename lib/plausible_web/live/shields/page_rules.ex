@@ -8,7 +8,7 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
   alias PlausibleWeb.Live.Components.Modal
   alias Plausible.Shields
   alias Plausible.Shield
-  alias Plausible.Stats.QueryBuilder
+  alias Plausible.Stats.Query
 
   def update(assigns, socket) do
     socket =
@@ -58,7 +58,7 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
                 id="add-page-rule"
                 x-data
                 x-on:click={Modal.JS.open("page-rule-form-modal")}
-                class="mt-4"
+                class="mt-6"
               >
                 Add page
               </.button>
@@ -72,7 +72,6 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
                 id="add-page-rule"
                 x-data
                 x-on:click={Modal.JS.open("page-rule-form-modal")}
-                mt?={false}
               >
                 Add page
               </.button>
@@ -97,11 +96,11 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
                   <.th invisible>Actions</.th>
                 </:thead>
                 <:tbody :let={rule}>
-                  <.td max_width="max-w-40" truncate>
+                  <.td max_width="max-w-40">
                     <span
                       id={"page-#{rule.id}"}
-                      class="mr-4 cursor-help text-ellipsis truncate max-w-xs"
-                      title={"Added at #{format_added_at(rule.inserted_at, @site.timezone)} by #{rule.added_by}"}
+                      class="block cursor-help truncate"
+                      title={"#{rule.page_path}\n\nAdded at #{format_added_at(rule.inserted_at, @site.timezone)} by #{rule.added_by}"}
                     >
                       {rule.page_path}
                     </span>
@@ -168,7 +167,7 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
                 will match <code>/blog/post</code>.
                 Once added, we will start rejecting traffic from this page within a few minutes.
               </p>
-              <.button type="submit" class="w-full">
+              <.button type="submit" class="w-full mt-6">
                 Add page
               </.button>
             </.form>
@@ -249,7 +248,7 @@ defmodule PlausibleWeb.Live.Shields.PageRules do
 
   def suggest_page_paths(input, _options, site, page_rules) do
     query =
-      QueryBuilder.build!(site,
+      Query.Builder.build!(site,
         input_date_range: :all,
         metrics: [:pageviews],
         filters: [[:is_not, "event:page", Enum.map(page_rules, & &1.page_path)]]

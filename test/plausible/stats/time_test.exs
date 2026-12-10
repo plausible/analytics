@@ -2,7 +2,7 @@ defmodule Plausible.Stats.TimeTest do
   use Plausible.DataCase, async: true
 
   import Plausible.Stats.Time
-  alias Plausible.Stats.DateTimeRange
+  alias Plausible.Stats.{DateTimeRange, Query}
 
   @now DateTime.utc_now(:second)
 
@@ -209,7 +209,7 @@ defmodule Plausible.Stats.TimeTest do
 
   describe "time_labels/1" do
     test "with time:month dimension" do
-      assert time_labels(%{
+      assert time_labels(%Query{
                dimensions: ["visit:device", "time:month"],
                utc_time_range: DateTimeRange.new!(~D[2022-01-17], ~D[2022-02-01], "UTC"),
                timezone: "UTC"
@@ -218,7 +218,7 @@ defmodule Plausible.Stats.TimeTest do
                "2022-02-01"
              ]
 
-      assert time_labels(%{
+      assert time_labels(%Query{
                dimensions: ["visit:device", "time:month"],
                utc_time_range: DateTimeRange.new!(~D[2022-01-01], ~D[2022-03-07], "UTC"),
                timezone: "UTC"
@@ -230,7 +230,7 @@ defmodule Plausible.Stats.TimeTest do
     end
 
     test "with time:week dimension" do
-      assert time_labels(%{
+      assert time_labels(%Query{
                dimensions: ["time:week"],
                utc_time_range: DateTimeRange.new!(~D[2020-12-20], ~D[2021-01-08], "UTC"),
                timezone: "UTC"
@@ -241,7 +241,7 @@ defmodule Plausible.Stats.TimeTest do
                "2021-01-04"
              ]
 
-      assert time_labels(%{
+      assert time_labels(%Query{
                dimensions: ["time:week"],
                utc_time_range: DateTimeRange.new!(~D[2020-12-21], ~D[2021-01-03], "UTC"),
                timezone: "UTC"
@@ -252,7 +252,7 @@ defmodule Plausible.Stats.TimeTest do
     end
 
     test "with time:day dimension" do
-      assert time_labels(%{
+      assert time_labels(%Query{
                dimensions: ["time:day"],
                utc_time_range: DateTimeRange.new!(~D[2022-01-17], ~D[2022-02-02], "UTC"),
                timezone: "UTC"

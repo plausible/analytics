@@ -10,7 +10,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8n6kap7d98m02hdvma2j",
+    "billing_monthly_price_id": "pri_01m97w8najz5ykxstkghbx2cec",
+    "billing_yearly_price_id": "pri_01m97w8nezk93khnhr54yc9mn9"
   },
   {
     "kind": "starter",
@@ -23,7 +26,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8pkwdeszn83s6eqjxy4m",
+    "billing_monthly_price_id": "pri_01m97w8pr94h0th1f2r36tfvv2",
+    "billing_yearly_price_id": "pri_01m97w8px4ke6rj43h40s0rn2m"
   },
   {
     "kind": "starter",
@@ -36,7 +42,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8r2tmzmbr2zdfhp2xyqx",
+    "billing_monthly_price_id": "pri_01m97w8r7dt1b86qa6q82xnz4x",
+    "billing_yearly_price_id": "pri_01m97w8rbx9w097jj37f71v5vx"
   },
   {
     "kind": "starter",
@@ -49,7 +58,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8shh4khznvgdewe618e2",
+    "billing_monthly_price_id": "pri_01m97w8sp7gd8hcyjn36zxy8j2",
+    "billing_yearly_price_id": "pri_01m97w8sv9wq8xq77f7dv4ahv2"
   },
   {
     "kind": "starter",
@@ -62,7 +74,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8v2sn9r86xcngrpt9wex",
+    "billing_monthly_price_id": "pri_01m97w8v7xwpw4pr3qqnfzvjwk",
+    "billing_yearly_price_id": "pri_01m97w8vcs7nne72brz3d4nhy1"
   },
   {
     "kind": "starter",
@@ -75,7 +90,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8wjnzmwhy12knsnmaq1c",
+    "billing_monthly_price_id": "pri_01m97w8wpykxz69x5fjm2tgbj3",
+    "billing_yearly_price_id": "pri_01m97w8wvgdnkzaws36zytkxs2"
   },
   {
     "kind": "starter",
@@ -88,7 +106,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8y15d6cpzxsgjy7w8p4k",
+    "billing_monthly_price_id": "pri_01m97w8y5h1evrs7zt7kgs691v",
+    "billing_yearly_price_id": "pri_01m97w8yaapm7ksmp1m7j016sa"
   },
   {
     "kind": "starter",
@@ -101,7 +122,10 @@
     "features": [
       "goals"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w8zg7a9ydh93cwfwtsny2",
+    "billing_monthly_price_id": "pri_01m97w8zmc6hcc2fa97znqt79w",
+    "billing_yearly_price_id": "pri_01m97w8zs54n4dp0sk5q1dz5mw"
   },
   {
     "kind": "growth",
@@ -117,7 +141,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w90yqhdm1m1k629v8a3ej",
+    "billing_monthly_price_id": "pri_01m97w912ybzq3hgttzqvgmqxd",
+    "billing_yearly_price_id": "pri_01m97w917gd8qjt7sq9rd2xz4r"
   },
   {
     "kind": "growth",
@@ -133,7 +160,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w92d3eknswj5ant1yszsw",
+    "billing_monthly_price_id": "pri_01m97w92ha0vx0s2t019pzx9bp",
+    "billing_yearly_price_id": "pri_01m97w92p0dhx7qz4z7v57hdfe"
   },
   {
     "kind": "growth",
@@ -149,7 +179,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w93vtdbh3k8vqkyr1g44n",
+    "billing_monthly_price_id": "pri_01m97w93zyz8ymt0nc0nw80avh",
+    "billing_yearly_price_id": "pri_01m97w944rt10260t016wn3p1t"
   },
   {
     "kind": "growth",
@@ -165,7 +198,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w95ab36qxmm9jyzk0knq0",
+    "billing_monthly_price_id": "pri_01m97w95emdgwjv87efx8fygn9",
+    "billing_yearly_price_id": "pri_01m97w95k23gd56b27cksvj907"
   },
   {
     "kind": "growth",
@@ -181,7 +217,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w96rp06vcg5ec0mz52km3",
+    "billing_monthly_price_id": "pri_01m97w96wvkp8kqsvwf93pswc7",
+    "billing_yearly_price_id": "pri_01m97w971bz3kktb3rv73nv95k"
   },
   {
     "kind": "growth",
@@ -197,7 +236,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w986fsf3fvek0fhdexjte",
+    "billing_monthly_price_id": "pri_01m97w98akbnd0v4v3gart7h38",
+    "billing_yearly_price_id": "pri_01m97w98f753jzstt40y9seh7d"
   },
   {
     "kind": "growth",
@@ -213,7 +255,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w99mt5bkcbk1t2qszrajg",
+    "billing_monthly_price_id": "pri_01m97w99ry00vn951zvsdbqm9k",
+    "billing_yearly_price_id": "pri_01m97w99xsv5gap1snz72qhegg"
   },
   {
     "kind": "growth",
@@ -229,7 +274,10 @@
       "site_segments",
       "site_annotations"
     ],
-    "data_retention_in_years": 3
+    "data_retention_in_years": 3,
+    "billing_product_id": "pro_01m97w9b3a6datw0afrdnjs98e",
+    "billing_monthly_price_id": "pri_01m97w9b7ez1avzcmz1pha18d7",
+    "billing_yearly_price_id": "pri_01m97w9bbr6e5b5545v9pg744k"
   },
   {
     "kind": "business",
@@ -249,7 +297,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9ch42e8d54k98recq28a",
+    "billing_monthly_price_id": "pri_01m97w9cngsyv7pdmc9r9996tx",
+    "billing_yearly_price_id": "pri_01m97w9cszacsewm8afw86mxcd"
   },
   {
     "kind": "business",
@@ -269,7 +320,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9dz8m6bh2vxq27kz35n4",
+    "billing_monthly_price_id": "pri_01m97w9e3qnxeh6m95jrqqgc2c",
+    "billing_yearly_price_id": "pri_01m97w9e88pkz1q9jwyejm99e4"
   },
   {
     "kind": "business",
@@ -289,7 +343,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9fe5b61p7fx4eprc9837",
+    "billing_monthly_price_id": "pri_01m97w9fk8wy3zffvcp7j79tt1",
+    "billing_yearly_price_id": "pri_01m97w9fqw63k8xtgnvv0xgpbd"
   },
   {
     "kind": "business",
@@ -309,7 +366,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9gy3vs55726tx6kg36xk",
+    "billing_monthly_price_id": "pri_01m97w9h2wvgyhnezncq0pp3pv",
+    "billing_yearly_price_id": "pri_01m97w9ha1sp2rdgje9xyngz4k"
   },
   {
     "kind": "business",
@@ -329,7 +389,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9jfvwct4hdz6s6xw5zar",
+    "billing_monthly_price_id": "pri_01m97w9jmearss74p1j70rkrz6",
+    "billing_yearly_price_id": "pri_01m97w9jsdrxe3799gnptxnc7z"
   },
   {
     "kind": "business",
@@ -349,7 +412,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9kyxwjx4d2t0hs02bapk",
+    "billing_monthly_price_id": "pri_01m97w9m3kafg14dw9tm2s862q",
+    "billing_yearly_price_id": "pri_01m97w9m8615ychmwhxn8r161v"
   },
   {
     "kind": "business",
@@ -369,7 +435,10 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9ne3tqddry1278yncgzn",
+    "billing_monthly_price_id": "pri_01m97w9njjrpq2ya3dd4xssej5",
+    "billing_yearly_price_id": "pri_01m97w9nq598egqeh19acnfcpk"
   },
   {
     "kind": "business",
@@ -389,6 +458,9 @@
       "revenue_goals",
       "funnels"
     ],
-    "data_retention_in_years": 5
+    "data_retention_in_years": 5,
+    "billing_product_id": "pro_01m97w9pxctqvb90fdhg6b4a5q",
+    "billing_monthly_price_id": "pri_01m97w9q200t111m3cz9frxrpp",
+    "billing_yearly_price_id": "pri_01m97w9q6m27wstxsf85p8mt8p"
   }
 ]

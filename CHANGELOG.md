@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Add `CLICKHOUSE_QUERY_TIMEOUT_MS` and `CLICKHOUSE_MAX_EXECUTION_TIME_SEC` env vars to make the stats query timeout (default `15000`) and ClickHouse `max_execution_time` (default: timeout in seconds + 5) configurable plausible/community-edition#277
 - Annotations feature
 - Pages report can now be broken down by URL (hostname + path) in addition to path only
 - New "AI Assistants" acquisition channel + improved recognized sources database
@@ -18,6 +19,9 @@ All notable changes to this project will be documented in this file.
 - Add "Last 24 Hours" to dashboard time range picker and Stats API v2
 - Always compare against the same time range in comparisons with "Today"
 - Added vertical indicator line to graph to make it easier to see what's hovered / selected
+- Added light-mode support to tooltips
+- Added the ability to remove yourself as a guest member via Account Settings
+- Create a new team from any team in the team switcher, and choose to move My Personal Sites into it or start with an empty team
 
 ### Removed
 
@@ -43,10 +47,17 @@ All notable changes to this project will be documented in this file.
 - Redesigned onboarding pages (add site, installation)
 - Moved tracking options (outbound links, file downloads, form submissions) from the installation page to the general site settings, where they can be toggled without going through the installation flow
 - Replaced HCaptcha with Friendly Captcha
-- Redesigned funnel report on dashboard to be more consistent with the rest of the UI. It now includes a `Strict`/`Sequential` label, and percentage drop-off between individual funnel steps is now visible by default.
+- Team names are now limited to 50 characters and cannot contain URLs with an explicit scheme (e.g. `https://`)
+- Replaced the options menu on site cards with individual Settings and Pin/Unpin buttons that appear on hover
+- "Last used" times for login sessions, SSO sessions and Plugins API tokens now account for how often they are recorded, e.g. "Less than 10 minutes ago" or "About 5 hours ago"
+- My Personal Sites always shows in the team switcher, and teams are sorted by name
 
 ### Fixed
 
+- "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
+- Cache warmer retries a failed warm-up of critical caches
+- Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
+- Stats API `/api/v1/stats/breakdown` now returns a `400` error for an invalid `page` parameter instead of crashing with a `500`
 - Fixed "Create Team" going through when the team name was rejected, creating the team under a name the user never entered
 - Improve team member removal/team role change
 - Validate empty filter clauses list in Stats API v2
@@ -63,6 +74,7 @@ All notable changes to this project will be documented in this file.
 - Fixed dashboard CSV export failing when the dashboard is filtered by entry page or exit page
 - Fixed entry page hostname breakdown crashing when revenue metrics are queried
 - Fixed missing and duplicated hourly metrics across daylight saving time transitions in graphs, comparisons, CSV exports and Stats API timeseries
+- Fixed issue with cell contents overflowing when longer than expected in various settings tables
 
 ## v3.2.0 - 2026-01-16
 
@@ -590,7 +602,7 @@ All notable changes to this project will be documented in this file.
 - Fix some links not opening correctly in new tab
 - UI fix for more than one row of custom event properties plausible/analytics#1383
 - UI fix for user menu and time picker overlapping plausible/analytics#1352
-- Respect the `path` component of BASE_URL to allow subfolder installatons
+- Respect the `path` component of BASE_URL to allow subfolder installations
 
 ### Removed
 

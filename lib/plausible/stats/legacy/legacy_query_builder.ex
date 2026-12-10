@@ -8,7 +8,8 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
 
   use Plausible
 
-  alias Plausible.Stats.{Filters, Query, ApiQueryParser, QueryBuilder, DateTimeRange}
+  alias Plausible.Stats.{Filters, Query, DateTimeRange}
+  alias Plausible.Stats.Query.ApiParser
   alias Plausible.Times
 
   def from(site, params, debug_metadata, now \\ nil) do
@@ -31,12 +32,13 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
       |> put_consolidated_site_ids(site)
       |> put_order_by(params)
       |> put_include(params)
-      |> QueryBuilder.put_comparison_utc_time_range()
+      |> Query.Builder.put_comparison_utc_time_range()
       |> Query.put_imported_opts(site)
-      |> QueryBuilder.set_time_on_page_data(site)
+      |> Query.Builder.set_time_on_page_data(site)
 
     on_ee do
-      query = Plausible.Stats.Sampling.put_threshold(query, site, params)
+      sample_rate = Plausible.Stats.Sampling.sample_rate(Query.to_core(query))
+      query = struct!(query, sample_rate: sample_rate)
     end
 
     query
@@ -68,7 +70,7 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
 
   defp preload_goals_and_revenue(query, site) do
     {preloaded_goals, revenue_warning, revenue_currencies} =
-      Plausible.Stats.QueryBuilder.preload_goals_and_revenue(
+      Plausible.Stats.Query.Builder.preload_goals_and_revenue(
         site,
         query.metrics,
         query.filters,
@@ -256,34 +258,34 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
 
   @doc """
   ### Examples:
-    iex> QueryBuilder.parse_order_by(nil)
-    []
+      iex> QueryBuilder.parse_order_by(nil)
+      []
 
-    iex> QueryBuilder.parse_order_by("")
-    []
+      iex> QueryBuilder.parse_order_by("")
+      []
 
-    iex> QueryBuilder.parse_order_by("0")
-    []
+      iex> QueryBuilder.parse_order_by("0")
+      []
 
-    iex> QueryBuilder.parse_order_by("[}")
-    []
+      iex> QueryBuilder.parse_order_by("[}")
+      []
 
-    iex> QueryBuilder.parse_order_by(~s({"any":"object"}))
-    []
+      iex> QueryBuilder.parse_order_by(~s({"any":"object"}))
+      []
 
-    iex> QueryBuilder.parse_order_by(~s([["visitors","invalid"]]))
-    []
+      iex> QueryBuilder.parse_order_by(~s([["visitors","invalid"]]))
+      []
 
-    iex> QueryBuilder.parse_order_by(~s([["visitors","desc"]]))
-    [{:visitors, :desc}]
+      iex> QueryBuilder.parse_order_by(~s([["visitors","desc"]]))
+      [{:visitors, :desc}]
 
-    iex> QueryBuilder.parse_order_by(~s([["visitors","asc"],["visit:source","desc"]]))
-    [{:visitors, :asc}, {"visit:source", :desc}]
+      iex> QueryBuilder.parse_order_by(~s([["visitors","asc"],["visit:source","desc"]]))
+      [{:visitors, :asc}, {"visit:source", :desc}]
   """
   def parse_order_by(order_by) do
     with true <- is_binary(order_by),
          {:ok, order_by} <- JSON.decode(order_by),
-         {:ok, order_by} <- ApiQueryParser.parse_order_by(order_by) do
+         {:ok, order_by} <- ApiParser.parse_order_by(order_by) do
       order_by
     else
       _ -> []
@@ -292,32 +294,71 @@ defmodule Plausible.Stats.Legacy.QueryBuilder do
 
   @doc """
   ### Examples:
-    iex> Plausible.Stats.Legacy.QueryBuilder.parse_include(nil)
-    Plausible.Stats.ApiQueryParser.default_include()
+      iex> Plausible.Stats.Legacy.QueryBuilder.parse_include(nil)
+      Plausible.Stats.Query.ApiParser.default_include()
 
-    iex> Plausible.Stats.Legacy.QueryBuilder.parse_include(~s({"total_rows": true}))
-    Map.merge(Plausible.Stats.ApiQueryParser.default_include(), %{total_rows: true})
+      iex> Plausible.Stats.Legacy.QueryBuilder.parse_include(~s({"total_rows": true}))
+      Map.merge(Plausible.Stats.Query.ApiParser.default_include(), %{total_rows: true})
   """
   def parse_include(include) do
     include =
       with true <- is_binary(include),
            {:ok, include} <- JSON.decode(include),
-           {:ok, include} <- ApiQueryParser.parse_include(include) do
+           {:ok, include} <- ApiParser.parse_include(include) do
         include
       else
         _ -> %{}
       end
 
-    Plausible.Stats.ApiQueryParser.default_include()
+    Plausible.Stats.Query.ApiParser.default_include()
     |> Map.merge(include)
   end
+
+  @doc """
+  Parses the `filters` param of a `Query.from/3` call.
+
+  We are in the process of moving away from `Query.from/3`, but two kinds of
+  clients still use it, and they send filters in different formats:
+
+    * Stats API v1 (aggregate, breakdown, timeseries) sends a filter expression
+      string, e.g. `visit:browser==Chrome;event:page==/blog`.
+    * Some dashboard endpoints (that are not migrated to API v2 yet) send
+      JSON-encoded filters in the Stats API v2 format: filter suggestions,
+      funnels, exploration and Google search terms.
+
+  Returns an empty list when `filters` is `nil` or JSON that is not a list.
+
+  ### Examples:
+      iex> QueryBuilder.parse_filters("visit:browser!=Chrome")
+      [[:is_not, "visit:browser", ["Chrome"]]]
+
+      iex> QueryBuilder.parse_filters(~s([["is","visit:browser",["Chrome"]]]))
+      [[:is, "visit:browser", ["Chrome"]]]
+
+      iex> QueryBuilder.parse_filters(nil)
+      []
+  """
+  def parse_filters(filters) when is_binary(filters) do
+    case Jason.decode(filters) do
+      {:ok, filters} when is_list(filters) -> parse_filters(filters)
+      {:ok, _} -> []
+      {:error, err} -> Filters.LegacyStatsAPIFilterParser.parse_filter_expression(err.data)
+    end
+  end
+
+  def parse_filters(filters) when is_list(filters) do
+    {:ok, parsed_filters} = Filters.Parser.parse(filters)
+    parsed_filters
+  end
+
+  def parse_filters(_), do: []
 
   defp put_order_by(query, %{} = params) do
     struct!(query, order_by: parse_order_by(params["order_by"]))
   end
 
   defp put_parsed_filters(query, params) do
-    struct!(query, filters: Filters.parse(params["filters"]))
+    struct!(query, filters: parse_filters(params["filters"]))
   end
 
   defp today(query) do

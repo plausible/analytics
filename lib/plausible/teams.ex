@@ -9,6 +9,7 @@ defmodule Plausible.Teams do
   alias Plausible.Auth
   alias Plausible.Billing
   alias Plausible.Repo
+  alias Plausible.Teams.Invitations.InviteToTeam
   use Plausible
 
   @accept_traffic_until_free ~D[2135-01-01]
@@ -80,7 +81,7 @@ defmodule Plausible.Teams do
   end
 
   def with_subscription(team) do
-    Repo.preload(team, subscription: last_subscription_query())
+    Repo.preload(team, :subscription)
   end
 
   @spec owned_sites(Teams.Team.t() | nil, pos_integer() | nil) :: [Plausible.Site.t()]
@@ -200,6 +201,72 @@ defmodule Plausible.Teams do
     end
   end
 
+  @doc """
+  Sets up a team by renaming it and inviting the given members, all in
+  a single transaction - so that e.g. a member limit error on one of the
+  invitations never renames the team or marks it as set up.
+
+  Invitation e-mails are only sent once the transaction has been committed.
+  """
+  @spec setup(
+          Teams.Team.t(),
+          String.t(),
+          [InviteToTeam.invite_entry()],
+          Auth.User.t()
+        ) :: {:ok, Teams.Team.t()} | {:error, any()}
+  def setup(%Teams.Team{} = team, name, invite_entries, %Auth.User{} = inviter)
+      when is_list(invite_entries) and is_binary(name) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, team} <- Repo.update(Teams.Team.name_changeset(team, %{name: name})),
+             team = complete_setup(team),
+             {:ok, invitations} <- InviteToTeam.invite_all(team, inviter, invite_entries) do
+          {:ok, {team, invitations}}
+        end
+      end)
+
+    with {:ok, {team, invitations}} <- result do
+      InviteToTeam.send_invitation_emails(invitations)
+      {:ok, team}
+    end
+  end
+
+  @doc """
+  Creates a new team owned by the given user and invites the given members.
+
+  Unlike `get_or_create/1`, this always creates a new team, regardless of
+  any other teams the user is already a member or an owner of. Those teams
+  are left untouched.
+  """
+  @spec create(Auth.User.t(), String.t(), [InviteToTeam.invite_entry()]) ::
+          {:ok, Teams.Team.t()} | {:error, any()}
+  def create(%Auth.User{} = user, name, invite_entries)
+      when is_binary(name) and is_list(invite_entries) do
+    with :ok <- check_user_type(user),
+         {:ok, {team, invitations}} <- do_create(user, name, invite_entries) do
+      InviteToTeam.send_invitation_emails(invitations)
+      {:ok, team}
+    end
+  end
+
+  defp do_create(user, name, invite_entries) do
+    Repo.transact(fn ->
+      with {:ok, team} <- insert_setup_team(name),
+           {:ok, _} <- Repo.insert(Teams.Membership.changeset(team, user, :owner)),
+           {:ok, invitations} <- InviteToTeam.invite_all(team, user, invite_entries) do
+        {:ok, {team, invitations}}
+      end
+    end)
+  end
+
+  defp insert_setup_team(name) do
+    %Teams.Team{}
+    |> Teams.Team.changeset(%{name: name})
+    |> Teams.Team.validate_not_reserved_name()
+    |> Teams.Team.setup_changeset()
+    |> Repo.insert()
+  end
+
   @spec delete(Teams.Team.t()) :: {:ok, :deleted} | {:error, :active_subscription}
   def delete(team) do
     team = Teams.with_subscription(team)
@@ -212,7 +279,13 @@ defmodule Plausible.Teams do
           Plausible.Site.Removal.run(site)
         end
 
-        Repo.delete_all(from s in Billing.Subscription, where: s.team_id == ^team.id)
+        for schema <- [
+              Billing.PaddleClassic.Subscription,
+              Billing.PaddleBilling.Subscription,
+              Billing.PaddleBilling.SubscriptionEvent
+            ] do
+          Repo.delete_all(from r in schema, where: r.team_id == ^team.id)
+        end
 
         Repo.delete_all(from ep in Billing.EnterprisePlan, where: ep.team_id == ^team.id)
 
@@ -303,21 +376,6 @@ defmodule Plausible.Teams do
     def accept_traffic_until(_user) do
       @accept_traffic_until_free
     end
-  end
-
-  @spec last_subscription_join_query() :: Ecto.Query.t()
-  def last_subscription_join_query() do
-    from(subscription in last_subscription_query(),
-      where: subscription.team_id == parent_as(:team).id
-    )
-  end
-
-  @spec last_subscription_query() :: Ecto.Query.t()
-  def last_subscription_query() do
-    from(subscription in Plausible.Billing.Subscription,
-      order_by: [desc: subscription.inserted_at, desc: subscription.id],
-      limit: 1
-    )
   end
 
   @spec force_2fa_enabled?(Teams.Team.t() | nil) :: boolean()

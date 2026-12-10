@@ -66,25 +66,48 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
     end
   end
 
-  @tag :ee_only
-  test "401 error has priority over 402 error", %{conn: conn} do
-    user = new_user()
-    _site = new_site(owner: user)
-    api_key = insert_api_key(:team_scope_api_key, user: user)
+  for key_type <- [:legacy_api_key, :team_scope_api_key] do
+    @tag :ee_only
+    test "401 error has priority over 402 error when site's team lacks feature access (#{key_type})",
+         %{conn: conn} do
+      user = new_user()
+      _site = new_site(owner: user)
+      api_key = insert_api_key(unquote(key_type), user: user)
 
-    another_owner =
-      new_user() |> subscribe_to_enterprise_plan(paddle_plan_id: "123321", features: [])
+      another_owner =
+        new_user() |> subscribe_to_enterprise_plan(paddle_plan_id: "123321", features: [])
 
-    another_site = new_site(owner: another_owner)
+      another_site = new_site(owner: another_owner)
 
-    conn =
-      conn
-      |> authorize(api_key, site: another_site, api_context: :site, api_scope: "stats:read:*")
+      conn =
+        conn
+        |> authorize(api_key, site: another_site, api_context: :site, api_scope: "stats:read:*")
 
-    assert conn.halted
+      assert conn.halted
 
-    assert json_response(conn, 401)["error"] =~
-             "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
+      assert json_response(conn, 401)["error"] =~
+               "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
+    end
+
+    test "401 error has priority over 402 error when site's team is locked (#{key_type})", %{
+      conn: conn
+    } do
+      user = new_user()
+      _site = new_site(owner: user)
+      api_key = insert_api_key(unquote(key_type), user: user)
+
+      another_site = new_site()
+      another_site.team |> Ecto.Changeset.change(locked: true) |> Repo.update!()
+
+      conn =
+        conn
+        |> authorize(api_key, site: another_site, api_context: :site, api_scope: "stats:read:*")
+
+      assert conn.halted
+
+      assert json_response(conn, 401)["error"] =~
+               "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
+    end
   end
 
   for key_type <- [:legacy_api_key, :team_scope_api_key] do
@@ -212,7 +235,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         user = new_user()
         api_key = insert_api_key(unquote(key_type), user: user, scopes: ["sites:read:*"])
 
-        limit = Plausible.Auth.ApiKey.burst_request_limit()
+        limit = PlausibleWeb.Api.RateLimit.burst_request_limit()
 
         # The limiter uses a fixed time window, so a client straddling a window
         # boundary can legitimately get up to `2 * limit` requests through in
@@ -245,7 +268,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
             :team_scope_api_key -> {1, 100}
           end
 
-        patch_env(Plausible.Auth.ApiKey,
+        patch_env(PlausibleWeb.Api.RateLimit,
           legacy_per_user_hourly_request_limit: legacy_hourly_limit,
           # relax burst request limit to check hourly request limit
           burst_request_limit: 1_000,
@@ -307,6 +330,36 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         assert conn.assigns.site.id == site.id
       end
 
+      test "passes and sets site when valid API key and site ID provided to Sites API", %{
+        conn: conn
+      } do
+        user = new_user()
+        site = new_site(owner: user)
+        api_key = insert_api_key(unquote(key_type), user: user)
+
+        conn =
+          conn
+          |> authorize(api_key, site: site, api_context: :site, api_scope: "sites:read:*")
+
+        refute conn.halted
+        assert conn.assigns.site.id == site.id
+      end
+
+      test "sets current credential but not site when access is denied", %{conn: conn} do
+        user = new_user()
+        site = new_site(owner: user)
+        site.team |> Ecto.Changeset.change(locked: true) |> Repo.update!()
+        api_key = insert_api_key(unquote(key_type), user: user)
+
+        conn =
+          conn
+          |> authorize(api_key, site: site, api_scope: "stats:read:*")
+
+        assert json_response(conn, 402)
+        assert conn.assigns.current_credential.id == api_key.id
+        refute Map.has_key?(conn.assigns, :site)
+      end
+
       @tag :ee_only
       test "passes for super admin user even if not a member of the requested site", %{conn: conn} do
         user = new_user()
@@ -352,7 +405,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
     end
 
     test "legacy API key requests are rate limited to configured requests per hour _per user_, but their team's team-scoped keys are on an independent rate limit" do
-      patch_env(Plausible.Auth.ApiKey,
+      patch_env(PlausibleWeb.Api.RateLimit,
         legacy_per_user_hourly_request_limit: 100,
         # relax burst request limit to check hourly request limit
         burst_request_limit: 200,
@@ -363,7 +416,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
       _site = new_site(owner: legacy_api_key_user)
       legacy_api_key = insert_api_key(:legacy_api_key, user: legacy_api_key_user)
 
-      1..Plausible.Auth.ApiKey.legacy_hourly_request_limit()
+      1..PlausibleWeb.Api.RateLimit.legacy_hourly_request_limit()
       |> Enum.map(fn _ ->
         conn =
           get_fresh_conn()

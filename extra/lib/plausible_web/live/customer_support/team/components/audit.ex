@@ -44,7 +44,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Audit do
           label="Audit Entry Identifier"
           value={@revealed_audit_entry_id}
         />
-        <div class="relative">
+        <div class="relative mt-6">
           <.input
             rows="16"
             type="textarea"
@@ -94,16 +94,16 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Audit do
           <.td>{Calendar.strftime(entry.datetime, "%Y-%m-%d")}</.td>
           <.td>{Calendar.strftime(entry.datetime, "%H:%M:%S")}</.td>
           <.td class="font-mono">{entry.name}</.td>
-          <.td truncate>
-            <.audit_entity entry={entry} />
+          <.td max_width="max-w-sm">
+            <div class="truncate"><.audit_entity entry={entry} /></div>
           </.td>
           <.td :if={entry.actor_type == :system}>
             <div class="flex items-center gap-x-1">
               <Heroicons.cog_6_tooth class="size-4" /> SYSTEM
             </div>
           </.td>
-          <.td :if={entry.actor_type == :user} truncate>
-            <.audit_user user={entry.meta.user} />
+          <.td :if={entry.actor_type == :user} max_width="max-w-sm">
+            <div class="truncate"><.audit_user user={entry.meta.user} /></div>
           </.td>
 
           <.td actions>
@@ -121,7 +121,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Audit do
           is_nil(@revealed_audit_entry_id) &&
             (@audit_page.metadata.before || @audit_page.metadata.after)
         }
-        class="flex justify-between items-center mt-4"
+        class="flex justify-between items-center mt-10"
       >
         <.button
           :if={@audit_page.metadata.before}
@@ -163,11 +163,14 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Audit do
     pagination_params = get_pagination_params(params)
     team = socket.assigns.team
 
-    query_params = %{"tab" => "audit"} |> Map.merge(pagination_params)
+    query_params =
+      %{"tab" => "audit"}
+      |> Map.merge(pagination_params)
+      |> Map.to_list()
 
     {:noreply,
      push_patch(socket,
-       to: Routes.customer_support_team_path(PlausibleWeb.Endpoint, :show, team.id, query_params)
+       to: ~p"/cs/teams/team/#{team.id}?#{query_params}"
      )}
   end
 
@@ -228,7 +231,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Audit do
       />
 
       <.styled_link
-        patch={Routes.customer_support_user_path(PlausibleWeb.Endpoint, :show, @user.id)}
+        patch={~p"/cs/users/user/#{@user.id}"}
         class="cursor-pointer flex block items-center"
       >
         {@user.name}

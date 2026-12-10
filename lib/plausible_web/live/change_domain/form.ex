@@ -9,7 +9,7 @@ defmodule PlausibleWeb.Live.ChangeDomain.Form do
   import Ecto.Query
 
   def update(assigns, socket) do
-    changeset = Site.update_changeset(assigns.site)
+    changeset = Site.domain_changeset(assigns.site)
 
     {:ok,
      socket
@@ -21,7 +21,7 @@ defmodule PlausibleWeb.Live.ChangeDomain.Form do
   def render(assigns) do
     ~H"""
     <div>
-      <.form :let={f} for={@changeset} phx-submit="submit" phx-target={@myself}>
+      <.form :let={f} for={@changeset} phx-submit="submit" phx-target={@myself} class="mt-6">
         <.input
           help_text="Just the naked domain or subdomain without 'www', 'https' etc."
           type="text"
@@ -35,12 +35,12 @@ defmodule PlausibleWeb.Live.ChangeDomain.Form do
           class="mt-1 flex text-sm text-red-500 leading-4.5 text-pretty"
         >
           You already own this site. See its&nbsp;
-          <.styled_link href={Routes.site_path(@socket, :settings_general, @already_owned_domain)}>
+          <.styled_link href={~p"/#{@already_owned_domain}/settings/general"}>
             settings
           </.styled_link>
         </p>
 
-        <.button type="submit" class="mt-4 w-full">
+        <.button type="submit" class="mt-6 w-full">
           Change Domain
         </.button>
       </.form>
@@ -50,7 +50,7 @@ defmodule PlausibleWeb.Live.ChangeDomain.Form do
 
   def handle_event("submit", %{"site" => %{"domain" => new_domain}}, socket) do
     site = socket.assigns.site
-    preview_changeset = Site.update_changeset(site, %{domain: new_domain})
+    preview_changeset = Site.domain_changeset(site, %{domain: new_domain})
     cleaned_domain = Ecto.Changeset.get_field(preview_changeset, :domain)
 
     if same_team_owns_domain?(site, cleaned_domain) do
