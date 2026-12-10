@@ -8,6 +8,8 @@ defmodule Plausible.ApiRequestLog do
 
   require Logger
 
+  import Ecto.Query
+
   alias Plausible.ApiRequestLog.Entry
   alias Plausible.ApiRequestLog.WriteBuffer
 
@@ -30,5 +32,20 @@ defmodule Plausible.ApiRequestLog do
       )
 
       :ok
+  end
+
+  @doc """
+  Returns how many billable requests the team made in the current UTC hour.
+  Writes are buffered, so the count can be up to a minute behind.
+  """
+  @spec billable_requests_this_hour(Plausible.Teams.Team.t(), DateTime.t()) :: non_neg_integer()
+  def billable_requests_this_hour(team, now \\ DateTime.utc_now(:second)) do
+    start_of_hour = %{now | minute: 0, second: 0, microsecond: {0, 0}}
+
+    from(e in Entry,
+      where: e.team_id == ^team.id and e.billable == true and e.timestamp >= ^start_of_hour,
+      select: count()
+    )
+    |> Plausible.ClickhouseRepo.one()
   end
 end

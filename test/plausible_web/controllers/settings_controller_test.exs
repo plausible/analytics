@@ -4,6 +4,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
   use Plausible.Repo
 
   import Mox
+  import Phoenix.LiveViewTest, only: [live: 2]
 
   import Ecto.Query
 
@@ -505,6 +506,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       team_member_usage_text = text_of_element(html, "[data-test-id='team-member-usage']")
       assert team_member_usage_text =~ "/ Unlimited"
+      assert element_exists?(html, "#team-member-usage-row")
     end
 
     test "does not show invoice section for a free subscription", %{conn: conn, user: user} do
@@ -684,6 +686,36 @@ defmodule PlausibleWeb.SettingsControllerTest do
         |> get(~p"/settings/billing/subscription")
 
       assert html_response(conn, 200)
+    end
+
+    @tag :ee_only
+    test "shows API and MCP usage of the current hour against the team's limit", %{
+      conn: conn,
+      user: user
+    } do
+      new_site(owner: user)
+
+      team =
+        user
+        |> team_of()
+        |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
+        |> Repo.update!()
+
+      FunWithFlags.enable(:display_api_usage, for_actor: team)
+
+      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
+
+      assert text(html) =~ "API and MCP usage"
+      assert text(html) =~ "Requests this hour 0 / 1,234"
+    end
+
+    @tag :ee_only
+    test "hides API and MCP usage without the feature flag", %{conn: conn, user: user} do
+      new_site(owner: user)
+
+      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
+
+      refute text(html) =~ "API and MCP usage"
     end
   end
 
