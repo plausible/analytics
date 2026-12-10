@@ -40,5 +40,5 @@ defmodule Plausible.Billing.PaddleBilling.TestApiMock do
     end
   end
 
-  defdelegate get_invoice(transaction_id), to: Api
+  defdelegate get_invoice(subscription_id, transaction_id), to: Api
 end

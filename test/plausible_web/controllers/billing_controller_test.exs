@@ -663,13 +663,26 @@ defmodule PlausibleWeb.BillingControllerTest do
     test "redirects to invoice PDF when provided valid transaction ID", %{conn: conn, user: user} do
       plan = billing_plan(4, :growth, 10_000)
       subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+      {:ok, team} = Plausible.Teams.get_by_owner(user)
+      subscription = Plausible.Teams.Billing.get_subscription(team)
 
       transaction_id = "txn_123"
+      transaction_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}"
+      invoice_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}/invoice"
 
-      expect(Plausible.HTTPClient.Mock, :get, fn url, _headers, params ->
-        assert url ==
-                 "https://sandbox-api.paddle.com/transactions/#{transaction_id}/invoice"
+      expect(Plausible.HTTPClient.Mock, :get, fn ^transaction_url, _params ->
+        {:ok,
+         %Finch.Response{
+           status: 200,
+           headers: [{"content-type", "application/json"}],
+           body: %{
+             "data" => %{"subscription_id" => subscription.billing_subscription_id},
+             "meta" => %{}
+           }
+         }}
+      end)
 
+      expect(Plausible.HTTPClient.Mock, :get, fn ^invoice_url, _headers, params ->
         assert json_map(params) == %{"disposition" => "inline"}
 
         {:ok,
@@ -688,11 +701,17 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert redirected_to(conn, 302) == "https://example.com/invoice/someid123"
     end
 
-    test "redirects with error on failed API fetch", %{conn: conn, user: user} do
+    test "redirects with error on failed API fetch during transaction validation", %{
+      conn: conn,
+      user: user
+    } do
       plan = billing_plan(4, :growth, 10_000)
       subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
 
-      expect(Plausible.HTTPClient.Mock, :get, fn _url, _headers, _params ->
+      transaction_id = "txn_123"
+      transaction_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}"
+
+      expect(Plausible.HTTPClient.Mock, :get, fn ^transaction_url, _headers ->
         {:error,
          Plausible.HTTPClient.Non200Error.new(%Finch.Response{
            status: 403,
@@ -707,6 +726,92 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
 
       assert length(Sentry.Test.pop_sentry_reports()) == 1
+    end
+
+    test "redirects with error on failed API fetch during invoice link retrieval", %{
+      conn: conn,
+      user: user
+    } do
+      plan = billing_plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+      {:ok, team} = Plausible.Teams.get_by_owner(user)
+      subscription = Plausible.Teams.Billing.get_subscription(team)
+
+      transaction_id = "txn_123"
+      transaction_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}"
+      invoice_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}/invoice"
+
+      expect(Plausible.HTTPClient.Mock, :get, fn ^transaction_url, _params ->
+        {:ok,
+         %Finch.Response{
+           status: 200,
+           headers: [{"content-type", "application/json"}],
+           body: %{
+             "data" => %{"subscription_id" => subscription.billing_subscription_id},
+             "meta" => %{}
+           }
+         }}
+      end)
+
+      expect(Plausible.HTTPClient.Mock, :get, fn ^invoice_url, _headers, _params ->
+        {:error,
+         Plausible.HTTPClient.Non200Error.new(%Finch.Response{
+           status: 403,
+           headers: [{"content-type", "application/json"}],
+           body: %{"error" => %{"code" => "forbidden"}}
+         })}
+      end)
+
+      conn = get(conn, ~p"/billing/invoice/txn_123")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
+
+      assert length(Sentry.Test.pop_sentry_reports()) == 1
+    end
+
+    test "redirects with error on non-matching transaction", %{
+      conn: conn,
+      user: user
+    } do
+      plan = billing_plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+
+      other_user = new_user()
+      subscribe_to_billing_plan(other_user, plan.billing_monthly_price_id)
+      {:ok, other_team} = Plausible.Teams.get_by_owner(other_user)
+      other_subscription = Plausible.Teams.Billing.get_subscription(other_team)
+
+      transaction_id = "txn_123"
+      transaction_url = "https://sandbox-api.paddle.com/transactions/#{transaction_id}"
+
+      expect(Plausible.HTTPClient.Mock, :get, fn ^transaction_url, _headers ->
+        {:ok,
+         %Finch.Response{
+           status: 200,
+           headers: [{"content-type", "application/json"}],
+           body: %{
+             "data" => %{"subscription_id" => other_subscription.billing_subscription_id},
+             "meta" => %{}
+           }
+         }}
+      end)
+
+      conn = get(conn, ~p"/billing/invoice/txn_123")
+
+      assert redirected_to(conn, 302) == ~p"/settings/billing/subscription"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Failed to make redirect"
+
+      assert length(Sentry.Test.pop_sentry_reports()) == 1
+    end
+
+    test "crashes on malicious transaction ID", %{conn: conn, user: user} do
+      plan = billing_plan(4, :growth, 10_000)
+      subscribe_to_billing_plan(user, plan.billing_monthly_price_id)
+
+      assert_raise ArgumentError, ~r/Invalid path element/, fn ->
+        get(conn, "/billing/invoice/..")
+      end
     end
   end
 

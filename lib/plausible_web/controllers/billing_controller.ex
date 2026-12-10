@@ -183,22 +183,34 @@ defmodule PlausibleWeb.BillingController do
 
   def redirect_billing_invoice(conn, %{"transaction_id" => transaction_id})
       when is_binary(transaction_id) do
-    case Plausible.Billing.PaddleBilling.api().get_invoice(transaction_id) do
-      {:ok, %{"url" => invoice_url}} ->
-        redirect(conn, external: invoice_url)
+    team = conn.assigns.current_team
+    subscription = Plausible.Teams.Billing.get_subscription(team)
 
-      other ->
-        Sentry.capture_message("Failed to obtain Paddle Billing invoice URL",
-          extra: %{
-            response: inspect(other),
-            team_id: conn.assigns.current_team.id,
-            transaction_id: transaction_id
-          }
-        )
+    if subscription && subscription.type == :billing do
+      case Plausible.Billing.PaddleBilling.api().get_invoice(
+             subscription.billing_subscription_id,
+             transaction_id
+           ) do
+        {:ok, %{"url" => invoice_url}} ->
+          redirect(conn, external: invoice_url)
 
-        conn
-        |> put_flash(:error, "Failed to make redirect")
-        |> redirect(to: ~p"/settings/billing/subscription")
+        other ->
+          Sentry.capture_message("Failed to obtain Paddle Billing invoice URL",
+            extra: %{
+              response: inspect(other),
+              team_id: conn.assigns.current_team.id,
+              transaction_id: transaction_id
+            }
+          )
+
+          conn
+          |> put_flash(:error, "Failed to make redirect")
+          |> redirect(to: ~p"/settings/billing/subscription")
+      end
+    else
+      conn
+      |> put_flash(:error, "Invalid transaction")
+      |> redirect(to: ~p"/settings/billing/subscription")
     end
   end
 
