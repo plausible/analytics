@@ -342,6 +342,8 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @max_invoice_pages 4
+
   @spec get_invoices(String.t()) :: {:ok, [map()]} | {:error, any()}
   def get_invoices(subscription_id) when is_binary(subscription_id) do
     params = %{
@@ -350,9 +352,26 @@ defmodule Plausible.Billing.PaddleBilling.Api do
       status: "completed"
     }
 
-    case HTTPClient.impl().get(transactions_url(), req_headers(), params) do
-      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
-        {:ok, data}
+    url = transactions_url()
+
+    do_get_invoices(params, [], url, @max_invoice_pages)
+  end
+
+  defp do_get_invoices(_, acc, _, 0), do: {:ok, acc}
+
+  defp do_get_invoices(params, acc, url, remaining_pages) do
+    case HTTPClient.impl().get(url, req_headers(), params) do
+      {:ok, %Finch.Response{body: %{"data" => data, "meta" => meta}, status: 200}} ->
+        if meta["pagination"]["has_more"] and is_binary(meta["pagination"]["next"]) do
+          do_get_invoices(
+            params,
+            acc ++ data,
+            meta["pagination"]["next"],
+            remaining_pages - 1
+          )
+        else
+          {:ok, acc ++ data}
+        end
 
       {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
         {:error, error}

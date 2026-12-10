@@ -19,6 +19,9 @@ defmodule Plausible.Billing.PaddleBilling.TestApiMock do
 
   defdelegate create_portal_session(billing_customer_id, billing_subscription_id), to: Api
 
+  def get_invoices("sub_passthrough_" <> _ = subscription_id),
+    do: Api.get_invoices(subscription_id)
+
   def get_invoices(subscription_id) do
     case subscription_id do
       "invalid_subscription_id" ->
