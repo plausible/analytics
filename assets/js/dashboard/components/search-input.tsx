@@ -112,10 +112,10 @@ export const SearchInput = ({
         />
         {!hasValue && (
           <>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 dark:text-gray-400 md:peer-[:not(:focus)]:hidden">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base sm:text-sm text-gray-400 dark:text-gray-400 md:peer-[:not(:focus)]:hidden">
               {placeholderFocusedOrMobile}
             </span>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 dark:text-gray-400 hidden md:peer-[:not(:focus)]:block peer-focus:hidden">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base sm:text-sm text-gray-400 dark:text-gray-400 hidden md:peer-[:not(:focus)]:block peer-focus:hidden">
               {placeholderUnfocusedOnlyDesktop}
             </span>
           </>
