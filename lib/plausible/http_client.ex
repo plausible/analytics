@@ -21,11 +21,12 @@ defmodule Plausible.HTTPClient.Interface do
   @type url() :: Finch.Request.url()
   @type headers() :: Finch.Request.headers()
   @type params() :: Finch.Request.body() | map()
+  @type query_params() :: map() | nil
   @type response() ::
           {:ok, Finch.Response.t()}
           | {:error, Finch.error() | Plausible.HTTPClient.Non200Error.t()}
 
-  @callback get(url(), headers(), params()) :: response()
+  @callback get(url(), headers(), query_params()) :: response()
   @callback get(url(), headers()) :: response()
   @callback get(url()) :: response()
   @callback post(url(), headers(), params()) :: response()
@@ -67,8 +68,23 @@ defmodule Plausible.HTTPClient do
   Make a GET request
   """
   @impl Plausible.HTTPClient.Interface
-  def get(url, headers \\ [], params \\ nil) do
-    call(:get, url, headers, params)
+  def get(url, headers \\ [], query_params \\ nil) do
+    url =
+      if is_map(query_params) and map_size(query_params) > 0 do
+        uri = URI.new!(url)
+
+        query_string =
+          (uri.query || "")
+          |> URI.decode_query()
+          |> Map.merge(query_params)
+          |> URI.encode_query()
+
+        URI.to_string(%{uri | query: query_string})
+      else
+        url
+      end
+
+    call(:get, url, headers, nil)
   end
 
   @spec impl() :: Plausible.HTTPClient.Interface.t()

@@ -322,10 +322,6 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
-  defp subscription_url(subscription_id) when is_binary(subscription_id) do
-    Path.join([api_domain(), "/subscriptions", subscription_id])
-  end
-
   @spec create_portal_session(String.t(), String.t()) :: {:ok, map()} | {:error, any()}
   def create_portal_session(billing_customer_id, billing_subscription_id)
       when is_binary(billing_customer_id) and is_binary(billing_subscription_id) do
@@ -346,6 +342,90 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @max_invoice_pages 4
+
+  @spec get_invoices(String.t()) :: {:ok, [map()]} | {:error, any()}
+  def get_invoices(subscription_id) when is_binary(subscription_id) do
+    params = %{
+      subscription_id: subscription_id,
+      order_by: "billed_at[DESC]",
+      status: "completed"
+    }
+
+    url = transactions_url()
+
+    do_get_invoices(params, [], url, @max_invoice_pages)
+  end
+
+  defp do_get_invoices(_, acc, _, 0), do: {:ok, acc}
+
+  defp do_get_invoices(params, acc, url, remaining_pages) do
+    case HTTPClient.impl().get(url, req_headers(), params) do
+      {:ok, %Finch.Response{body: %{"data" => data, "meta" => meta}, status: 200}} ->
+        if meta["pagination"]["has_more"] and is_binary(meta["pagination"]["next"]) do
+          do_get_invoices(
+            params,
+            acc ++ data,
+            meta["pagination"]["next"],
+            remaining_pages - 1
+          )
+        else
+          {:ok, acc ++ data}
+        end
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
+  @spec get_invoice(String.t(), String.t()) :: {:ok, map()} | {:error, any()}
+  def get_invoice(subscription_id, transaction_id)
+      when is_binary(subscription_id) and is_binary(transaction_id) do
+    params = %{disposition: "inline"}
+
+    with :ok <- validate_transaction_id(subscription_id, transaction_id) do
+      case HTTPClient.impl().get(invoice_url(transaction_id), req_headers(), params) do
+        {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+          {:ok, data}
+
+        {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+          {:error, error}
+
+        {:error, error} ->
+          {:error, error}
+
+        unexpected ->
+          {:error, unexpected}
+      end
+    end
+  end
+
+  defp validate_transaction_id(subscription_id, transaction_id) do
+    case HTTPClient.impl().get(transaction_url(transaction_id), req_headers()) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        if data["subscription_id"] == subscription_id do
+          :ok
+        else
+          {:error, :invalid_transaction}
+        end
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
   defp products_url() do
     Path.join(api_domain(), "/products")
   end
@@ -354,8 +434,34 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     Path.join(api_domain(), "/prices")
   end
 
+  defp transactions_url() do
+    Path.join([api_domain(), "/transactions"])
+  end
+
+  defp transaction_url(transaction_id) when is_binary(transaction_id) do
+    api_domain()
+    |> Path.join("/transactions")
+    |> path_safe_join!(transaction_id)
+  end
+
+  defp invoice_url(transaction_id) when is_binary(transaction_id) do
+    api_domain()
+    |> Path.join("/transactions")
+    |> path_safe_join!(transaction_id)
+    |> Path.join("/invoice")
+  end
+
+  defp subscription_url(subscription_id) when is_binary(subscription_id) do
+    api_domain()
+    |> Path.join("/subscriptions")
+    |> path_safe_join!(subscription_id)
+  end
+
   defp portal_session_url(customer_id) when is_binary(customer_id) do
-    Path.join([api_domain(), "/customers", customer_id, "/portal-sessions"])
+    api_domain()
+    |> Path.join("/customers")
+    |> path_safe_join!(customer_id)
+    |> Path.join("/portal-sessions")
   end
 
   def api_domain() do
@@ -375,6 +481,21 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     api_key = Keyword.fetch!(config, :api_key)
 
     [{"authorization", "Bearer #{api_key}"} | @headers]
+  end
+
+  # Adapted from Elixir v1.21
+  defp path_safe_join!(left, right) when is_binary(right) and byte_size(right) > 0 do
+    case Path.safe_relative(right, left) do
+      {:ok, right} ->
+        Path.join(left, right)
+
+      :error ->
+        raise ArgumentError, "Invalid path element in Billing API URL: #{right}"
+    end
+  end
+
+  defp path_safe_join!(_, right) do
+    raise ArgumentError, "Invalid path element in Billing API URL: #{inspect(right)}"
   end
 
   defp get_config() do
