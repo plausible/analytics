@@ -6,6 +6,11 @@ if config_env() in [:dev, :test, :load] do
   Envy.load(["config/.env.#{config_env()}"])
 end
 
+if config_env() == :dev do
+  # git-ignored env var overrides, useful for temporarily storing e.g. dev API keys
+  Envy.load([".envrc.local"])
+end
+
 if config_env() == :ce_dev do
   Envy.load(["config/.env.dev", "config/.env.ce_dev"])
 end
@@ -145,6 +150,18 @@ end
   |> get_var_from_path_or_env("CLICKHOUSE_MAX_BUFFER_SIZE_BYTES", "100000")
   |> Integer.parse()
 
+ch_query_timeout_ms = get_int_from_path_or_env(config_dir, "CLICKHOUSE_QUERY_TIMEOUT_MS", 15_000)
+
+# Server-side ClickHouse limit for stats queries. Kept slightly above the
+# client-side timeout by default (15s/20s), so that ClickHouse stops queries
+# the client has already given up on.
+ch_max_execution_time_sec =
+  get_int_from_path_or_env(
+    config_dir,
+    "CLICKHOUSE_MAX_EXECUTION_TIME_SEC",
+    div(ch_query_timeout_ms, 1000) + 5
+  )
+
 persistor_backend =
   case get_var_from_path_or_env(config_dir, "PERSISTOR_BACKEND", "embedded") do
     "embedded" -> Plausible.Ingestion.Persistor.Embedded
@@ -252,15 +269,21 @@ config :plausible, :runtime_metadata, runtime_metadata
 sentry_dsn = get_var_from_path_or_env(config_dir, "SENTRY_DSN")
 paddle_classic_auth_code = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_AUTH_CODE")
 paddle_classic_vendor_id = get_var_from_path_or_env(config_dir, "PADDLE_VENDOR_ID")
+paddle_billing_api_key = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_API_KEY")
+
+paddle_billing_webhook_secret =
+  get_var_from_path_or_env(config_dir, "PADDLE_BILLING_WEBHOOK_SECRET")
+
+paddle_billing_client_token = get_var_from_path_or_env(config_dir, "PADDLE_BILLING_CLIENT_TOKEN")
+
+paddle_billing_sandbox_mode =
+  get_bool_from_path_or_env(config_dir, "PADDLE_BILLING_SANDBOX_MODE", true)
+
 google_cid = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_ID")
 google_secret = get_var_from_path_or_env(config_dir, "GOOGLE_CLIENT_SECRET")
 postmark_api_key = get_var_from_path_or_env(config_dir, "POSTMARK_API_KEY")
 postmark_webhook_username = get_var_from_path_or_env(config_dir, "POSTMARK_WEBHOOK_USERNAME")
 postmark_webhook_password = get_var_from_path_or_env(config_dir, "POSTMARK_WEBHOOK_PASSWORD")
-help_scout_app_id = get_var_from_path_or_env(config_dir, "HELP_SCOUT_APP_ID")
-help_scout_app_secret = get_var_from_path_or_env(config_dir, "HELP_SCOUT_APP_SECRET")
-help_scout_signature_key = get_var_from_path_or_env(config_dir, "HELP_SCOUT_SIGNATURE_KEY")
-help_scout_vault_key = get_var_from_path_or_env(config_dir, "HELP_SCOUT_VAULT_KEY")
 
 otlp_endpoint =
   get_var_from_path_or_env(config_dir, "OTLP_ENDPOINT")
@@ -609,17 +632,17 @@ config :plausible, :paddle_classic,
   vendor_auth_code: paddle_classic_auth_code,
   vendor_id: paddle_classic_vendor_id
 
+config :plausible, :paddle_billing,
+  api_key: paddle_billing_api_key,
+  webhook_secret: paddle_billing_webhook_secret,
+  client_token: paddle_billing_client_token,
+  sandbox_mode: paddle_billing_sandbox_mode
+
 config :plausible, :google,
   client_id: google_cid,
   client_secret: google_secret,
   api_url: "https://www.googleapis.com",
   reporting_api_url: "https://analyticsreporting.googleapis.com"
-
-config :plausible, Plausible.HelpScout,
-  app_id: help_scout_app_id,
-  app_secret: help_scout_app_secret,
-  signature_key: help_scout_signature_key,
-  vault_key: help_scout_vault_key
 
 config :plausible, Plausible.Postmark,
   api_key: postmark_api_key,
@@ -667,7 +690,7 @@ ch_query_condition_cache_settings =
 config :plausible, Plausible.ClickhouseRepo,
   queue_target: 500,
   queue_interval: 2000,
-  timeout: 15_000,
+  timeout: ch_query_timeout_ms,
   url: ch_db_url,
   transport_opts: ch_transport_opts,
   settings:
@@ -676,11 +699,10 @@ config :plausible, Plausible.ClickhouseRepo,
       join_algorithm: "direct,parallel_hash,hash",
       # stops queries when ClickhouseRepo connection :timeout value reached
       cancel_http_readonly_queries_on_client_close: 1,
-      # stops queries when they will likely take over 20s
-      # NB! when :timeout is overridden to be over 20s,
-      # for it to have meaningful effect,
-      # this must be overridden as well
-      max_execution_time: 20
+      # stops queries when they will likely take over
+      # CLICKHOUSE_MAX_EXECUTION_TIME_SEC seconds, which defaults to
+      # CLICKHOUSE_QUERY_TIMEOUT_MS / 1000 + 5 (20s)
+      max_execution_time: ch_max_execution_time_sec
     ] ++ ch_query_condition_cache_settings
 
 config :plausible, Plausible.IngestRepo,
@@ -995,19 +1017,26 @@ if geonames_source_file do
   config :location, :geonames_source_file, geonames_source_file
 end
 
-if otlp_endpoint do
-  config :opentelemetry,
-    resource: Plausible.OpenTelemetry.resource_attributes(runtime_metadata),
-    span_processor: :batch,
-    traces_exporter: :otlp
+cond do
+  otlp_endpoint ->
+    config :opentelemetry,
+      resource: Plausible.OpenTelemetry.resource_attributes(runtime_metadata),
+      span_processor: :batch,
+      traces_exporter: :otlp
 
-  config :opentelemetry_exporter,
-    otlp_protocol: :grpc,
-    otlp_endpoint: otlp_endpoint
-else
-  config :opentelemetry,
-    sampler: :always_off,
-    traces_exporter: :none
+    config :opentelemetry_exporter,
+      otlp_protocol: :grpc,
+      otlp_endpoint: otlp_endpoint
+
+  config_env() in [:test, :ce_test] ->
+    config :opentelemetry,
+      traces_exporter: :none,
+      processors: [{:otel_simple_processor, %{}}]
+
+  true ->
+    config :opentelemetry,
+      sampler: :always_off,
+      traces_exporter: :none
 end
 
 beam_metrics_enabled? = get_bool_from_path_or_env(config_dir, "BEAM_METRICS_ENABLED", false)

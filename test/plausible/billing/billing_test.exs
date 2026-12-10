@@ -71,6 +71,7 @@ defmodule Plausible.BillingTest do
                {:needs_to_upgrade, :no_active_trial_or_subscription}
     end
 
+    @tag :skip_extra_billing_run
     test "is true for a deleted subscription if no next_bill_date specified" do
       team =
         new_user(trial_expiry_date: Date.shift(Date.utc_today(), day: -1))
@@ -253,6 +254,7 @@ defmodule Plausible.BillingTest do
       end
     end
 
+    @tag :skip_extra_billing_run
     test "allows replacing a cancelled Paddle subscription" do
       team =
         new_user()
@@ -291,6 +293,7 @@ defmodule Plausible.BillingTest do
   end
 
   describe "change_plan" do
+    @tag :skip_extra_billing_run
     test "sets the next bill amount and date" do
       team = new_user() |> subscribe_to_growth_plan() |> team_of()
 
@@ -332,5 +335,71 @@ defmodule Plausible.BillingTest do
     assert Plausible.Teams.Billing.has_active_subscription?(active_team)
     refute Plausible.Teams.Billing.has_active_subscription?(paused_team)
     refute Plausible.Teams.Billing.has_active_subscription?(nil)
+  end
+
+  describe "billing_price_id/2" do
+    @describetag :ee_only
+
+    @growth_10k_monthly_plan_id "910429"
+    @growth_200k_yearly_plan_id "910434"
+
+    test "returns the Billing price of a monthly plan" do
+      plan = Billing.Plans.find(@growth_10k_monthly_plan_id)
+
+      assert {:ok, plan.billing_monthly_price_id} ==
+               Billing.billing_price_id(new_team().id, @growth_10k_monthly_plan_id)
+    end
+
+    test "returns the Billing price of a yearly plan" do
+      plan = Billing.Plans.find(@growth_200k_yearly_plan_id)
+
+      assert {:ok, plan.billing_yearly_price_id} ==
+               Billing.billing_price_id(new_team().id, @growth_200k_yearly_plan_id)
+    end
+
+    test "returns the Billing price of the team's enterprise plan" do
+      team = new_team()
+      insert(:enterprise_plan, team: team, paddle_plan_id: "123", billing_price_id: "pri_ent")
+
+      assert {:ok, "pri_ent"} == Billing.billing_price_id(team.id, "123")
+    end
+
+    test "refuses the enterprise plan of another team" do
+      insert(:enterprise_plan,
+        team: new_team(),
+        paddle_plan_id: "123",
+        billing_price_id: "pri_ent"
+      )
+
+      assert {:error, :no_billing_price} ==
+               Billing.billing_price_id(new_team().id, "123")
+    end
+
+    test "returns the Billing price of a plan without a team" do
+      plan = Billing.Plans.find(@growth_200k_yearly_plan_id)
+
+      assert {:ok, plan.billing_yearly_price_id} ==
+               Billing.billing_price_id(nil, @growth_200k_yearly_plan_id)
+    end
+
+    test "refuses an enterprise plan without a team" do
+      insert(:enterprise_plan,
+        team: new_team(),
+        paddle_plan_id: "123",
+        billing_price_id: "pri_ent"
+      )
+
+      assert {:error, :no_billing_price} == Billing.billing_price_id(nil, "123")
+    end
+
+    test "refuses an unknown plan" do
+      assert {:error, :no_billing_price} ==
+               Billing.billing_price_id(new_team().id, "no-such-plan")
+    end
+  end
+
+  defp new_team() do
+    {:ok, team} = Plausible.Teams.get_or_create(new_user())
+    team
   end
 end

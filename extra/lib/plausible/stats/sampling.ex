@@ -22,21 +22,15 @@ defmodule Plausible.Stats.Sampling do
 
   import Ecto.Query
 
-  alias Plausible.Stats.{Query, SamplingCache}
+  alias Plausible.Stats.{QueryCore, SamplingCache}
 
   def default_sample_threshold(), do: @default_sample_threshold
 
-  @spec add_query_hint(Ecto.Query.t(), Plausible.Stats.Query.t()) :: Ecto.Query.t()
-  def add_query_hint(%Ecto.Query{} = db_query, %Plausible.Stats.Query{} = query) do
-    case query.sample_threshold do
-      :no_sampling ->
-        db_query
-
-      nil ->
-        db_query
-
-      threshold ->
-        add_query_hint(db_query, threshold)
+  @spec add_query_hint(Ecto.Query.t(), QueryCore.t()) :: Ecto.Query.t()
+  def add_query_hint(%Ecto.Query{} = q, %QueryCore{} = query_core) do
+    case query_core.sample_rate do
+      nil -> q
+      sample_rate -> add_query_hint(q, sample_rate)
     end
   end
 
@@ -50,44 +44,20 @@ defmodule Plausible.Stats.Sampling do
     add_query_hint(query, @default_sample_threshold)
   end
 
-  @spec put_threshold(Plausible.Stats.Query.t(), Plausible.Site.t(), map()) ::
-          Plausible.Stats.Query.t()
-  def put_threshold(query, site, params) do
-    sample_threshold =
-      case params["sample_threshold"] do
-        nil ->
-          decide_sample_rate(site, query)
-
-        "infinite" ->
-          :no_sampling
-
-        value_string ->
-          {value, _} = Float.parse(value_string)
-          value
-      end
-
-    Map.put(query, :sample_threshold, sample_threshold)
+  @spec sample_rate(QueryCore.t()) :: float() | nil
+  def sample_rate(%QueryCore{} = query_core) do
+    query_core.site_ids
+    |> SamplingCache.consolidated_get()
+    |> fractional_sample_rate(query_core)
   end
 
-  defp decide_sample_rate(site, query) do
-    if Plausible.Sites.consolidated?(site) and not Enum.empty?(query.consolidated_site_ids) do
-      query.consolidated_site_ids
-      |> SamplingCache.consolidated_get()
-      |> fractional_sample_rate(query)
-    else
-      site.id
-      |> SamplingCache.get()
-      |> fractional_sample_rate(query)
-    end
-  end
+  def fractional_sample_rate(nil = _traffic_30_day, _scope),
+    do: nil
 
-  def fractional_sample_rate(nil = _traffic_30_day, _query),
-    do: :no_sampling
+  def fractional_sample_rate(traffic_30_day, %QueryCore{} = query_core) do
+    duration = queried_duration_days(query_core)
 
-  def fractional_sample_rate(traffic_30_day, query) do
-    duration = queried_duration_days(query)
-
-    estimated_traffic = estimate_traffic(traffic_30_day, duration, query)
+    estimated_traffic = estimate_traffic(traffic_30_day, duration, query_core)
 
     fraction =
       if(estimated_traffic > 0,
@@ -97,9 +67,9 @@ defmodule Plausible.Stats.Sampling do
 
     cond do
       # Don't sample small time ranges
-      duration < 1 -> :no_sampling
+      duration < 1 -> nil
       # If sampling doesn't have a significant effect, don't sample
-      fraction > 0.4 -> :no_sampling
+      fraction > 0.4 -> nil
       true -> max(fraction, min_sample_rate())
     end
   end
@@ -109,18 +79,24 @@ defmodule Plausible.Stats.Sampling do
   begin date (traffic before that isn't queried, so it shouldn't figure in the
   traffic estimation).
   """
-  def queried_duration_days(%Query{} = query) do
-    {first, last} = Plausible.Stats.Time.utc_boundaries(query)
+  def queried_duration_days(%QueryCore{} = query_core) do
+    {first, last} =
+      Plausible.Stats.Time.utc_boundaries(
+        query_core.utc_time_range,
+        query_core.site_native_stats_start_at
+      )
+
     days_in_range(first, last)
   end
 
   defp min_sample_rate(), do: 0.013
 
-  defp estimate_traffic(traffic_30_day, duration, %Query{} = query) do
+  defp estimate_traffic(traffic_30_day, duration, %QueryCore{} = query_core) do
     daily_traffic =
-      traffic_30_day / days_of_traffic_in_30d_window(query.now, query.site_native_stats_start_at)
+      traffic_30_day /
+        days_of_traffic_in_30d_window(query_core.now, query_core.site_native_stats_start_at)
 
-    estimate_by_filters(daily_traffic * duration, query.filters)
+    estimate_by_filters(daily_traffic * duration, query_core.filters)
   end
 
   defp days_of_traffic_in_30d_window(now, native_stats_start_at) do

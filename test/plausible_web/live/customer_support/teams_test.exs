@@ -1,5 +1,6 @@
 defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
-  use PlausibleWeb.ConnCase, async: false
+  # Some of the tests enable billing_subscription feature flag
+  use PlausibleWeb.ConnCase, async: true
   @moduletag :ee_only
 
   on_ee do
@@ -11,6 +12,25 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
 
     defp open_team(id, qs \\ []) do
       ~p"/cs/teams/team/#{id}?#{qs}"
+    end
+
+    defp submit_hourly_api_request_limit(conn, team, plan, limit) do
+      {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+
+      lv
+      |> element(~s|button[phx-click="edit-plan"][phx-value-id="#{plan.id}"]|)
+      |> render_click()
+
+      lv
+      |> element("form#save-plan")
+      |> render_submit(%{"enterprise_plan" => %{"hourly_api_request_limit" => limit}})
+
+      assert text(render(lv)) =~ "Plan updated"
+    end
+
+    defp team_page_text(conn, team) do
+      {:ok, _lv, html} = live(conn, open_team(team.id))
+      text(html)
     end
 
     setup [:create_user, :log_in, :create_site]
@@ -47,6 +67,99 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert text =~ team.name
         assert text =~ "Sites (1/unlimited)"
         assert text =~ "Members (1/unlimited)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "shows Classic next to the subscription status", %{conn: conn, user: user} do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Classic)"
+        refute text =~ "(Billing)"
+      end
+
+      test "shows Billing next to the subscription status", %{conn: conn, user: user} do
+        team =
+          team_of(user)
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription, team: team, billing_customer_id: "ctm_1")
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Billing)"
+        refute text =~ "(Classic)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "shows Billing for a team whose Classic subscription was imported", %{
+        conn: conn,
+        user: user
+      } do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+
+        team =
+          team
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription, team: team, billing_customer_id: "ctm_1")
+
+        text = team_page_text(conn, team)
+
+        assert text =~ "Active (Billing)"
+        refute text =~ "(Classic)"
+      end
+
+      @tag :skip_extra_billing_run
+      test "links a Classic subscription to Paddle Classic", %{conn: conn, user: user} do
+        team = user |> subscribe_to_growth_plan() |> team_of()
+        subscription = Plausible.Teams.with_subscription(team).subscription
+
+        {:ok, lv, _html} = live(conn, open_team(team.id))
+
+        url =
+          "https://vendors.paddle.com/subscriptions/customers/manage/" <>
+            subscription.paddle_subscription_id
+
+        assert has_element?(lv, ~s|a[href="#{url}"]|, "Active")
+      end
+
+      test "links a Billing subscription to Paddle Billing", %{conn: conn, user: user} do
+        team =
+          team_of(user)
+          |> Ecto.Changeset.change(billing_customer_id: "ctm_1")
+          |> Plausible.Repo.update!()
+
+        insert(:billing_subscription,
+          team: team,
+          billing_customer_id: "ctm_1",
+          billing_subscription_id: "sub_01m8v5apy59hk4a3cagshd1h2f"
+        )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id))
+
+        url = "https://sandbox-vendors.paddle.com/subscriptions-v2/sub_01m8v5apy59hk4a3cagshd1h2f"
+
+        assert has_element?(lv, ~s|a[href="#{url}"]|, "Active")
+      end
+
+      test "shows no Paddle type for a team without a Paddle subscription", %{
+        conn: conn,
+        user: user
+      } do
+        team = team_of(user)
+        {:ok, free_team} = Plausible.Teams.get_or_create(new_user())
+        insert(:free_subscription, team: free_team)
+
+        for team <- [team, free_team] do
+          text = team_page_text(conn, team)
+
+          refute text =~ "(Classic)"
+          refute text =~ "(Billing)"
+        end
       end
 
       test "delete team", %{conn: conn, user: user} do
@@ -639,6 +752,16 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                )
       end
 
+      test "renders custom plan form with Billing fields", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        lv = open_custom_plan(conn, team)
+        html = render(lv)
+
+        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_product_id]"]|)
+        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_price_id]"]|)
+      end
+
       test "estimates the price", %{conn: conn, user: user} do
         lv = open_custom_plan(conn, team_of(user))
 
@@ -728,6 +851,68 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
       end
 
+      test "saves custom plan with Billing fields filled", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        lv = open_custom_plan(conn, team)
+
+        lv
+        |> element(~s|form#save-plan|)
+        |> render_change(%{
+          "enterprise_plan" => %{
+            "paddle_plan_id" => "1111",
+            "billing_product_id" => "pro_123",
+            "billing_price_id" => "pri_456",
+            "billing_interval" => "yearly",
+            "monthly_pageview_limit" => "20000000",
+            "site_limit" => "1000",
+            "team_member_limit" => "30",
+            "hourly_api_request_limit" => "1000",
+            "features[]" => %{
+              "stats_api" => "false",
+              "outbound_links" => "false",
+              "form_submissions" => "false",
+              "file_downloads" => "false",
+              "funnels" => "false",
+              "props" => "false",
+              "shared_segments" => "false",
+              "revenue_goals" => "false",
+              "site_segments" => "false",
+              "site_annotations" => "false",
+              "shared_links" => "true",
+              "sites_api" => "true",
+              "sso" => "false",
+              "consolidated_view" => "true"
+            }
+          }
+        })
+
+        lv |> element("form#save-plan") |> render_submit()
+        html = render(lv)
+        assert text(html) =~ "Plan saved"
+
+        team_id = team_of(user).id
+
+        assert [
+                 %Plausible.Billing.EnterprisePlan{
+                   billing_interval: :yearly,
+                   features: [
+                     Plausible.Billing.Feature.ConsolidatedView,
+                     Plausible.Billing.Feature.SharedLinks,
+                     Plausible.Billing.Feature.SitesAPI
+                   ],
+                   hourly_api_request_limit: 1000,
+                   monthly_pageview_limit: 20_000_000,
+                   paddle_plan_id: "1111",
+                   billing_product_id: "pro_123",
+                   billing_price_id: "pri_456",
+                   site_limit: 1000,
+                   team_id: ^team_id,
+                   team_member_limit: 30
+                 }
+               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+      end
+
       test "handles unlimited team members", %{conn: conn, user: user} do
         user |> subscribe_to_enterprise_plan(team_member_limit: :unlimited)
         lv = open_custom_plan(conn, team_of(user))
@@ -774,6 +959,39 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         html = render(lv)
 
         assert text(html) =~ "existing-plan-123"
+        assert text(html) =~ "yearly"
+        assert text(html) =~ "5,000,000"
+        assert text(html) =~ "200"
+        assert text(html) =~ "25"
+        assert text(html) =~ "2,000"
+
+        assert element_exists?(html, ~s|button[phx-click="edit-plan"][phx-value-id="#{plan.id}"]|)
+      end
+
+      test "displays existing custom Billing plan with edit button", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        plan =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "existing-plan-123",
+            billing_product_id: "pro_123",
+            billing_price_id: "pri_456",
+            billing_interval: :yearly,
+            monthly_pageview_limit: 5_000_000,
+            site_limit: 200,
+            team_member_limit: 25,
+            hourly_api_request_limit: 2000,
+            features: [Plausible.Billing.Feature.StatsAPI, Plausible.Billing.Feature.Funnels]
+          )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: "billing"))
+        html = render(lv)
+
+        assert text(html) =~ "existing-plan-123"
+        assert text(html) =~ "pro_123"
+        assert text(html) =~ "pri_456"
         assert text(html) =~ "yearly"
         assert text(html) =~ "5,000,000"
         assert text(html) =~ "200"
@@ -926,6 +1144,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert text(html) =~ "8,000"
       end
 
+      test "updating the subscribed plan updates the team's hourly API limit", %{
+        conn: conn,
+        user: user
+      } do
+        subscribe_to_enterprise_plan(user, hourly_api_request_limit: 1000)
+        team = team_of(user)
+        plan = Plausible.Repo.get_by!(Plausible.Billing.EnterprisePlan, team_id: team.id)
+
+        submit_hourly_api_request_limit(conn, team, plan, "8000")
+
+        assert Plausible.Repo.reload!(team).hourly_api_request_limit == 8000
+      end
+
+      test "updating a plan the team is not subscribed to keeps the team's hourly API limit",
+           %{conn: conn, user: user} do
+        subscribe_to_enterprise_plan(user, hourly_api_request_limit: 1000)
+        team = team_of(user)
+
+        other_plan =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "other-plan",
+            hourly_api_request_limit: 1000
+          )
+
+        submit_hourly_api_request_limit(conn, team, other_plan, "8000")
+
+        assert Plausible.Repo.reload!(team).hourly_api_request_limit ==
+                 Plausible.Teams.Team.default_hourly_api_request_limit()
+      end
+
       test "handles validation errors when updating plan", %{conn: conn, user: user} do
         team = team_of(user)
 
@@ -1038,6 +1287,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                  ~s|input[name="enterprise_plan[monthly_pageview_limit]"]|,
                  "value"
                ) == "5000000"
+      end
+
+      test "Billing plan product and price ID are shown in the list", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        _plan1 =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "plan-1",
+            billing_product_id: "pro_123",
+            billing_price_id: "pri_456",
+            monthly_pageview_limit: 1_000_000
+          )
+
+        _plan2 =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: "plan-2",
+            monthly_pageview_limit: 5_000_000
+          )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+        html = render(lv)
+
+        assert text(html) =~ "plan-1"
+        assert text(html) =~ "pro_123"
+        assert text(html) =~ "pri_456"
+        assert text(html) =~ "plan-2"
+        assert text(html) =~ "1,000,000"
+        assert text(html) =~ "5,000,000"
       end
 
       test "current plan is annotated and delete button is available", %{conn: conn, user: user} do
@@ -1231,8 +1511,8 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
 
         integration = SSO.initiate_saml_integration(team)
 
-        SSO.Domains.add(integration, "sso1.example.com", skip_checks?: true)
-        SSO.Domains.add(integration, "sso2.example.com", skip_checks?: true)
+        add_sso_domain(integration, "sso1.example.com")
+        add_sso_domain(integration, "sso2.example.com")
 
         {:ok, lv, _html} = live(conn, open_team(team.id, tab: :sso))
 
@@ -1247,7 +1527,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
       test "delete domain", %{conn: conn, user: user} do
         team = team_of(user)
         integration = SSO.initiate_saml_integration(team)
-        {:ok, domain} = SSO.Domains.add(integration, "sso1.example.com", skip_checks?: true)
+        {:ok, domain} = add_sso_domain(integration, "sso1.example.com")
         {:ok, lv, _html} = live(conn, open_team(team.id, tab: :sso))
 
         lv |> element("button#remove-sso-domain-#{domain.identifier}") |> render_click()
@@ -1257,9 +1537,9 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
       test "deprovisioning users", %{conn: conn, user: user} do
         team = team_of(user) |> Plausible.Teams.complete_setup()
         integration = SSO.initiate_saml_integration(team)
-        {:ok, sso_domain} = SSO.Domains.add(integration, "example.com", skip_checks?: true)
+        {:ok, sso_domain} = add_sso_domain(integration, "example.com")
 
-        _sso_domain = SSO.Domains.verify(sso_domain, skip_checks?: true)
+        _sso_domain = verify_sso_domain(sso_domain)
 
         {:ok, :standard, team, user} =
           SSO.provision_user(%SSO.Identity{

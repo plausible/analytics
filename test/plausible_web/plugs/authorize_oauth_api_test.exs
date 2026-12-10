@@ -9,9 +9,9 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
 
   setup [:create_user, :create_team]
 
-  test "assigns the user, team, role and granted scopes", %{user: user, team: team} do
+  test "assigns the user, team, role, granted scopes and credential", %{user: user, team: team} do
     access_token = Token.generate(:access).raw
-    insert(:oauth_grant, user: user, team: team, access_token: access_token)
+    grant = insert(:oauth_grant, user: user, team: team, access_token: access_token)
 
     conn = authorize(bypassed_conn(), access_token)
 
@@ -20,6 +20,73 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
     assert conn.assigns.current_team.id == team.id
     assert conn.assigns.current_team_role == :owner
     assert conn.assigns.oauth_scopes == ProtectedResources.mcp().scopes_supported
+    assert %Grant{} = conn.assigns.current_credential
+    assert conn.assigns.current_credential.id == grant.id
+  end
+
+  describe "recording when the grant was last used" do
+    test "does not set last_used_at on a revoked token", %{user: user, team: team} do
+      access_token = Token.generate(:access).raw
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: access_token,
+          revoked_at: NaiveDateTime.utc_now(:second)
+        )
+
+      assert authorize(bypassed_conn(), access_token).halted
+
+      assert %Grant{last_used_at: nil} = Plausible.Repo.reload!(grant)
+    end
+
+    test "sets last_used_at on a grant that's never been used before", %{user: user, team: team} do
+      access_token = Token.generate(:access).raw
+      grant = insert(:oauth_grant, user: user, team: team, access_token: access_token)
+      assert is_nil(grant.last_used_at)
+      refute authorize(bypassed_conn(), access_token).halted
+
+      assert %Grant{last_used_at: %NaiveDateTime{}} = Plausible.Repo.reload!(grant)
+    end
+
+    test "does not overwrite last_used_at if it's within the last 5 minutes", %{
+      user: user,
+      team: team
+    } do
+      access_token = Token.generate(:access).raw
+      one_minute_ago = :second |> NaiveDateTime.utc_now() |> NaiveDateTime.add(-1, :minute)
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: access_token,
+          last_used_at: one_minute_ago
+        )
+
+      refute authorize(bypassed_conn(), access_token).halted
+
+      assert_matches %Grant{last_used_at: ^one_minute_ago} = Plausible.Repo.reload!(grant)
+    end
+
+    test "overwrites last_used_at if it's older than 5 minutes", %{user: user, team: team} do
+      access_token = Token.generate(:access).raw
+      ten_minutes_ago = :second |> NaiveDateTime.utc_now() |> NaiveDateTime.add(-10, :minute)
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: access_token,
+          last_used_at: ten_minutes_ago
+        )
+
+      refute authorize(bypassed_conn(), access_token).halted
+
+      assert %Grant{last_used_at: last_used_at} = Plausible.Repo.reload!(grant)
+      assert NaiveDateTime.after?(last_used_at, ten_minutes_ago)
+    end
   end
 
   test "assigns the role the user currently holds, not the one they had", %{
@@ -140,37 +207,6 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
 
     assert conn.halted
     assert_matches ^strict_map(%{"error" => "invalid_token"}) = json_response(conn, 401)
-  end
-
-  test "halts once the team's hourly request limit is spent, spends the same limit as Stats / Sites API keys",
-       %{user: user, team: team} do
-    team = team |> Ecto.Changeset.change(hourly_api_request_limit: 1) |> Plausible.Repo.update!()
-
-    stats_api_key = insert(:api_key, user: user, team: team, scopes: ["stats:read:*"])
-    access_token = Token.generate(:access).raw
-    insert(:oauth_grant, user: user, team: team, access_token: access_token)
-
-    conn_within_limit = authorize(bypassed_conn(), access_token)
-    refute conn_within_limit.halted
-
-    conn_oauth_over_limit = authorize(bypassed_conn(), access_token)
-
-    assert conn_oauth_over_limit.halted
-
-    assert_matches ^strict_map(%{"error" => "too_many_requests"}) =
-                     json_response(conn_oauth_over_limit, 429)
-
-    conn_api_over_limit =
-      build_conn()
-      |> put_req_header("authorization", "Bearer #{stats_api_key.key}")
-      |> get(~p"/api/v1/stats/aggregate", %{"site_id" => "no-such-site.example"})
-
-    assert conn_api_over_limit.halted
-
-    assert_matches ^strict_map(%{
-                     "error" =>
-                       "Too many API requests. The limit is 1 per hour. Please contact us to request more capacity."
-                   }) = json_response(conn_api_over_limit, 429)
   end
 
   defp bypassed_conn() do

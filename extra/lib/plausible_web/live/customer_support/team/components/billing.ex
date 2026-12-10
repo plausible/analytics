@@ -26,6 +26,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     attrs = get_plan_attrs(plan)
     plan_form = to_form(EnterprisePlan.create_changeset(%EnterprisePlan{}, attrs))
 
+    billing_subscriptions? = Teams.Billing.billing_subscriptions?(team)
+
     {:ok,
      assign(socket,
        team: team,
@@ -34,6 +36,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
        plan: plan,
        plans: plans,
        plan_form: plan_form,
+       billing_subscription?: billing_subscriptions?,
        show_plan_form?: false,
        editing_plan: nil,
        cost_estimate: 0
@@ -124,10 +127,21 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
             </.td>
             <.td class="align-top" data-test-id={"plan-entry-#{plan.paddle_plan_id}"}>
               {plan.paddle_plan_id}
-              <br />
+              <p :if={@billing_subscription? && plan.billing_product_id}>
+                <i>Product ID: </i>
+
+                {plan.billing_product_id}
+              </p>
+
+              <p :if={@billing_subscription? && plan.billing_price_id}>
+                <i>Price ID: </i>
+                {plan.billing_price_id}
+              </p>
+
+              <br :if={not @billing_subscription?} />
 
               <.button
-                :if={not current_plan?(@team, plan.paddle_plan_id)}
+                :if={not current_plan?(@team, plan)}
                 id={"manual-subscribe-#{plan.paddle_plan_id}"}
                 theme="secondary"
                 size="sm"
@@ -140,14 +154,14 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
               </.button>
 
               <span
-                :if={current_plan?(@team, plan.paddle_plan_id)}
+                :if={current_plan?(@team, plan)}
                 class="inline-flex items-center px-2 py-0.5 rounded text-xs font-xs bg-red-100 text-red-800"
               >
                 CURRENT
               </span>
               <span
                 :if={
-                  current_plan?(@team, plan.paddle_plan_id) and
+                  current_plan?(@team, plan) and
                     Plausible.Billing.Subscription.manual_subscription?(@team.subscription)
                 }
                 class="inline-flex items-center px-2 py-0.5 rounded text-xs font-xs bg-green-100 text-green-800"
@@ -174,7 +188,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
             <.td class="align-top">
               <.edit_button phx-click="edit-plan" phx-value-id={plan.id} phx-target={@myself} />
               <.delete_button
-                :if={not current_plan?(@team, plan.paddle_plan_id)}
+                :if={not current_plan?(@team, plan)}
                 data-test-id={"delete-plan-#{plan.paddle_plan_id}"}
                 data-confirm="Are you sure you want to delete this plan?"
                 phx-click="delete-plan"
@@ -197,7 +211,21 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
           <div class="flex flex-col gap-6 mt-6">
             <.input
               field={f[:paddle_plan_id]}
-              label="Paddle Plan ID"
+              label="Paddle Classic Plan ID"
+              autocomplete="off"
+              readonly={not is_nil(@editing_plan)}
+            />
+            <.input
+              :if={@billing_subscription?}
+              field={f[:billing_product_id]}
+              label="Paddle Billing Product ID"
+              autocomplete="off"
+              readonly={not is_nil(@editing_plan)}
+            />
+            <.input
+              :if={@billing_subscription?}
+              field={f[:billing_price_id]}
+              label="Paddle Billing Price ID"
               autocomplete="off"
               readonly={not is_nil(@editing_plan)}
             />
@@ -307,7 +335,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     %{team: team, plans: plans} = socket.assigns
     plan = Enum.find(plans, &(&1.id == String.to_integer(plan_id)))
 
-    if plan && not current_plan?(team, plan.paddle_plan_id) do
+    if plan && not current_plan?(team, plan) do
       case Plausible.Billing.create_manual_subscription(team, plan) do
         {:ok, _team} ->
           # Reload the whole page, so that e.g. the subscription status in the header updates too
@@ -361,7 +389,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   def handle_event("delete-plan", %{"id" => plan_id}, socket) do
     plan = Plausible.Repo.get(EnterprisePlan, plan_id)
 
-    if not current_plan?(socket.assigns.team, plan.paddle_plan_id),
+    if not current_plan?(socket.assigns.team, plan),
       do: Plausible.Repo.delete(plan)
 
     plans = get_plans(socket.assigns.team.id)
@@ -422,7 +450,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     params = params |> update_features_to_list() |> sanitize_params()
     changeset = EnterprisePlan.update_changeset(socket.assigns.editing_plan, params)
 
-    case Plausible.Repo.update(changeset) do
+    case update_plan(changeset, socket.assigns.team) do
       {:ok, _plan} ->
         success("Plan updated")
         plans = get_plans(socket.assigns.team.id)
@@ -442,6 +470,36 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   # Helper functions
+  defp update_plan(changeset, team) do
+    Plausible.Repo.transaction(fn ->
+      case Plausible.Repo.update(changeset) do
+        {:ok, plan} ->
+          maybe_sync_team_api_limit(team, plan)
+          plan
+
+        {:error, changeset} ->
+          Plausible.Repo.rollback(changeset)
+      end
+    end)
+  end
+
+  defp maybe_sync_team_api_limit(%{subscription: nil}, _plan), do: :ok
+
+  defp maybe_sync_team_api_limit(team, %EnterprisePlan{id: plan_id} = plan) do
+    case Plans.get_enterprise_plan(team.subscription) do
+      %EnterprisePlan{id: ^plan_id} ->
+        Plausible.Repo.update_all(
+          from(t in Teams.Team, where: t.id == ^team.id),
+          set: [hourly_api_request_limit: plan.hourly_api_request_limit]
+        )
+
+      _ ->
+        :ok
+    end
+
+    :ok
+  end
+
   defp get_plan_attrs(plan) when is_map(plan) do
     Map.take(plan, [
       :billing_interval,
@@ -566,6 +624,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     """
   end
 
-  defp current_plan?(%{subscription: %{paddle_plan_id: id}}, id), do: true
-  defp current_plan?(_, _), do: false
+  defp current_plan?(%{subscription: nil}, _plan), do: false
+
+  defp current_plan?(%{subscription: subscription}, plan),
+    do: Plans.subscribed_to_enterprise?(subscription, plan)
 end

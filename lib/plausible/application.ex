@@ -73,7 +73,8 @@ defmodule Plausible.Application do
           warmers: [
             refresh_all:
               {Plausible.Site.Cache.All,
-               interval: :timer.minutes(15) + Enum.random(1..:timer.seconds(10))},
+               interval: :timer.minutes(15) + Enum.random(1..:timer.seconds(10)),
+               retry_interval: :timer.seconds(30)},
             refresh_updated_recently:
               {Plausible.Site.Cache.RecentlyUpdated, interval: :timer.seconds(30)}
           ]
@@ -103,7 +104,8 @@ defmodule Plausible.Application do
           warmers: [
             refresh_all:
               {Plausible.Shield.IPRuleCache.All,
-               interval: :timer.minutes(3) + Enum.random(1..:timer.seconds(10))},
+               interval: :timer.minutes(3) + Enum.random(1..:timer.seconds(10)),
+               retry_interval: :timer.seconds(30)},
             refresh_updated_recently:
               {Plausible.Shield.IPRuleCache.RecentlyUpdated, interval: :timer.seconds(35)}
           ]
@@ -174,7 +176,9 @@ defmodule Plausible.Application do
             warmers: [
               refresh_all:
                 {Plausible.Site.TrackerScriptIdCache.All,
-                 interval: :timer.minutes(180) + Enum.random(1..:timer.seconds(10))},
+                 interval: :timer.minutes(180) + Enum.random(1..:timer.seconds(10)),
+                 retry_interval: :timer.seconds(30),
+                 max_retries: 8},
               refresh_updated_recently:
                 {Plausible.Site.TrackerScriptIdCache.RecentlyUpdated,
                  interval: :timer.seconds(30)}
@@ -190,7 +194,9 @@ defmodule Plausible.Application do
             warmers: [
               refresh_all:
                 {Plausible.Site.TrackerScriptCache.All,
-                 interval: :timer.minutes(180) + Enum.random(1..:timer.seconds(10))},
+                 interval: :timer.minutes(180) + Enum.random(1..:timer.seconds(10)),
+                 retry_interval: :timer.seconds(30),
+                 max_retries: 8},
               refresh_updated_recently:
                 {Plausible.Site.TrackerScriptCache.RecentlyUpdated, interval: :timer.seconds(30)}
             ]
@@ -205,15 +211,18 @@ defmodule Plausible.Application do
         end,
         Supervisor.child_spec(Plausible.Event.WriteBuffer, id: Plausible.Event.WriteBuffer),
         Supervisor.child_spec(Plausible.Session.WriteBuffer, id: Plausible.Session.WriteBuffer),
+        on_ee do
+          Supervisor.child_spec(Plausible.ApiRequestLog.WriteBuffer,
+            id: Plausible.ApiRequestLog.WriteBuffer
+          )
+        end,
         ReferrerBlocklist,
         {Plausible.RateLimit, clean_period: :timer.minutes(10)},
         {Finch, name: Plausible.Finch, pools: finch_pool_config()},
+        Plausible.SSRF,
         {Phoenix.PubSub, name: Plausible.PubSub},
         endpoint,
-        {Oban, Application.get_env(:plausible, Oban)},
-        on_ee do
-          help_scout_vault()
-        end
+        {Oban, Application.get_env(:plausible, Oban)}
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)
@@ -222,6 +231,7 @@ defmodule Plausible.Application do
 
     setup_request_logging()
     setup_sentry()
+    Plausible.Workers.ImportAnalytics.install_exception_handler()
     setup_opentelemetry()
     Plausible.Ingestion.Persistor.TelemetryHandler.install()
 
@@ -235,18 +245,6 @@ defmodule Plausible.Application do
   def config_change(changed, _new, removed) do
     PlausibleWeb.Endpoint.config_change(changed, removed)
     :ok
-  end
-
-  on_ee do
-    defp help_scout_vault() do
-      help_scout_vault_key =
-        :plausible
-        |> Application.fetch_env!(Plausible.HelpScout)
-        |> Keyword.fetch!(:vault_key)
-        |> Base.decode64!()
-
-      [{Plausible.HelpScout.Vault, key: help_scout_vault_key}]
-    end
   end
 
   defp totp_vault_key() do
@@ -378,7 +376,7 @@ defmodule Plausible.Application do
   end
 
   defp setup_opentelemetry() do
-    :opentelemetry_cowboy.setup()
+    :opentelemetry_cowboy.setup(%{public_endpoint: true})
     OpentelemetryPhoenix.setup(adapter: :cowboy2)
     OpentelemetryEcto.setup([:plausible, :repo], db_statement: :enabled)
     OpentelemetryEcto.setup([:plausible, :clickhouse_repo], db_statement: :enabled)

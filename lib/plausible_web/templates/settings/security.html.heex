@@ -127,8 +127,10 @@
         <.th invisible>Actions</.th>
       </:thead>
       <:tbody :let={session}>
-        <.td truncate max_width="max-w-40">{session.device}</.td>
-        <.td hide_on_mobile>{Plausible.Auth.UserSessions.last_used_humanize(session)}</.td>
+        <.td text={session.device} max_width="max-w-40" />
+        <.td hide_on_mobile>
+          {PlausibleWeb.TextHelpers.humanize_last_used_with_hourly_precision(session.last_used_at)}
+        </.td>
         <.td :if={@current_user_session.id == session.id} actions>Current session</.td>
         <.td :if={@current_user_session.id != session.id} actions>
           <.delete_button

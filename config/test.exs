@@ -6,7 +6,7 @@ config :plausible, PlausibleWeb.Endpoint, server: false
 
 config :bcrypt_elixir, :log_rounds, 4
 
-config :sentry, test_mode: true
+config :sentry, test_mode: true, dedup_events: false
 
 config :plausible, Plausible.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
@@ -31,6 +31,8 @@ config :plausible,
 config :plausible,
   dns_lookup_impl: Plausible.DnsLookup.Mock
 
+config :plausible, ssrf_ip_check: Plausible.IP.Tools.Mock
+
 config :plausible, Plausible.Cache, enabled: false
 
 config :ex_money, api_module: Plausible.ExchangeRateMock
@@ -47,11 +49,6 @@ config :plausible, Plausible.InstallationSupport.Checks.FetchBody,
 config :plausible, Plausible.InstallationSupport.Checks.Installation,
   req_opts: [
     plug: {Req.Test, Plausible.InstallationSupport.Checks.Installation}
-  ]
-
-config :plausible, Plausible.HelpScout,
-  req_opts: [
-    plug: {Req.Test, Plausible.HelpScout}
   ]
 
 config :plausible, Plausible.Postmark,
@@ -73,6 +70,11 @@ config :plausible, Plausible.InstallationSupport.Checks.VerifyInstallation,
 config :plausible, Plausible.OAuth.CIMD,
   req_opts: [
     plug: {Req.Test, Plausible.OAuth.CIMD}
+  ]
+
+config :plausible, Plausible.Auth.SSO.Domain.Verification,
+  req_opts: [
+    plug: {Req.Test, Plausible.Auth.SSO.Domain.Verification}
   ]
 
 config :plausible, Plausible.Session.Salts, interval: :timer.hours(1)

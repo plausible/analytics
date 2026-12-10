@@ -29,7 +29,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.User do
         |> assign(:tab, tab)
         |> assign(:keys_count, keys_count)
 
-      {:noreply, go_to_tab(socket, tab, params, :user, tab_component(tab))}
+      {:noreply, socket}
     else
       {:noreply, redirect(socket, to: ~p"/cs")}
     end

@@ -21,7 +21,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
   alias PlausibleWeb.OAuth.AuthorizationRequest
   alias PlausibleWeb.OAuth.AuthorizationResponse
 
-  plug :require_feature_flag
   plug :put_view, PlausibleWeb.AuthView
 
   @no_team_message "You need to belong to a team before authorizing an application. Please create or join a team and try again."
@@ -33,7 +32,9 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
   @unverified_request_message "This authorization request has expired or could not be verified. Return to the application and start again."
 
   @doc """
-  Renders the consent form if it's valid authorization request. If not, it redirects with an error or renders a local error page.
+  Renders the consent form if it's valid authorization request.
+  If not, it renders an error page, with a link back to the application when the redirect_uri is valid.
+  Valid doesn't mean it's trusted.
   """
   def authorize_form(conn, params) do
     with :ok <- rate_limit(conn),
@@ -41,7 +42,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
       render_consent_form(conn, request)
     else
       {:error, {:rate_limit, _}} -> render_error_page(conn, @rate_limited_message, 429)
-      {:redirect_error, request, error} -> redirect_error(conn, request, error)
+      {:redirect_error, request, error} -> render_confirm_redirect(conn, request, error)
       {:render_error, message} -> render_error_page(conn, message)
     end
   end
@@ -49,7 +50,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
   @doc """
   Handles the user's approve/deny application form submit, turning it into an
   [authorization response](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-authorization-response).
-  It redirects with a code if the approve succeeds. In other cases, it redirects with an error or renders a local error page.
+  It redirects with a code if the approve succeeds. A denial renders a page with a link back to the application. A failed approve still redirects with an error.
   """
   def authorize(conn, params) do
     user = conn.assigns.current_user
@@ -71,7 +72,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
   end
 
   defp do_authorize(conn, _user, request, _params) do
-    redirect_back(conn, request, error: "access_denied")
+    render_confirm_redirect(conn, request, "access_denied", 200)
   end
 
   defp approve(conn, user, team, request) do
@@ -88,18 +89,6 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
     case OAuth.create_authorization_code(user, team, attrs) do
       {:ok, code} -> redirect_back(conn, request, code: code)
       {:error, _} -> redirect_back(conn, request, error: "server_error")
-    end
-  end
-
-  # remove on rollout
-  defp require_feature_flag(conn, _opts) do
-    if FunWithFlags.enabled?(:mcp, for: conn.assigns.current_user) do
-      conn
-    else
-      conn
-      |> put_status(501)
-      |> json(%{error: "not_implemented"})
-      |> halt()
     end
   end
 
@@ -139,6 +128,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
         render(conn, "oauth_authorize.html",
           legacy_layout?: false,
           request: request,
+          redirect_target: request.redirect_uri |> URI.parse() |> URI.to_string(),
           grantable_teams: grantable_teams(conn.assigns),
           selected_team: selected_team,
           signed_request: AuthorizationRequest.sign(conn, conn.assigns.current_user, request)
@@ -152,10 +142,35 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
     |> render("oauth_error.html", legacy_layout?: false, message: message)
   end
 
-  defp redirect_error(conn, %{redirect_uri: redirect_uri, state: state}, error) do
-    redirect(conn,
-      external: AuthorizationResponse.redirect_url(redirect_uri, error: error, state: state)
+  # Renders page that asks user to confirm navigating outside Plausible.
+  # See [authorization server as open redirector](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-authorization-server-as-ope).
+  defp render_confirm_redirect(conn, request, error, status \\ 400) do
+    redirect_url =
+      AuthorizationResponse.redirect_url(request.redirect_uri, error: error, state: request.state)
+
+    {heading, message} =
+      case error do
+        "access_denied" ->
+          {"Access denied", "You denied the application access to your account."}
+
+        _ ->
+          {"Authorization error", "The application sent an invalid authorization request."}
+      end
+
+    conn
+    |> put_status(status)
+    |> render("oauth_error_confirm_redirect.html",
+      legacy_layout?: false,
+      heading: heading,
+      message: message,
+      redirect_url: redirect_url,
+      redirect_target_hint: redirect_target_hint(redirect_url)
     )
+  end
+
+  # The query carries `state` and the error, which only clutter the warning.
+  defp redirect_target_hint(redirect_url) do
+    URI.to_string(%{URI.parse(redirect_url) | query: nil}) <> "?…"
   end
 
   defp redirect_back(conn, request, params) do

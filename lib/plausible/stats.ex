@@ -7,11 +7,11 @@ defmodule Plausible.Stats do
   alias Plausible.Stats.{
     CurrentVisitors,
     FilterSuggestions,
-    QueryRunner
+    Query
   }
 
   def query(site, query) do
-    QueryRunner.run(site, query)
+    Query.Runner.run(site, query)
   end
 
   def current_visitors(site, duration \\ Duration.new!(minute: -5)) do
@@ -19,8 +19,8 @@ defmodule Plausible.Stats do
   end
 
   on_ee do
-    def funnel(site, query, funnel) do
-      Plausible.Stats.Funnel.funnel(site, query, funnel)
+    def funnel(site, funnel_query) do
+      Plausible.Stats.Funnel.funnel(site, funnel_query)
     end
   end
 

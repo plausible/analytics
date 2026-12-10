@@ -6,28 +6,39 @@ on:
     branches: [master, stable]
   merge_group:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  CACHE_VERSION: v19
+  CACHE_VERSION: v20
   PERSISTENT_CACHE_DIR: cached
   npm_config_audit: false
   npm_config_fund: false
 
 jobs:
   build:
-    name: "Build and test (${{ matrix.mix_env }}, ${{ matrix.postgres_image }}, ${{ matrix.mix_test_partition }})"
+    permissions:
+      contents: read
+      pull-requests: read
+    name: "Build and test (${{ matrix.mix_env }}, ${{ matrix.postgres_image }}, ${{ matrix.mix_test_partition }}${{ matrix.billing_subscriptions == '1' && ', billing subscriptions' || '' }})"
     runs-on: blacksmith-4vcpu-ubuntu-2404
     strategy:
       matrix:
         mix_env: ["test", "ce_test"]
         postgres_image: ["postgres:18"]
         mix_test_partition: [1, 2, 3, 4, 5, 6]
+        billing_subscriptions: ["0", "1"]
+        exclude:
+          - mix_env: ce_test
+            billing_subscriptions: "1"
 
     env:
       MIX_ENV: ${{ matrix.mix_env }}
+      BILLING_SUBSCRIPTIONS: ${{ matrix.billing_subscriptions }}
     services:
       postgres:
         image: ${{ matrix.postgres_image }}
@@ -44,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
 
@@ -97,9 +109,9 @@ jobs:
       - run: mix run -e "Tzdata.ReleaseUpdater.poll_for_update"
 
       - run: make minio
-        if: env.MIX_ENV == 'test'
+        if: env.MIX_ENV == 'test' && env.BILLING_SUBSCRIPTIONS == '0'
       - run: mix test --include slow --include minio --include migrations --max-failures 1 --warnings-as-errors --partitions 6
-        if: env.MIX_ENV == 'test'
+        if: env.MIX_ENV == 'test' && env.BILLING_SUBSCRIPTIONS == '0'
         env:
           MINIO_HOST_FOR_CLICKHOUSE: "172.17.0.1"
           MIX_TEST_PARTITION: ${{ matrix.mix_test_partition }}
@@ -110,7 +122,16 @@ jobs:
         env:
           MIX_TEST_PARTITION: ${{ matrix.mix_test_partition }}
 
+      - name: Run tests against Billing subscriptions
+        run: mix test --max-failures 1 --warnings-as-errors --partitions 6
+        if: env.BILLING_SUBSCRIPTIONS == '1'
+        env:
+          MIX_TEST_PARTITION: ${{ matrix.mix_test_partition }}
+
   e2e:
+    permissions:
+      contents: read
+      pull-requests: read
     name: End-to-end tests
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -138,6 +159,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
 
@@ -238,6 +260,8 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
@@ -265,6 +289,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
 
