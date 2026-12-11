@@ -322,9 +322,14 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
         team |> Ecto.Changeset.change(hourly_api_request_limit: 1) |> Repo.update!()
 
         assert conn |> get("/api/v1/stats/aggregate", v1_aggregate(site)) |> json_response(200)
-        assert conn |> get("/api/v1/stats/aggregate", v1_aggregate(site)) |> json_response(429)
 
-        assert [%Entry{status: 200}] = recorded_entries(team)
+        assert eventually(fn ->
+                 WriteBuffer.flush()
+                 response = get(conn, "/api/v1/stats/aggregate", v1_aggregate(site))
+                 {response.status == 429, response}
+               end)
+
+        refute Enum.any?(recorded_entries(team), &(&1.status == 429))
       end
 
       test "for the dashboard and the docs query", %{user: user, site: site, team: team} do

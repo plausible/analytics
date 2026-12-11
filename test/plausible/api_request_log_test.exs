@@ -194,6 +194,49 @@ defmodule Plausible.ApiRequestLogTest do
       end
     end
 
+    describe "billable_requests_this_hour_by_team/1" do
+      test "counts the billable requests of each team", %{team: team, api_key: api_key} do
+        before_record = DateTime.utc_now(:second)
+        other_team = team_of(new_user(trial_expiry_date: Date.utc_today()))
+
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
+        :ok = ApiRequestLog.record(entry_attrs(other_team, api_key, []))
+        WriteBuffer.flush()
+
+        counts = Map.new(ApiRequestLog.billable_requests_this_hour_by_team(before_record))
+
+        assert counts[team.id] == 2
+        assert counts[other_team.id] == 1
+      end
+
+      test "does not count requests that are not billable or have no team", %{
+        team: team,
+        api_key: api_key
+      } do
+        before_record = DateTime.utc_now(:second)
+
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, billable: false))
+        :ok = ApiRequestLog.record(entry_attrs(nil, api_key, []))
+        WriteBuffer.flush()
+
+        counts = Map.new(ApiRequestLog.billable_requests_this_hour_by_team(before_record))
+
+        refute Map.has_key?(counts, team.id)
+        refute Map.has_key?(counts, 0)
+      end
+
+      test "does not count requests of earlier hours", %{team: team, api_key: api_key} do
+        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
+        WriteBuffer.flush()
+        next_hour = DateTime.add(DateTime.utc_now(:second), 1, :hour)
+
+        counts = Map.new(ApiRequestLog.billable_requests_this_hour_by_team(next_hour))
+
+        refute Map.has_key?(counts, team.id)
+      end
+    end
+
     defp entry_attrs(team, credential, overrides) do
       Enum.into(overrides, %{
         team_id: team && team.id,
