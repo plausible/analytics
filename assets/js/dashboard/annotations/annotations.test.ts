@@ -279,6 +279,41 @@ describe(`${groupAnnotationsByDatetime.name}`, () => {
     expect(grouped['2025-03-01']!.map((a) => a.id)).toEqual([3])
   })
 
+  it('groups annotations of a partial first week under the first week label', () => {
+    // A period from 2020-12-20 (Sun) to 2021-01-08 has the week labels
+    // 2020-12-20, 2020-12-21, 2020-12-28, 2021-01-04: the first bucket is
+    // labelled with the period start, not with its start of week (2020-12-14)
+    const inPeriod = [
+      { id: 1, datetime: '2020-12-20', granularity: dateGranularity }, // Sun
+      { id: 2, datetime: '2020-12-21', granularity: dateGranularity }, // Mon
+      {
+        id: 3,
+        datetime: '2020-12-20T10:30:00',
+        granularity: AnnotationGranularity.minute
+      }
+    ]
+
+    const grouped = groupAnnotationsByDatetime(
+      inPeriod,
+      Interval.week,
+      '2020-12-20'
+    )
+
+    expect(Object.keys(grouped).sort()).toEqual(['2020-12-20', '2020-12-21'])
+    expect(grouped['2020-12-20']!.map((a) => a.id)).toEqual([1, 3])
+    expect(grouped['2020-12-21']!.map((a) => a.id)).toEqual([2])
+  })
+
+  it('keeps start of week labels when the period starts on a week start', () => {
+    const grouped = groupAnnotationsByDatetime(
+      annotations,
+      Interval.week,
+      '2025-02-24'
+    )
+
+    expect(Object.keys(grouped).sort()).toEqual(['2025-02-24', '2025-03-03'])
+  })
+
   it('preserves insertion order within a bucket', () => {
     const sameDay = [
       { id: 10, datetime: '2025-02-26 08:00:00', granularity: dateGranularity },
