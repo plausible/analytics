@@ -96,6 +96,13 @@ case secret_key_base do
     nil
 end
 
+api_key_hash_secret =
+  get_var_from_path_or_env(config_dir, "API_KEY_HASH_SECRET", secret_key_base)
+
+if byte_size(api_key_hash_secret) < 32 do
+  raise "API_KEY_HASH_SECRET must be at least 32 bytes long."
+end
+
 super_admin_user_ids =
   get_var_from_path_or_env(config_dir, "ADMIN_USER_IDS", "")
   |> String.split(",")
@@ -228,6 +235,8 @@ fallback_totp_vault_key =
         """
     end
   end
+
+config :plausible, Plausible.Auth.ApiKey, hash_secret: api_key_hash_secret
 
 config :plausible, Plausible.Auth.TOTP,
   vault_key: totp_vault_key,
