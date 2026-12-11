@@ -85,6 +85,8 @@ defmodule Plausible.Funnel do
     funnel.steps
     |> Enum.concat(funnel.dynamic_steps)
     |> Enum.sort_by(& &1.step_order)
+    |> Enum.with_index(1)
+    |> Enum.map(fn {step, position} -> %{step | step_order: position} end)
   end
 
   def as_goal(%Step{} = step), do: Step.as_goal(step)
