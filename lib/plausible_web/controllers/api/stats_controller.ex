@@ -15,7 +15,7 @@ defmodule PlausibleWeb.Api.StatsController do
 
   require Logger
 
-  plug(:date_validation_plug when action not in [:query, :csv_export_v2])
+  plug(:date_validation_plug when action not in [:query, :funnel, :csv_export_v2])
   plug(:validate_required_filters_plug when action not in [:current_visitors])
 
   def query(conn, params) do
@@ -205,12 +205,10 @@ defmodule PlausibleWeb.Api.StatsController do
       now = conn.private[:now]
 
       with :ok <- Plausible.Billing.Feature.Funnels.check_availability(site.team),
-           params = FunnelQuery.LegacyDashboardParams.translate(params),
            {:ok, parsed_params} <- FunnelQuery.DashboardParser.parse(params, now: now),
            {:ok, funnel_query} <-
-             FunnelQuery.Builder.build(site, parsed_params, debug_metadata(conn)),
-           {:ok, funnel} <- Stats.funnel(funnel_query) do
-        json(conn, funnel)
+             FunnelQuery.Builder.build(site, parsed_params, debug_metadata(conn)) do
+        json(conn, FunnelQuery.Runner.run(site, funnel_query))
       else
         {:error, %QueryError{code: code}}
         when is_map_key(@funnel_filter_error_reasons, code) ->
