@@ -54,6 +54,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Dashboard no longer caches data for up to 12 hours as if it were historical when the selected period includes today: "Today" or a custom range ending today on sites behind UTC, and a month or year opened from a date other than today (e.g. by clicking a month on the graph)
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
 - Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form

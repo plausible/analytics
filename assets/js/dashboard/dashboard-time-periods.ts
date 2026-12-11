@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Dayjs } from 'dayjs'
 import {
   clearedComparisonSearch,
   clearedDateSearch,
@@ -104,18 +105,32 @@ export function isHistoricalPeriod({
   compare_from,
   compare_to
 }: DashboardTimeSettings) {
-  const startOfDay = now(siteTimezoneOffset).startOf('day')
+  // Dates from the URL are calendar dates parsed as UTC midnight, so they
+  // are compared to the site's current date as YYYY-MM-DD strings rather
+  // than as instants, which would be off by the site's timezone offset.
+  const today = formatISO(now(siteTimezoneOffset))
+  const isOnOrAfterToday = (day: Dayjs) => formatISO(day) >= today
+
+  const lastDayOfPeriod =
+    date && period === DashboardPeriod.month
+      ? date.endOf('month')
+      : date && period === DashboardPeriod.year
+        ? date.endOf('year')
+        : date
 
   const mainPeriodIncludesToday =
     period === DashboardPeriod.custom && to && from
-      ? !to.isBefore(startOfDay)
-      : !(date?.isBefore(startOfDay) || PERIODS_EXCLUDING_NOW.includes(period))
+      ? isOnOrAfterToday(to)
+      : !(
+          (lastDayOfPeriod && !isOnOrAfterToday(lastDayOfPeriod)) ||
+          PERIODS_EXCLUDING_NOW.includes(period)
+        )
 
   const comparisonPeriodIncludesToday =
     comparison === ComparisonMode.custom &&
     compare_to &&
     compare_from &&
-    !compare_to.isBefore(startOfDay)
+    isOnOrAfterToday(compare_to)
 
   return !(mainPeriodIncludesToday || comparisonPeriodIncludesToday)
 }
