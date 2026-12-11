@@ -68,6 +68,14 @@ export type StatsQuery = {
   pagination?: apiTypes.Pagination | null
 }
 
+export type FunnelQuery = {
+  funnel_id: number
+  date_range: DateRange
+  relative_date: RelativeDate
+  filters: ApiFilter[]
+  include: Pick<QueryInclude, 'compare' | 'compare_match_day_of_week'>
+}
+
 export function addFilter(
   statsQuery: StatsQuery,
   filter: ApiFilter
@@ -99,6 +107,22 @@ export function createStatsQuery(
       compare_match_day_of_week: dashboardState.match_day_of_week,
       empty_metrics: reportParams.include?.empty_metrics || false,
       present_index: reportParams.include?.present_index || false
+    }
+  }
+}
+
+export function createFunnelQuery(
+  dashboardState: DashboardState,
+  funnelId: number
+): FunnelQuery {
+  return {
+    funnel_id: funnelId,
+    date_range: createDateRange(dashboardState),
+    relative_date: dashboardState.date ? formatISO(dashboardState.date) : null,
+    filters: remapToApiFilters(dashboardState.filters),
+    include: {
+      compare: createIncludeCompare(dashboardState),
+      compare_match_day_of_week: dashboardState.match_day_of_week
     }
   }
 }

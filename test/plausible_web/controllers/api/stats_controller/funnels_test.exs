@@ -13,10 +13,10 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       {"event_name", "Purchase"}
     ]
 
-    describe "GET /api/stats/funnel - default" do
+    describe "POST /api/stats/:domain/query/funnel - default" do
       setup [:create_user, :log_in, :create_site]
 
-      test "period=day without a date is today in the site's timezone", %{
+      test "date_range=day without a relative_date is today in the site's timezone", %{
         conn: conn,
         user: user
       } do
@@ -44,10 +44,11 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         resp =
           conn
           |> Plug.Conn.put_private(:now, now)
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(200)
 
-        assert %{"all_visitors" => 1, "entering_visitors" => 1} = resp
+        assert %{"results" => %{"all_visitors" => 1, "steps" => [%{"visitors" => 1} | _]}} =
+                 resp
       end
 
       test "computes funnel for a day", %{conn: conn, site: site} do
@@ -65,52 +66,46 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(200)
 
+        refute Map.has_key?(resp, "comparison_results")
+
         assert %{
-                 "name" => "Test funnel",
-                 "funnel_type" => "sequential",
-                 "comparison" => nil,
-                 "all_visitors" => 3,
-                 "entering_visitors" => 2,
-                 "entering_visitors_percentage" => "66.67",
-                 "never_entering_visitors" => 1,
-                 "never_entering_visitors_percentage" => "33.33",
-                 "steps" => [
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Visit /blog/announcement",
-                     "visitors" => 2
-                   },
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Signup",
-                     "visitors" => 2
-                   },
-                   %{
-                     "conversion_rate" => "50",
-                     "conversion_rate_step" => "50",
-                     "dropoff" => 1,
-                     "dropoff_percentage" => "50",
-                     "label" => "Visit /cart/add/product",
-                     "visitors" => 1
-                   },
-                   %{
-                     "conversion_rate" => "50",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Purchase",
-                     "visitors" => 1
-                   }
-                 ]
+                 "query" => %{"funnel" => %{"name" => "Test funnel", "type" => "sequential"}},
+                 "results" => %{
+                   "all_visitors" => 3,
+                   "steps" => [
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 66.67,
+                       "dropoff" => 1,
+                       "name" => "Visit /blog/announcement",
+                       "visitors" => 2
+                     },
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Signup",
+                       "visitors" => 2
+                     },
+                     %{
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 50.0,
+                       "dropoff" => 1,
+                       "name" => "Visit /cart/add/product",
+                       "visitors" => 1
+                     },
+                     %{
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Purchase",
+                       "visitors" => 1
+                     }
+                   ]
+                 }
                } = resp
       end
 
@@ -124,15 +119,12 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(200)
 
         assert %{
-                 "name" => "Test funnel",
-                 "funnel_type" => "strict",
-                 "all_visitors" => 1,
-                 "entering_visitors" => 1,
-                 "steps" => steps
+                 "query" => %{"funnel" => %{"name" => "Test funnel", "type" => "strict"}},
+                 "results" => %{"all_visitors" => 1, "steps" => steps}
                } = resp
 
         assert Enum.at(steps, 0)["visitors"] == 1
@@ -151,27 +143,26 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(200)
 
         assert %{
-                 "name" => "Test funnel",
-                 "funnel_type" => "flexible",
-                 "all_visitors" => 1,
-                 "entering_visitors" => 1,
-                 "steps" => steps
+                 "query" => %{"funnel" => %{"name" => "Test funnel", "type" => "flexible"}},
+                 "results" => %{"all_visitors" => 1, "steps" => steps}
                } = resp
 
         assert Enum.at(steps, 0)["visitors"] == 1
         assert Enum.at(steps, 1)["visitors"] == 0
         assert Enum.at(steps, 2)["visitors"] == 0
-        assert Enum.at(steps, 3)["visitors"] == 1
+
+        assert %{"visitors" => 1, "conversion_rate_step" => 100.0, "dropoff" => 0} =
+                 Enum.at(steps, 3)
       end
 
       test "404 for unknown funnel", %{site: site, conn: conn} do
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/122873/?period=day")
+          |> query_funnel(site, 122_873, %{"date_range" => "day"})
           |> json_response(404)
 
         assert resp == %{"error" => "Funnel not found"}
@@ -180,7 +171,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       test "400 for bad funnel ID", %{site: site, conn: conn} do
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/foobar/?period=day")
+          |> query_funnel(site, "foobar", %{"date_range" => "day"})
           |> json_response(400)
 
         assert resp == %{"error" => ~s(Invalid funnel_id "foobar")}
@@ -209,54 +200,49 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           build(:event, name: "Purchase", user_id: @user_id)
         ])
 
-        filters = Jason.encode!([[:is, "visit:utm_medium", ["social"]]])
-
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=all&filters=#{filters}")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "all",
+            "filters" => [["is", "visit:utm_medium", ["social"]]]
+          })
           |> json_response(200)
 
         assert %{
-                 "name" => "Test funnel",
-                 "all_visitors" => 1,
-                 "entering_visitors" => 1,
-                 "entering_visitors_percentage" => "100",
-                 "never_entering_visitors" => 0,
-                 "never_entering_visitors_percentage" => "0",
-                 "steps" => [
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Visit /blog/announcement",
-                     "visitors" => 1
-                   },
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Signup",
-                     "visitors" => 1
-                   },
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 1,
-                     "dropoff_percentage" => "100",
-                     "label" => "Visit /cart/add/product",
-                     "visitors" => 0
-                   },
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Purchase",
-                     "visitors" => 0
-                   }
-                 ]
+                 "query" => %{"funnel" => %{"name" => "Test funnel"}},
+                 "results" => %{
+                   "all_visitors" => 1,
+                   "steps" => [
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Visit /blog/announcement",
+                       "visitors" => 1
+                     },
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Signup",
+                       "visitors" => 1
+                     },
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 1,
+                       "name" => "Visit /cart/add/product",
+                       "visitors" => 0
+                     },
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 0,
+                       "name" => "Purchase",
+                       "visitors" => 0
+                     }
+                   ]
+                 }
                } = resp
       end
 
@@ -265,50 +251,44 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(200)
 
         assert %{
-                 "name" => "Test funnel",
-                 "all_visitors" => 0,
-                 "entering_visitors" => 0,
-                 "entering_visitors_percentage" => "0",
-                 "never_entering_visitors" => 0,
-                 "never_entering_visitors_percentage" => "0",
-                 "steps" => [
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Visit /blog/announcement",
-                     "visitors" => 0
-                   },
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Signup",
-                     "visitors" => 0
-                   },
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Visit /cart/add/product",
-                     "visitors" => 0
-                   },
-                   %{
-                     "conversion_rate" => "0",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Purchase",
-                     "visitors" => 0
-                   }
-                 ]
+                 "query" => %{"funnel" => %{"name" => "Test funnel"}},
+                 "results" => %{
+                   "all_visitors" => 0,
+                   "steps" => [
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 0,
+                       "name" => "Visit /blog/announcement",
+                       "visitors" => 0
+                     },
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 0,
+                       "name" => "Signup",
+                       "visitors" => 0
+                     },
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 0,
+                       "name" => "Visit /cart/add/product",
+                       "visitors" => 0
+                     },
+                     %{
+                       "conversion_rate" => +0.0,
+                       "conversion_rate_step" => +0.0,
+                       "dropoff" => 0,
+                       "name" => "Purchase",
+                       "visitors" => 0
+                     }
+                   ]
+                 }
                } = resp
       end
 
@@ -322,7 +302,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day")
+          |> query_funnel(site, funnel.id, %{"date_range" => "day"})
           |> json_response(402)
 
         assert %{
@@ -332,7 +312,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       end
     end
 
-    describe "GET /api/stats/funnel - comparisons" do
+    describe "POST /api/stats/:domain/query/funnel - comparisons" do
       setup [:create_user, :log_in, :create_site]
 
       @comparison_stats [
@@ -364,12 +344,15 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&date=2021-01-02")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "relative_date" => "2021-01-02"
+          })
           |> json_response(200)
 
-        assert resp["comparison"] == nil
-        assert resp["comparison_date_range"] == nil
-        assert resp["date_range"] == ["2021-01-02", "2021-01-02"]
+        refute Map.has_key?(resp, "comparison_results")
+        refute Map.has_key?(resp["query"], "comparison_date_range")
+        assert resp["query"]["date_range"] == ["2021-01-02T00:00:00Z", "2021-01-02T23:59:59Z"]
       end
 
       test "compares against the previous period", %{conn: conn, site: site} do
@@ -378,43 +361,46 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get(
-            "/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&date=2021-01-02&comparison=previous_period"
-          )
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "relative_date" => "2021-01-02",
+            "include" => %{"compare" => "previous_period"}
+          })
           |> json_response(200)
 
         assert %{
-                 "all_visitors" => 1,
-                 "entering_visitors" => 1,
-                 "date_range" => ["2021-01-02", "2021-01-02"],
-                 "comparison_date_range" => ["2021-01-01", "2021-01-01"],
-                 "steps" => [
-                   %{"label" => "Visit /blog/announcement", "visitors" => 1},
-                   %{"label" => "Signup", "visitors" => 1, "conversion_rate" => "100"},
-                   %{"label" => "Visit /cart/add/product", "visitors" => 0},
-                   %{"label" => "Purchase", "visitors" => 0}
-                 ],
-                 "comparison" => %{
+                 "query" => %{
+                   "date_range" => ["2021-01-02T00:00:00Z", "2021-01-02T23:59:59Z"],
+                   "comparison_date_range" => ["2021-01-01T00:00:00Z", "2021-01-01T23:59:59Z"]
+                 },
+                 "results" => %{
+                   "all_visitors" => 1,
+                   "steps" => [
+                     %{"name" => "Visit /blog/announcement", "visitors" => 1},
+                     %{"name" => "Signup", "visitors" => 1, "conversion_rate" => 100.0},
+                     %{"name" => "Visit /cart/add/product", "visitors" => 0},
+                     %{"name" => "Purchase", "visitors" => 0}
+                   ]
+                 },
+                 "comparison_results" => %{
                    "all_visitors" => 2,
-                   "entering_visitors" => 2,
-                   "entering_visitors_percentage" => "100",
-                   "never_entering_visitors" => 0,
-                   "never_entering_visitors_percentage" => "0",
                    "steps" => [
                      %{
-                       "label" => "Visit /blog/announcement",
+                       "name" => "Visit /blog/announcement",
                        "visitors" => 2,
-                       "conversion_rate" => "100"
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0
                      },
                      %{
-                       "label" => "Signup",
+                       "name" => "Signup",
                        "visitors" => 1,
-                       "conversion_rate" => "50",
-                       "dropoff" => 1,
-                       "dropoff_percentage" => "50"
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 50.0,
+                       "dropoff" => 1
                      },
-                     %{"label" => "Visit /cart/add/product", "visitors" => 0},
-                     %{"label" => "Purchase", "visitors" => 0}
+                     %{"name" => "Visit /cart/add/product", "visitors" => 0},
+                     %{"name" => "Purchase", "visitors" => 0}
                    ]
                  }
                } = resp
@@ -426,17 +412,20 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get(
-            "/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&date=2021-01-02&comparison=custom&compare_from=2021-01-01&compare_to=2021-01-01"
-          )
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "relative_date" => "2021-01-02",
+            "include" => %{"compare" => ["2021-01-01", "2021-01-01"]}
+          })
           |> json_response(200)
 
         assert %{
-                 "date_range" => ["2021-01-02", "2021-01-02"],
-                 "comparison_date_range" => ["2021-01-01", "2021-01-01"],
-                 "comparison" => %{
+                 "query" => %{
+                   "date_range" => ["2021-01-02T00:00:00Z", "2021-01-02T23:59:59Z"],
+                   "comparison_date_range" => ["2021-01-01T00:00:00Z", "2021-01-01T23:59:59Z"]
+                 },
+                 "comparison_results" => %{
                    "all_visitors" => 2,
-                   "entering_visitors" => 2,
                    "steps" => [
                      %{"visitors" => 2},
                      %{"visitors" => 1},
@@ -448,17 +437,18 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       end
     end
 
-    describe "GET /api/stats/funnel - disallowed filters" do
+    describe "POST /api/stats/:domain/query/funnel - disallowed filters" do
       setup [:create_user, :log_in, :create_site]
 
       test "event:page", %{conn: conn, site: site} do
         {:ok, funnel} = setup_funnel(site, @build_funnel_with)
 
-        filters = Jason.encode!([[:is, "event:page", ["/pageA"]]])
-
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&filters=#{filters}")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "filters" => [["is", "event:page", ["/pageA"]]]
+          })
           |> json_response(400)
 
         assert resp == %{
@@ -470,12 +460,12 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       test "event:goal", %{conn: conn, site: site} do
         {:ok, funnel} = setup_funnel(site, @build_funnel_with)
 
-        filters =
-          Jason.encode!([[:is, "event:goal", ["Signup"]], [:is, "event:page", ["/pageA"]]])
-
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&filters=#{filters}")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "filters" => [["is", "event:goal", ["Signup"]], ["is", "event:page", ["/pageA"]]]
+          })
           |> json_response(400)
 
         assert resp == %{
@@ -489,7 +479,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=realtime")
+          |> query_funnel(site, funnel.id, %{"date_range" => "realtime"})
           |> json_response(400)
 
         assert resp == %{
@@ -501,11 +491,13 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
       test "a nested goal filter", %{conn: conn, site: site} do
         {:ok, funnel} = setup_funnel(site, @build_funnel_with)
-        filters = Jason.encode!([[:has_not_done, [:is, "event:goal", ["Signup"]]]])
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=all&filters=#{filters}")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "all",
+            "filters" => [["has_not_done", ["is", "event:goal", ["Signup"]]]]
+          })
           |> json_response(400)
 
         assert resp == %{
@@ -515,7 +507,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       end
     end
 
-    describe "GET /api/stats/funnel - page scroll goals" do
+    describe "POST /api/stats/:domain/query/funnel - page scroll goals" do
       setup [:create_user, :log_in, :create_site]
 
       test "computes a funnel with page scroll goals", %{conn: conn, site: site} do
@@ -573,63 +565,59 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&date=2021-01-01")
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "relative_date" => "2021-01-01"
+          })
           |> json_response(200)
 
         assert %{
-                 "all_visitors" => 2,
-                 "entering_visitors" => 2,
-                 "entering_visitors_percentage" => "100",
-                 "name" => "Onboarding",
-                 "never_entering_visitors" => 0,
-                 "never_entering_visitors_percentage" => "0",
-                 "steps" => [
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "0",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Onboarding Start",
-                     "visitors" => 2
-                   },
-                   %{
-                     "conversion_rate" => "100",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Scroll 25% on /onboard",
-                     "visitors" => 2
-                   },
-                   %{
-                     "conversion_rate" => "50",
-                     "conversion_rate_step" => "50",
-                     "dropoff" => 1,
-                     "dropoff_percentage" => "50",
-                     "label" => "Scroll 50% on /onboard",
-                     "visitors" => 1
-                   },
-                   %{
-                     "conversion_rate" => "50",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Scroll 75% on /onboard",
-                     "visitors" => 1
-                   },
-                   %{
-                     "conversion_rate" => "50",
-                     "conversion_rate_step" => "100",
-                     "dropoff" => 0,
-                     "dropoff_percentage" => "0",
-                     "label" => "Visit /onboard-completed",
-                     "visitors" => 1
-                   }
-                 ]
+                 "query" => %{"funnel" => %{"name" => "Onboarding"}},
+                 "results" => %{
+                   "all_visitors" => 2,
+                   "steps" => [
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Onboarding Start",
+                       "visitors" => 2
+                     },
+                     %{
+                       "conversion_rate" => 100.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Scroll 25% on /onboard",
+                       "visitors" => 2
+                     },
+                     %{
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 50.0,
+                       "dropoff" => 1,
+                       "name" => "Scroll 50% on /onboard",
+                       "visitors" => 1
+                     },
+                     %{
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Scroll 75% on /onboard",
+                       "visitors" => 1
+                     },
+                     %{
+                       "conversion_rate" => 50.0,
+                       "conversion_rate_step" => 100.0,
+                       "dropoff" => 0,
+                       "name" => "Visit /onboard-completed",
+                       "visitors" => 1
+                     }
+                   ]
+                 }
                } = resp
       end
     end
 
-    describe "GET /api/stats/funnel - revenue" do
+    describe "POST /api/stats/:domain/query/funnel - revenue" do
       setup [:create_user, :log_in, :create_site]
 
       test "reports revenue on the step whose goal is a revenue goal", %{
@@ -645,7 +633,8 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           purchase(@other_user_id, "300")
         ])
 
-        assert [checkout_step, purchase_step] = funnel_steps(conn, site, funnel)
+        assert [checkout_step, purchase_step] =
+                 funnel_steps(conn, site, funnel, %{"date_range" => "day"})
 
         refute Map.has_key?(checkout_step, "revenue")
         refute Map.has_key?(checkout_step, "revenue_per_visitor")
@@ -684,7 +673,8 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           purchase(@other_user_id, "300")
         ])
 
-        assert [checkout_step, purchase_step] = funnel_steps(conn, site, funnel)
+        assert [checkout_step, purchase_step] =
+                 funnel_steps(conn, site, funnel, %{"date_range" => "day"})
 
         refute Map.has_key?(checkout_step, "revenue")
         refute Map.has_key?(checkout_step, "revenue_per_visitor")
@@ -715,7 +705,8 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           purchase(@user_id, "300")
         ])
 
-        assert [_checkout_step, purchase_step] = funnel_steps(conn, site, funnel)
+        assert [_checkout_step, purchase_step] =
+                 funnel_steps(conn, site, funnel, %{"date_range" => "day"})
 
         assert %{
                  "visitors" => 1,
@@ -755,7 +746,10 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         ])
 
         assert [_checkout_step, purchase_step, thanks_step] =
-                 funnel_steps(conn, site, funnel, "period=day&date=2021-01-01")
+                 funnel_steps(conn, site, funnel, %{
+                   "date_range" => "day",
+                   "relative_date" => "2021-01-01"
+                 })
 
         assert %{
                  "visitors" => 2,
@@ -786,17 +780,21 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
 
         resp =
           conn
-          |> get(
-            "/api/stats/#{site.domain}/funnels/#{funnel.id}/?period=day&date=2021-01-02&comparison=previous_period"
-          )
+          |> query_funnel(site, funnel.id, %{
+            "date_range" => "day",
+            "relative_date" => "2021-01-02",
+            "include" => %{"compare" => "previous_period"}
+          })
           |> json_response(200)
 
         assert %{
-                 "steps" => [
-                   _checkout_step,
-                   %{"revenue" => %{"long" => "$100.00"}}
-                 ],
-                 "comparison" => %{
+                 "results" => %{
+                   "steps" => [
+                     _checkout_step,
+                     %{"revenue" => %{"long" => "$100.00"}}
+                   ]
+                 },
+                 "comparison_results" => %{
                    "steps" => [
                      _previous_checkout_step,
                      %{"revenue" => %{"long" => "$300.00"}}
@@ -829,7 +827,10 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         ])
 
         assert [donation_step, purchase_step] =
-                 funnel_steps(conn, site, funnel, "period=day&date=2021-01-01")
+                 funnel_steps(conn, site, funnel, %{
+                   "date_range" => "day",
+                   "relative_date" => "2021-01-01"
+                 })
 
         assert %{"revenue" => %{"long" => "€30.00", "currency" => "EUR"}} = donation_step
         assert %{"revenue" => %{"long" => "$50.00", "currency" => "USD"}} = purchase_step
@@ -843,7 +844,7 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           build(:event, name: "Signup", user_id: @user_id)
         ])
 
-        for step <- funnel_steps(conn, site, funnel) do
+        for step <- funnel_steps(conn, site, funnel, %{"date_range" => "day"}) do
           refute Map.has_key?(step, "revenue")
           refute Map.has_key?(step, "revenue_per_visitor")
         end
@@ -867,7 +868,8 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
           purchase(@user_id, "100")
         ])
 
-        assert [_checkout_step, purchase_step] = funnel_steps(conn, site, funnel)
+        assert [_checkout_step, purchase_step] =
+                 funnel_steps(conn, site, funnel, %{"date_range" => "day"})
 
         refute Map.has_key?(purchase_step, "revenue")
         refute Map.has_key?(purchase_step, "revenue_per_visitor")
@@ -901,7 +903,10 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         ])
 
         assert [_checkout_step, _signup_step, purchase_step] =
-                 funnel_steps(conn, site, funnel, "period=day&date=2021-01-01")
+                 funnel_steps(conn, site, funnel, %{
+                   "date_range" => "day",
+                   "relative_date" => "2021-01-01"
+                 })
 
         assert %{
                  "visitors" => 0,
@@ -933,7 +938,10 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
         ])
 
         assert [_checkout_step, _signup_step, purchase_step] =
-                 funnel_steps(conn, site, funnel, "period=day&date=2021-01-01")
+                 funnel_steps(conn, site, funnel, %{
+                   "date_range" => "day",
+                   "relative_date" => "2021-01-01"
+                 })
 
         assert %{
                  "visitors" => 1,
@@ -974,11 +982,17 @@ defmodule PlausibleWeb.Api.StatsController.FunnelsTest do
       )
     end
 
-    defp funnel_steps(conn, site, funnel, params \\ "period=day") do
+    defp query_funnel(conn, site, funnel_id, params) do
+      params = Map.merge(%{"funnel_id" => funnel_id, "filters" => []}, params)
+
+      post(conn, "/api/stats/#{site.domain}/query/funnel", params)
+    end
+
+    defp funnel_steps(conn, site, funnel, params) do
       conn
-      |> get("/api/stats/#{site.domain}/funnels/#{funnel.id}/?#{params}")
+      |> query_funnel(site, funnel.id, params)
       |> json_response(200)
-      |> Map.fetch!("steps")
+      |> get_in(["results", "steps"])
     end
 
     defp setup_goals(site, goals) when is_list(goals) do

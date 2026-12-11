@@ -83,7 +83,7 @@ export function percentageFormatter(number: number | null): string {
   }
 }
 
-export function rateFormatter(rate: string): string {
+export function rateFormatter(rate: string | number): string {
   const value = Number(rate)
   const nearExtreme =
     (value > 0 && value < 0.1) || (value > 99.9 && value < 100)

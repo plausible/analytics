@@ -21,6 +21,7 @@ import {
 import { Tooltip } from '../../util/tooltip'
 import { useDashboardStateContext } from '../../dashboard-state-context'
 import { useSiteContext } from '../../site-context'
+import { createFunnelQuery } from '../../stats-query'
 import {
   FunnelResponse,
   FunnelType,
@@ -98,8 +99,8 @@ function ConversionChange({
   current,
   previous
 }: {
-  current: string
-  previous: string
+  current: number
+  previous: number
 }): ReactNode {
   return (
     <ChangeArrow
@@ -341,10 +342,10 @@ function ConversionRateSummary({
   dateRange,
   comparisonDateRange
 }: {
-  current: string
-  previous: string | null
-  dateRange: [string, string] | undefined
-  comparisonDateRange: [string, string] | null | undefined
+  current: number
+  previous: number | null
+  dateRange: [string, string]
+  comparisonDateRange: [string, string] | undefined
 }): ReactNode {
   const rate = (
     <span className="flex items-baseline gap-1">
@@ -352,11 +353,13 @@ function ConversionRateSummary({
       <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
         {rateFormatter(current)}
       </span>
-      {previous && <ConversionChange current={current} previous={previous} />}
+      {previous !== null && (
+        <ConversionChange current={current} previous={previous} />
+      )}
     </span>
   )
 
-  if (!previous || !dateRange || !comparisonDateRange) {
+  if (previous === null || !comparisonDateRange) {
     return rate
   }
 
@@ -427,19 +430,23 @@ function FunnelHeader({
       {funnel && lastStep && (
         <div className="overflow-x-auto">
           <div className="w-full sm:w-auto flex gap-2 sm:gap-3 text-xs font-medium text-gray-500 dark:text-gray-400 items-baseline">
-            <span className="shrink-0">{funnel.steps.length}-step funnel</span>
+            <span className="shrink-0">
+              {funnel.results.steps.length}-step funnel
+            </span>
 
             <span className="text-gray-300 dark:text-gray-600 select-none">
               |
             </span>
 
             <div className="flex items-center gap-1">
-              {funnelTypeLabels[funnel.funnel_type]}
+              {funnelTypeLabels[funnel.query.funnel.type]}
               <Tooltip
                 className="flex"
                 containerRef={{ current: document.body }}
                 info={
-                  <span> {funnelTypeDescriptions[funnel.funnel_type]} </span>
+                  <span>
+                    {funnelTypeDescriptions[funnel.query.funnel.type]}
+                  </span>
                 }
               >
                 <InformationCircleIcon className="size-3.5" />
@@ -453,8 +460,8 @@ function FunnelHeader({
             <ConversionRateSummary
               current={lastStep.conversionRate}
               previous={lastStep.comparison?.conversionRate ?? null}
-              dateRange={funnel.date_range}
-              comparisonDateRange={funnel.comparison_date_range}
+              dateRange={funnel.query.date_range}
+              comparisonDateRange={funnel.query.comparison_date_range}
             />
           </div>
         </div>
@@ -488,13 +495,14 @@ export default function Funnel({
         throw new Error('Could not fetch the funnel. Perhaps it was deleted?')
       }
 
-      return api.get(
-        `/api/stats/${encodeURIComponent(site.domain)}/funnels/${funnelMeta.id}`,
-        queryKey[1].dashboardState
+      return api.funnel<FunnelResponse>(
+        site,
+        createFunnelQuery(queryKey[1].dashboardState, funnelMeta.id)
       )
     },
     placeholderData: (previousData) =>
-      previousData != null && Boolean(previousData.comparison) === comparing
+      previousData != null &&
+      Boolean(previousData.comparison_results) === comparing
         ? previousData
         : undefined,
     staleTime: ({ queryKey }) => {

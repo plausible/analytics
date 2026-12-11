@@ -76,6 +76,34 @@ defmodule Plausible.Stats.FunnelQuery.BuilderTest do
                FunnelQuery.Builder.build(site, funnel: unsaved_funnel, input_date_range: :all)
     end
 
+    test "sets revenue_available to true when the site has access to revenue goals", %{
+      site: site,
+      funnel: funnel
+    } do
+      assert {:ok, %FunnelQuery{revenue_available: true}} =
+               FunnelQuery.Builder.build(site, funnel_id: funnel.id, input_date_range: :all)
+    end
+
+    test "sets revenue_available to false when the site does not have access to revenue goals", %{
+      site: site,
+      user: user,
+      funnel: funnel
+    } do
+      site = Plausible.Repo.preload(site, :team)
+
+      site.team
+      |> Plausible.Teams.Team.end_trial()
+      |> Plausible.Repo.update!()
+
+      subscribe_to_enterprise_plan(user, features: [Plausible.Billing.Feature.Funnels])
+
+      assert {:ok, %FunnelQuery{revenue_available: false}} =
+               FunnelQuery.Builder.build(Plausible.Repo.reload!(site),
+                 funnel_id: funnel.id,
+                 input_date_range: :all
+               )
+    end
+
     test "builds the comparison time range", %{site: site, funnel: funnel} do
       assert {:ok, funnel_query} =
                FunnelQuery.Builder.build(site,
