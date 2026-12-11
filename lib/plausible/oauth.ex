@@ -34,6 +34,13 @@ defmodule Plausible.OAuth do
           scope: String.t()
         }
 
+  @doc """
+  The authorization server's issuer identifier. Advertised as `issuer` in the
+  metadata and sent as `iss` in every [authorization response](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-authorization-response).
+  """
+  @spec issuer() :: String.t()
+  def issuer(), do: PlausibleWeb.Endpoint.url()
+
   @spec access_token_ttl_seconds() :: pos_integer()
   def access_token_ttl_seconds(), do: @access_token_ttl_seconds
 
