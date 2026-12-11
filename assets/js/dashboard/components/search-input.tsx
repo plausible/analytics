@@ -106,16 +106,16 @@ export const SearchInput = ({
           ref={searchRef}
           type="text"
           placeholder=" "
-          className="peer flex-1 min-w-0 border-none bg-transparent px-3 py-1.5 text-sm dark:text-gray-100 focus:outline-none focus:ring-0"
+          className="peer flex-1 min-w-0 border-none bg-transparent px-3 py-1.5 text-base sm:text-sm dark:text-gray-100 focus:outline-none focus:ring-0"
           value={value}
           onChange={handleInputChange}
         />
         {!hasValue && (
           <>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 dark:text-gray-400 md:peer-[:not(:focus)]:hidden">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base sm:text-sm text-gray-400 dark:text-gray-400 md:peer-[:not(:focus)]:hidden">
               {placeholderFocusedOrMobile}
             </span>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 dark:text-gray-400 hidden md:peer-[:not(:focus)]:block peer-focus:hidden">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base sm:text-sm text-gray-400 dark:text-gray-400 hidden md:peer-[:not(:focus)]:block peer-focus:hidden">
               {placeholderUnfocusedOnlyDesktop}
             </span>
           </>
