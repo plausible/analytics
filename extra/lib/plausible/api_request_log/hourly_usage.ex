@@ -25,14 +25,15 @@ defmodule Plausible.ApiRequestLog.HourlyUsage do
   @doc """
   Returns the team's billable request count for the current UTC hour.
 
-  Returns `:unavailable` before the first successful poll or after a failed
-  poll.
+  Returns `:unavailable` until a poll succeeds for the current hour.
+  If a poll fails, counts from the last successful poll remain valid for
+  that hour.
   """
   @spec count(pos_integer(), DateTime.t()) :: non_neg_integer() | :unavailable
   def count(team_id, now) do
-    if :ets.member(__MODULE__, @availability_key) do
-      hour = now |> Times.beginning_of_hour() |> DateTime.to_unix()
+    hour = now |> Times.beginning_of_hour() |> DateTime.to_unix()
 
+    if :ets.lookup(__MODULE__, @availability_key) == [{@availability_key, hour}] do
       case :ets.lookup(__MODULE__, team_id) do
         [{^team_id, ^hour, count}] -> count
         _ -> 0
@@ -71,12 +72,10 @@ defmodule Plausible.ApiRequestLog.HourlyUsage do
       |> ApiRequestLog.billable_requests_this_hour_by_team()
       |> Enum.map(fn {team_id, count} -> {team_id, hour, count} end)
 
-    :ets.insert(__MODULE__, [{@availability_key} | counts])
+    :ets.insert(__MODULE__, [{@availability_key, hour} | counts])
     delete_stale_rows(hour)
   catch
     kind, reason ->
-      :ets.delete_all_objects(__MODULE__)
-
       Logger.warning(
         "Failed to load hourly API usage:\n\n  " <>
           Exception.format(kind, reason, __STACKTRACE__)

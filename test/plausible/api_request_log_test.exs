@@ -8,7 +8,9 @@ defmodule Plausible.ApiRequestLogTest do
 
     alias Plausible.ApiRequestLog
     alias Plausible.ApiRequestLog.Entry
+    alias Plausible.ApiRequestLog.HourlyUsage
     alias Plausible.ApiRequestLog.WriteBuffer
+    alias Plausible.ClickhouseRepo
 
     setup do
       user = new_user(trial_expiry_date: Date.utc_today())
@@ -234,6 +236,73 @@ defmodule Plausible.ApiRequestLogTest do
         counts = Map.new(ApiRequestLog.billable_requests_this_hour_by_team(next_hour))
 
         refute Map.has_key?(counts, team.id)
+      end
+    end
+
+    describe "hourly usage during a ClickHouse outage" do
+      @describetag :capture_log
+
+      setup %{team: team, api_key: api_key} do
+        entry = Entry.new(entry_attrs(team, api_key, []))
+        entry = %{entry | timestamp: DateTime.add(entry.timestamp, 1, :minute)}
+        :ok = WriteBuffer.insert(entry)
+        WriteBuffer.flush()
+
+        assert eventually(fn ->
+                 count = HourlyUsage.count(team.id, DateTime.utc_now(:second))
+                 {count == 1, count}
+               end) == 1
+
+        on_exit(fn ->
+          Supervisor.restart_child(Plausible.Supervisor, ClickhouseRepo)
+        end)
+
+        {:ok, entry: entry}
+      end
+
+      test "counts requests written during the outage after the poller recovers", %{
+        team: team,
+        entry: entry
+      } do
+        assert :ok = Supervisor.terminate_child(Plausible.Supervisor, ClickhouseRepo)
+
+        assert eventually(fn ->
+                 log = capture_log(fn -> Process.sleep(100) end)
+                 {log =~ "Failed to load hourly API usage", :ok}
+               end) == :ok
+
+        :ok = WriteBuffer.insert(entry)
+        WriteBuffer.flush()
+
+        [{_, hour, _}] = :ets.lookup(HourlyUsage, team.id)
+        assert HourlyUsage.count(team.id, DateTime.from_unix!(hour)) == 1
+
+        assert {:ok, _pid} = Supervisor.restart_child(Plausible.Supervisor, ClickhouseRepo)
+
+        assert eventually(fn ->
+                 count = HourlyUsage.count(team.id, DateTime.utc_now(:second))
+                 {count == 2, count}
+               end) == 2
+      end
+
+      test "returns unavailable in the next hour while the poller is still failing", %{
+        team: team,
+        entry: entry
+      } do
+        assert :ok = Supervisor.terminate_child(Plausible.Supervisor, ClickhouseRepo)
+
+        assert eventually(fn ->
+                 log = capture_log(fn -> Process.sleep(100) end)
+                 {log =~ "Failed to load hourly API usage", :ok}
+               end) == :ok
+
+        :ok = WriteBuffer.insert(entry)
+        WriteBuffer.flush()
+
+        [{_, hour, _}] = :ets.lookup(HourlyUsage, team.id)
+        cached_hour = DateTime.from_unix!(hour)
+        assert HourlyUsage.count(team.id, cached_hour) == 1
+        assert HourlyUsage.count(team.id, DateTime.add(cached_hour, 1, :hour)) == :unavailable
       end
     end
 
