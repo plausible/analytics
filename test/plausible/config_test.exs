@@ -484,6 +484,42 @@ defmodule Plausible.ConfigTest do
              ]
     end
 
+    test "socket_dir with port and run-time parameters" do
+      env = [
+        {"DATABASE_URL",
+         "postgresql://postgres:postgres@%2Frun%2Fpostgresql:5433/plausible_db?application_name=Plausible&search_path=plausible"}
+      ]
+
+      config = runtime_config(env)
+
+      assert get_in(config, [:plausible, Plausible.Repo]) == [
+               socket_dir: "/run/postgresql",
+               database: "plausible_db",
+               port: 5433,
+               parameters: [application_name: "Plausible", search_path: "plausible"],
+               username: "postgres",
+               password: "postgres"
+             ]
+    end
+
+    test "socket_dir with port in query" do
+      env = [{"DATABASE_URL", "postgresql:///plausible_db?host=/run/postgresql&port=1"}]
+      config = runtime_config(env)
+
+      assert get_in(config, [:plausible, Plausible.Repo]) == [
+               socket_dir: "/run/postgresql",
+               database: "plausible_db",
+               port: 1
+             ]
+    end
+
+    test "DATABASE_PREPARE=unnamed" do
+      env = [{"DATABASE_URL", nil}, {"DATABASE_PREPARE", "unnamed"}]
+      config = runtime_config(env)
+
+      assert get_in(config, [:plausible, Plausible.Repo, :prepare]) == :unnamed
+    end
+
     test "socket_dir missing" do
       env = [{"DATABASE_URL", "postgresql:///plausible_db"}]
       assert_raise ArgumentError, ~r/doesn't include host info/, fn -> runtime_config(env) end

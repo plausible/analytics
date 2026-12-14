@@ -80,8 +80,8 @@ case secret_key_base do
   nil ->
     raise "SECRET_KEY_BASE configuration option is required. See https://github.com/plausible/community-edition/wiki/configuration#secret_key_base"
 
-  key when byte_size(key) < 32 ->
-    raise "SECRET_KEY_BASE must be at least 32 bytes long. See https://github.com/plausible/community-edition/wiki/configuration#secret_key_base"
+  key when byte_size(key) < 64 ->
+    raise "SECRET_KEY_BASE must be at least 64 bytes long (generate one with `openssl rand -base64 48`). See https://github.com/plausible/community-edition/wiki/configuration#secret_key_base"
 
   _ ->
     nil
@@ -499,10 +499,11 @@ db_socket_dir? = String.starts_with?(db_host, "%2F") or db_host == ""
 
 if db_socket_dir? do
   [database] = String.split(db_uri.path, "/", trim: true)
+  db_socket_query = URI.decode_query(db_uri.query || "")
 
   socket_dir =
     if db_host == "" do
-      db_host = (db_uri.query || "") |> URI.decode_query() |> Map.get("host")
+      db_host = Map.get(db_socket_query, "host")
       db_host || raise ArgumentError, "DATABASE_URL=#{db_url} doesn't include host info"
     else
       URI.decode_www_form(db_host)
@@ -511,6 +512,23 @@ if db_socket_dir? do
   config :plausible, Plausible.Repo,
     socket_dir: socket_dir,
     database: database
+
+  # the port picks the socket file (.s.PGSQL.<port>)
+  if db_socket_port = db_uri.port || db_socket_query["port"] do
+    config :plausible, Plausible.Repo, port: Integer.parse("#{db_socket_port}") |> elem(0)
+  end
+
+  # other query string parameters (application_name, search_path, ...) are
+  # sent to the server as run-time parameters, like libpq does
+  db_socket_parameters =
+    db_socket_query
+    |> Map.drop(["host", "port", "sslmode", "sslrootcert"])
+    |> Enum.sort()
+    |> Enum.map(fn {k, v} -> {String.to_atom(k), v} end)
+
+  if db_socket_parameters != [] do
+    config :plausible, Plausible.Repo, parameters: db_socket_parameters
+  end
 
   if userinfo = db_uri.userinfo do
     [username, password] = String.split(userinfo, ":")
@@ -562,6 +580,22 @@ else
     end
 
   config :plausible, Plausible.Repo, ssl: pg_ssl
+end
+
+# Connection poolers in transaction mode (e.g. PgBouncer) don't keep named
+# prepared statements between transactions; DATABASE_PREPARE=unnamed avoids them.
+case get_var_from_path_or_env(config_dir, "DATABASE_PREPARE") do
+  nil ->
+    :ok
+
+  "named" ->
+    :ok
+
+  "unnamed" ->
+    config :plausible, Plausible.Repo, prepare: :unnamed
+
+  other ->
+    raise ArgumentError, "DATABASE_PREPARE=#{other} is not supported, use `named` or `unnamed`"
 end
 
 sentry_app_version = runtime_metadata[:version] || app_version
