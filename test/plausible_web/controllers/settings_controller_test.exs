@@ -1323,6 +1323,26 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert key.team_id == team.id
     end
 
+    test "does not store a client-supplied replacement key", %{conn: conn, user: user} do
+      new_site(owner: user)
+      conn = get(conn, ~p"/settings/api-keys/new")
+
+      assert [generated_key] =
+               conn
+               |> html_response(200)
+               |> find("#key-input")
+               |> LazyHTML.attribute("value")
+
+      post(conn, ~p"/settings/api-keys", %{
+        "api_key" => %{"name" => "Development", "key" => "foobar", "type" => "stats_api"}
+      })
+
+      stored_hash =
+        Repo.one(from key in Auth.ApiKey, where: key.user_id == ^user.id, select: key.key_hash)
+
+      assert stored_hash in [nil, Auth.ApiKey.do_hash(generated_key)]
+    end
+
     test "can create a Sites API key", %{conn: conn, user: user} do
       user
       |> subscribe_to_enterprise_plan(
