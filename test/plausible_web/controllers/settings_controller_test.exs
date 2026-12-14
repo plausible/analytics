@@ -4,7 +4,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
   use Plausible.Repo
 
   import Mox
-  import Phoenix.LiveViewTest, only: [live: 2]
 
   import Ecto.Query
 
@@ -751,7 +750,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
       |> Repo.update!()
 
-      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
+      html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
 
       assert text(html) =~ "API and MCP usage"
       assert text(html) =~ "Requests this hour 0 / 1,234"
