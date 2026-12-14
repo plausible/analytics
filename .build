@@ -7,6 +7,7 @@ ObanErrorReporter.html
 Plausible.Annotations.Annotation.html
 Plausible.Annotations.html
 Plausible.ApiRequestLog.Entry.html
+Plausible.ApiRequestLog.HourlyUsage.html
 Plausible.ApiRequestLog.html
 Plausible.AssertMatches.html
 Plausible.AsyncInsertRepo.html
@@ -657,8 +658,8 @@ dist/lato-latin-ext-300-normal-VPGGJKJL.woff2
 dist/lato-latin-ext-400-normal-N27NCBWW.woff2
 dist/lato-latin-ext-700-normal-Q2L5DVMW.woff2
 dist/remixicon-NKANDIL5.woff2
-dist/search_data-115F11A6.js
-dist/sidebar_items-D1DBA407.js
+dist/search_data-ED7D9077.js
+dist/sidebar_items-DEB5C3BF.js
 index.html
 readme.html
 search.html
