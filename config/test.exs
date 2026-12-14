@@ -14,6 +14,8 @@ config :plausible, Plausible.ClickhouseRepo,
   loggers: [Ecto.LogEntry],
   pool_size: 15
 
+config :plausible, Plausible.IngestRepo, raise_on_flush_error: true
+
 config :plausible, Plausible.Mailer, adapter: Bamboo.TestAdapter
 
 config :plausible,

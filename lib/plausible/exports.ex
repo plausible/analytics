@@ -194,8 +194,8 @@ defmodule Plausible.Exports do
         from e in "events_v2",
           where: [site_id: ^site_id],
           select: [
-            fragment("toDate(min(?),?)", e.timestamp, ^timezone),
-            fragment("toDate(max(?),?)", e.timestamp, ^timezone)
+            fragment("COALESCE(to_timezone(min(?), ?)::date, '1970-01-01')", e.timestamp, ^timezone),
+            fragment("COALESCE(to_timezone(max(?), ?)::date, '1970-01-01')", e.timestamp, ^timezone)
           ]
       )
 
@@ -256,14 +256,20 @@ defmodule Plausible.Exports do
     end
   end
 
-  defp export_filter(site_id, date_range) do
+  # Postgres cannot filter on the `date` SELECT alias like ClickHouse, so the
+  # date range is turned into a UTC `timestamp` range (which can use indexes).
+  defp export_filter(site_id, timezone, date_range) do
     filter = dynamic([t], t.site_id == ^site_id)
 
     if date_range do
+      first = NaiveDateTime.new!(date_range.first, ~T[00:00:00])
+      last = NaiveDateTime.new!(Date.add(date_range.last, 1), ~T[00:00:00])
+
       dynamic(
+        [t],
         ^filter and
-          selected_as(:date) >= ^date_range.first and
-          selected_as(:date) <= ^date_range.last
+          t.timestamp >= fragment("from_timezone(?, ?)", ^first, ^timezone) and
+          t.timestamp < fragment("from_timezone(?, ?)", ^last, ^timezone)
       )
     else
       filter
@@ -273,7 +279,7 @@ defmodule Plausible.Exports do
   defmacrop date(timestamp, timezone) do
     quote do
       selected_as(
-        fragment("toDate(?,?)", unquote(timestamp), unquote(timezone)),
+        fragment("to_timezone(?, ?)::date", unquote(timestamp), unquote(timezone)),
         :date
       )
     end
@@ -282,7 +288,9 @@ defmodule Plausible.Exports do
   defmacrop visit_duration(t) do
     quote do
       selected_as(
-        scale_sample(fragment("greatest(sum(?*?),0)", unquote(t).sign, unquote(t).duration)),
+        scale_sample(
+          fragment("COALESCE(greatest(sum(?*?),0),0)", unquote(t).sign, unquote(t).duration)
+        ),
         :visit_duration
       )
     end
@@ -291,7 +299,7 @@ defmodule Plausible.Exports do
   defmacrop visitors(t) do
     quote do
       selected_as(
-        scale_sample(fragment("uniq(?)", unquote(t).user_id)),
+        scale_sample(fragment("count(DISTINCT ?)", unquote(t).user_id)),
         :visitors
       )
     end
@@ -300,7 +308,7 @@ defmodule Plausible.Exports do
   defmacrop visits(t) do
     quote do
       selected_as(
-        scale_sample(fragment("greatest(sum(?),0)", unquote(t).sign)),
+        scale_sample(fragment("COALESCE(greatest(sum(?),0),0)", unquote(t).sign)),
         :visits
       )
     end
@@ -311,7 +319,7 @@ defmodule Plausible.Exports do
       selected_as(
         scale_sample(
           fragment(
-            "greatest(sum(?*?),0)",
+            "COALESCE(greatest(sum(?*?),0),0)",
             unquote(t).sign,
             unquote(t).is_bounce
           )
@@ -326,7 +334,7 @@ defmodule Plausible.Exports do
       selected_as(
         scale_sample(
           fragment(
-            "greatest(sum(?*?),0)",
+            "COALESCE(greatest(sum(?*?),0),0)",
             unquote(t).sign,
             unquote(t).pageviews
           )
@@ -339,7 +347,7 @@ defmodule Plausible.Exports do
   defp export_visitors_q(site, timezone, date_range) do
     visitors_sessions_q =
       from s in sampled("sessions_v2"),
-        where: ^export_filter(site.id, date_range),
+        where: ^export_filter(site.id, timezone, date_range),
         group_by: selected_as(:date),
         select: %{
           date: date(s.timestamp, ^timezone),
@@ -351,13 +359,13 @@ defmodule Plausible.Exports do
 
     visitors_events_q =
       from e in sampled("events_v2"),
-        where: ^export_filter(site.id, date_range),
+        where: ^export_filter(site.id, timezone, date_range),
         group_by: selected_as(:date),
         select: %{
           date: date(e.timestamp, ^timezone),
           pageviews:
             selected_as(
-              scale_sample(fragment("countIf(?='pageview')", e.name)),
+              scale_sample(fragment("count(*) FILTER (WHERE ?='pageview')", e.name)),
               :pageviews
             )
         }
@@ -373,17 +381,17 @@ defmodule Plausible.Exports do
       order_by: selected_as(:date),
       select: [
         selected_as(fragment("greatest(?,?)", s.date, e.date), :date),
-        s.visitors,
-        e.pageviews,
-        s.bounces,
-        s.visits,
-        s.visit_duration
+        selected_as(fragment("COALESCE(?, 0)", s.visitors), :visitors),
+        selected_as(fragment("COALESCE(?, 0)", e.pageviews), :pageviews),
+        selected_as(fragment("COALESCE(?, 0)", s.bounces), :bounces),
+        selected_as(fragment("COALESCE(?, 0)", s.visits), :visits),
+        selected_as(fragment("COALESCE(?, 0)", s.visit_duration), :visit_duration)
       ]
   end
 
   defp export_sources_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [
         selected_as(:date),
         selected_as(:source),
@@ -397,7 +405,9 @@ defmodule Plausible.Exports do
       order_by: selected_as(:date),
       select: [
         date(s.timestamp, ^timezone),
-        selected_as(s.referrer_source, :source),
+        # `source` is also a column of sessions_v2 (= referrer_source); selecting
+        # it keeps GROUP BY "source" valid in Postgres.
+        selected_as(s.source, :source),
         s.referrer,
         s.utm_source,
         s.utm_medium,
@@ -415,7 +425,7 @@ defmodule Plausible.Exports do
   defp export_pages_q(site, timezone, date_range) do
     base_q =
       from(e in sampled("events_v2"),
-        where: ^export_filter(site.id, date_range),
+        where: ^export_filter(site.id, timezone, date_range),
         where: [name: "pageview"],
         group_by: [selected_as(:date), selected_as(:page)],
         order_by: selected_as(:date)
@@ -423,7 +433,7 @@ defmodule Plausible.Exports do
 
     max_scroll_depth_per_session_q =
       from(e in "events_v2",
-        where: ^export_filter(site.id, date_range),
+        where: ^export_filter(site.id, timezone, date_range),
         where: e.name == "engagement" and e.scroll_depth <= 100,
         select: %{
           date: date(e.timestamp, ^timezone),
@@ -436,33 +446,40 @@ defmodule Plausible.Exports do
 
     scroll_depth_q =
       from(p in subquery(max_scroll_depth_per_session_q),
+        # Not named `date`/`page`: Postgres would resolve GROUP BY "date" in
+        # the joined query below to these columns instead of the SELECT alias.
         select: %{
-          date: p.date,
-          page: p.page,
+          sd_date: p.date,
+          sd_page: p.page,
           total_scroll_depth: fragment("sum(?)", p.max_scroll_depth),
-          total_scroll_depth_visits: fragment("uniq(?)", p.session_id)
+          total_scroll_depth_visits: fragment("count(DISTINCT ?)", p.session_id)
         },
         group_by: [:date, :page]
       )
 
     from(e in base_q,
       left_join: s in subquery(scroll_depth_q),
-      on: s.date == selected_as(:date) and s.page == selected_as(:page),
+      on:
+        s.sd_date == fragment("to_timezone(?, ?)::date", e.timestamp, ^timezone) and
+          s.sd_page == e.pathname,
       select: %{
         date: date(e.timestamp, ^timezone),
-        hostname: selected_as(fragment("any(?)", e.hostname), :hostname),
+        hostname: selected_as(fragment("any_value(?)", e.hostname), :hostname),
         page: selected_as(e.pathname, :page),
         visits:
           selected_as(
-            scale_sample(fragment("uniq(?)", e.session_id)),
+            scale_sample(fragment("count(DISTINCT ?)", e.session_id)),
             :visits
           ),
         visitors: visitors(e),
-        pageviews: selected_as(scale_sample(fragment("count()")), :pageviews),
+        pageviews: selected_as(scale_sample(fragment("count(*)")), :pageviews),
         total_scroll_depth:
-          selected_as(fragment("any(?)", s.total_scroll_depth), :total_scroll_depth),
+          selected_as(fragment("COALESCE(any_value(?), 0)", s.total_scroll_depth), :total_scroll_depth),
         total_scroll_depth_visits:
-          selected_as(fragment("any(?)", s.total_scroll_depth_visits), :total_scroll_depth_visits)
+          selected_as(
+            fragment("COALESCE(any_value(?), 0)", s.total_scroll_depth_visits),
+            :total_scroll_depth_visits
+          )
       }
     )
     |> add_time_on_page_columns(site.id, timezone, date_range)
@@ -476,32 +493,42 @@ defmodule Plausible.Exports do
 
       engagements_q =
         from(e in sampled("events_v2"),
-          where: ^export_filter(site_id, date_range),
+          where: ^export_filter(site_id, timezone, date_range),
           where: e.name == "engagement",
-          group_by: [selected_as(:date), selected_as(:page)],
-          order_by: selected_as(:date),
+          # Not named `date`/`page`: Postgres would resolve GROUP BY "date" in
+          # the joined query to these columns instead of the SELECT alias.
+          group_by: [selected_as(:tp_date), selected_as(:tp_page)],
           select: %{
-            date: date(e.timestamp, ^timezone),
-            page: selected_as(e.pathname, :page),
+            tp_date:
+              selected_as(fragment("to_timezone(?, ?)::date", e.timestamp, ^timezone), :tp_date),
+            tp_page: selected_as(e.pathname, :tp_page),
             total_time_on_page:
               fragment(
-                "toUInt64(round(sumIf(?, ? >= ?) / 1000))",
+                "COALESCE(round((sum(?) FILTER (WHERE ? >= ?))::float8 / 1000), 0)::bigint",
                 e.engagement_time,
                 e.timestamp,
                 ^cutoff
               ),
             total_time_on_page_visits:
-              fragment("uniqIf(?, ? >= ?)", e.session_id, e.timestamp, ^cutoff)
+              fragment(
+                "count(DISTINCT ?) FILTER (WHERE ? >= ?)",
+                e.session_id,
+                e.timestamp,
+                ^cutoff
+              )
           }
         )
 
       q
-      |> join(:left, [], s in subquery(engagements_q),
-        on: s.date == selected_as(:date) and s.page == selected_as(:page)
+      |> join(:left, [e], s in subquery(engagements_q),
+        on:
+          s.tp_date == fragment("to_timezone(?, ?)::date", e.timestamp, ^timezone) and
+            s.tp_page == e.pathname
       )
       |> select_merge_as([..., s], %{
-        total_time_on_page: fragment("any(?)", s.total_time_on_page),
-        total_time_on_page_visits: fragment("any(?)", s.total_time_on_page_visits)
+        total_time_on_page: fragment("COALESCE(any_value(?), 0)", s.total_time_on_page),
+        total_time_on_page_visits:
+          fragment("COALESCE(any_value(?), 0)", s.total_time_on_page_visits)
       })
     else
       q
@@ -510,7 +537,7 @@ defmodule Plausible.Exports do
 
   defp export_entry_pages_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [selected_as(:date), s.entry_page],
       order_by: selected_as(:date),
       select: [
@@ -529,7 +556,7 @@ defmodule Plausible.Exports do
 
   defp export_exit_pages_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [selected_as(:date), s.exit_page],
       order_by: selected_as(:date),
       select: [
@@ -548,7 +575,7 @@ defmodule Plausible.Exports do
 
   defp export_custom_events_q(site, timezone, date_range) do
     from e in sampled("events_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       where: e.name != "pageview",
       group_by: [
         selected_as(:date),
@@ -562,7 +589,7 @@ defmodule Plausible.Exports do
         e.name,
         selected_as(
           fragment(
-            "if(? in ?, ?, '')",
+            "CASE WHEN ? = ANY(?) THEN ? ELSE '' END",
             e.name,
             ^Plausible.Goals.SystemGoals.goals_with_url(),
             get_by_key(e, :meta, "url")
@@ -571,7 +598,7 @@ defmodule Plausible.Exports do
         ),
         selected_as(
           fragment(
-            "if(? in ?, ?, '')",
+            "CASE WHEN ? = ANY(?) THEN ? ELSE '' END",
             e.name,
             ^Plausible.Goals.SystemGoals.goals_with_path(),
             get_by_key(e, :meta, "path")
@@ -579,17 +606,21 @@ defmodule Plausible.Exports do
           :path
         ),
         visitors(e),
-        selected_as(scale_sample(fragment("count()")), :events)
+        selected_as(scale_sample(fragment("count(*)")), :events)
       ]
   end
 
   defp export_custom_props_q(site, timezone, date_range) do
     query =
       from e in sampled("events_v2"),
-        join: pv in fragment("arrayZip(`meta.key`, `meta.value`)"),
+        inner_lateral_join:
+          pv in fragment(
+            "SELECT * FROM unnest(?, ?) AS pv(property, value)",
+            field(e, :"meta.key"),
+            field(e, :"meta.value")
+          ),
         on: true,
-        hints: "ARRAY",
-        where: ^export_filter(site.id, date_range),
+        where: ^export_filter(site.id, timezone, date_range),
         group_by: [
           selected_as(:date),
           selected_as(:property),
@@ -598,23 +629,23 @@ defmodule Plausible.Exports do
         order_by: selected_as(:date),
         select: [
           date(e.timestamp, ^timezone),
-          selected_as(fragment("tupleElement(?, 1)", pv), :property),
-          selected_as(fragment("tupleElement(?, 2)", pv), :value),
+          selected_as(pv.property, :property),
+          selected_as(pv.value, :value),
           visitors(e),
-          selected_as(scale_sample(fragment("count()")), :events)
+          selected_as(scale_sample(fragment("count(*)")), :events)
         ]
 
     if Plausible.Billing.Feature.Props.enabled?(site) do
       query
     else
-      where(query, [], selected_as(:property) in ^Plausible.Props.internal_keys())
+      where(query, [_e, pv], pv.property in ^Plausible.Props.internal_keys())
     end
   end
 
   defp export_locations_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
-      where: s.country_code != "\0\0" and s.country_code != "ZZ",
+      where: ^export_filter(site.id, timezone, date_range),
+      where: s.country_code != "" and s.country_code != "ZZ",
       group_by: [selected_as(:date), s.country_code, s.subdivision1_code, s.city_geoname_id],
       order_by: selected_as(:date),
       select: [
@@ -632,7 +663,7 @@ defmodule Plausible.Exports do
 
   defp export_devices_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [selected_as(:date), s.screen_size],
       order_by: selected_as(:date),
       select: [
@@ -648,7 +679,7 @@ defmodule Plausible.Exports do
 
   defp export_browsers_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [selected_as(:date), s.browser, s.browser_version],
       order_by: selected_as(:date),
       select: [
@@ -665,7 +696,7 @@ defmodule Plausible.Exports do
 
   defp export_operating_systems_q(site, timezone, date_range) do
     from s in sampled("sessions_v2"),
-      where: ^export_filter(site.id, date_range),
+      where: ^export_filter(site.id, timezone, date_range),
       group_by: [selected_as(:date), s.operating_system, s.operating_system_version],
       order_by: selected_as(:date),
       select: [
@@ -683,33 +714,66 @@ defmodule Plausible.Exports do
   @doc """
   Creates a streamable Zip archive from the provided (named) Ecto queries.
 
+  Each query becomes a CSV file with a header row (like ClickHouse's
+  `CSVWithNames`). The returned stream must be consumed inside a transaction
+  of `repo`, as Postgres streams rows through a cursor.
+
   Example usage:
 
-      {:ok, pool} = Ch.start_link(pool_size: 1)
-
-      DBConnection.run(pool, fn conn ->
-        conn
-        |> stream_archive(export_queries(site), format: "CSVWithNames")
+      Plausible.ClickhouseRepo.transaction(fn ->
+        Plausible.ClickhouseRepo
+        |> stream_archive(export_queries(site))
         |> Stream.into(File.stream!("export.zip"))
         |> Stream.run()
-      end)
+      end, timeout: :infinity)
 
   """
-  @spec stream_archive(DBConnection.t(), %{String.t() => Ecto.Query.t()}, [Ch.query_option()]) ::
+  @spec stream_archive(Ecto.Repo.t(), %{String.t() => Ecto.Query.t()}, Keyword.t()) ::
           Enumerable.t()
-  def stream_archive(conn, named_queries, opts \\ []) do
+  def stream_archive(repo, named_queries, opts \\ []) do
     entries =
       Enum.map(named_queries, fn {name, query} ->
-        {sql, params} = Plausible.ClickhouseRepo.to_sql(:all, query)
+        {sql, params} = repo.to_sql(:all, query)
 
         datastream =
-          conn
-          |> Ch.stream(sql, params, opts)
-          |> Stream.map(fn %Ch.Result{data: data} -> data end)
+          repo
+          |> Ecto.Adapters.SQL.stream(sql, params, Keyword.put_new(opts, :max_rows, 5_000))
+          |> Stream.transform(false, fn %{columns: columns, rows: rows}, header_sent? ->
+            csv = Enum.map(rows, &csv_row/1)
+
+            if header_sent? do
+              {[csv], true}
+            else
+              {[csv_row(columns), csv], true}
+            end
+          end)
 
         Zstream.entry(name, datastream, coder: Zstream.Coder.Stored)
       end)
 
     Zstream.zip(entries)
   end
+
+  # Same layout as ClickHouse's `CSVWithNames`: strings and dates are quoted,
+  # numbers are not.
+  defp csv_row(row), do: [Enum.map_intersperse(row, ?,, &csv_value/1), ?\n]
+
+  defp csv_value(nil), do: "\\N"
+  defp csv_value(value) when is_binary(value), do: quote_csv(value)
+  defp csv_value(value) when is_integer(value), do: Integer.to_string(value)
+
+  defp csv_value(value) when is_float(value) do
+    if value == Float.round(value) and abs(value) < 1.0e15 do
+      value |> trunc() |> Integer.to_string()
+    else
+      :erlang.float_to_binary(value, [:short])
+    end
+  end
+
+  defp csv_value(%Date{} = value), do: quote_csv(Date.to_iso8601(value))
+  defp csv_value(%NaiveDateTime{} = value), do: quote_csv(NaiveDateTime.to_string(value))
+  defp csv_value(%Decimal{} = value), do: Decimal.to_string(value, :normal)
+  defp csv_value(value), do: value |> to_string() |> quote_csv()
+
+  defp quote_csv(value), do: [?", String.replace(value, "\"", "\"\""), ?"]
 end

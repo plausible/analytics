@@ -70,26 +70,23 @@ defmodule Plausible.ExportsTest do
   describe "stream_archive/3" do
     @describetag :tmp_dir
 
-    setup do
-      config = Keyword.replace!(Plausible.ClickhouseRepo.config(), :pool_size, 1)
-      {:ok, ch: start_supervised!({Ch, config})}
-    end
-
-    test "creates zip archive", %{ch: ch, tmp_dir: tmp_dir} do
+    test "creates zip archive", %{tmp_dir: tmp_dir} do
       queries = %{
-        "1.csv" => from(n in fragment("numbers(3)"), select: n.number),
+        "1.csv" =>
+          from(n in fragment("SELECT generate_series(0, 2) AS number"), select: n.number),
         "2.csv" =>
-          from(n in fragment("numbers(3)"),
+          from(n in fragment("SELECT generate_series(0, 2) AS number"),
             select: [n.number, selected_as(n.number + n.number, :double)]
           )
       }
 
-      DBConnection.run(ch, fn conn ->
-        conn
-        |> Plausible.Exports.stream_archive(queries, format: "CSVWithNames")
-        |> Stream.into(File.stream!(Path.join(tmp_dir, "numbers.zip")))
-        |> Stream.run()
-      end)
+      {:ok, :ok} =
+        Plausible.ClickhouseRepo.transaction(fn ->
+          Plausible.ClickhouseRepo
+          |> Plausible.Exports.stream_archive(queries)
+          |> Stream.into(File.stream!(Path.join(tmp_dir, "numbers.zip")))
+          |> Stream.run()
+        end)
 
       assert {:ok, files} =
                :zip.unzip(to_charlist(Path.join(tmp_dir, "numbers.zip")),
@@ -127,16 +124,17 @@ defmodule Plausible.ExportsTest do
                )
     end
 
-    test "stops on error", %{ch: ch, tmp_dir: tmp_dir} do
+    test "stops on error", %{tmp_dir: tmp_dir} do
       queries = %{
-        "1.csv" => from(n in fragment("numbers(1000)"), select: n.number),
+        "1.csv" =>
+          from(n in fragment("SELECT generate_series(0, 999) AS number"), select: n.number),
         "2.csv" => from(n in "no_such_table", select: n.number)
       }
 
-      assert_raise Ch.Error, ~r/UNKNOWN_TABLE/, fn ->
-        DBConnection.run(ch, fn conn ->
-          conn
-          |> Plausible.Exports.stream_archive(queries, format: "CSVWithNames")
+      assert_raise Postgrex.Error, ~r/undefined_table/, fn ->
+        Plausible.ClickhouseRepo.transaction(fn ->
+          Plausible.ClickhouseRepo
+          |> Plausible.Exports.stream_archive(queries)
           |> Stream.into(File.stream!(Path.join(tmp_dir, "failed.zip")))
           |> Stream.run()
         end)

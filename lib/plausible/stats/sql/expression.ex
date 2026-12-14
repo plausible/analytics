@@ -22,19 +22,33 @@ defmodule Plausible.Stats.SQL.Expression do
     quote do
       select_merge_as(unquote(q), [t], %{
         unquote(key) =>
-          fragment("if(empty(?), ?, ?)", unquote(expr), unquote(empty_value), unquote(expr))
+          fragment(
+            "CASE WHEN empty(?) THEN ? ELSE ? END",
+            unquote(expr),
+            unquote(empty_value),
+            unquote(expr)
+          )
       })
     end
   end
 
+  # Postgres version of ClickHouse's `timeSlots(start, duration, size)`: one row
+  # per `size`-second slot (aligned to the unix epoch) that the session overlaps.
   defmacrop time_slots(query, period_in_seconds) do
     quote do
       fragment(
-        "timeSlots(toTimeZone(?, ?), toUInt32(timeDiff(?, ?)), toUInt32(?))",
+        """
+        SELECT generate_series(
+          date_bin(make_interval(secs => ?), to_timezone(?, ?), timestamp '1970-01-01'),
+          to_timezone(?, ?),
+          make_interval(secs => ?)
+        ) AS time_slot
+        """,
+        ^unquote(period_in_seconds),
         s.start,
         ^unquote(query).timezone,
-        s.start,
         s.timestamp,
+        ^unquote(query).timezone,
         ^unquote(period_in_seconds)
       )
     end
@@ -42,7 +56,8 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def select_dimension(q, key, "time:month", _table, query) do
     select_merge_as(q, [t], %{
-      key => fragment("toStartOfMonth(toTimeZone(?, ?))", t.timestamp, ^query.timezone)
+      key =>
+        fragment("date_trunc('month', to_timezone(?, ?))::date", t.timestamp, ^query.timezone)
     })
   end
 
@@ -60,7 +75,7 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def select_dimension(q, key, "time:day", _table, query) do
     select_merge_as(q, [t], %{
-      key => fragment("toDate(toTimeZone(?, ?))", t.timestamp, ^query.timezone)
+      key => fragment("to_timezone(?, ?)::date", t.timestamp, ^query.timezone)
     })
   end
 
@@ -70,19 +85,18 @@ defmodule Plausible.Stats.SQL.Expression do
     #   to work, we divide time into 15-minute buckets and later combine these
     #   via toStartOfHour
     q
-    |> join(:inner, [s], time_slot in time_slots(query, 15 * 60),
+    |> join(:inner_lateral, [s], time_slot in time_slots(query, 15 * 60),
       as: :time_slot,
-      hints: "ARRAY",
       on: true
     )
     |> select_merge_as([s, time_slot: time_slot], %{
-      key => fragment("toStartOfHour(?)", time_slot)
+      key => fragment("date_trunc('hour', ?)", time_slot.time_slot)
     })
   end
 
   def select_dimension(q, key, "time:hour", _table, query) do
     select_merge_as(q, [t], %{
-      key => fragment("toStartOfHour(toTimeZone(?, ?))", t.timestamp, ^query.timezone)
+      key => fragment("date_trunc('hour', to_timezone(?, ?))", t.timestamp, ^query.timezone)
     })
   end
 
@@ -90,20 +104,19 @@ defmodule Plausible.Stats.SQL.Expression do
   def select_dimension(q, key, "time:minute", :sessions, query)
       when query.smear_session_metrics do
     q
-    |> join(:inner, [s], time_slot in time_slots(query, 60),
+    |> join(:inner_lateral, [s], time_slot in time_slots(query, 60),
       as: :time_slot,
-      hints: "ARRAY",
       on: true
     )
     |> select_merge_as([s, time_slot: time_slot], %{
-      key => fragment("?", time_slot)
+      key => fragment("?", time_slot.time_slot)
     })
   end
 
   # :NOTE: This is not exposed in Query APIv2
   def select_dimension(q, key, "time:minute", _table, query) do
     select_merge_as(q, [t], %{
-      key => fragment("toStartOfMinute(toTimeZone(?, ?))", t.timestamp, ^query.timezone)
+      key => fragment("date_trunc('minute', to_timezone(?, ?))", t.timestamp, ^query.timezone)
     })
   end
 
@@ -120,7 +133,7 @@ defmodule Plausible.Stats.SQL.Expression do
     select_merge_as(q, [t], %{
       key =>
         fragment(
-          "if(not empty(?), ?, '(none)')",
+          "CASE WHEN NOT empty(?) THEN ? ELSE '(none)' END",
           get_by_key(t, :meta, ^property_name),
           get_by_key(t, :meta, ^property_name)
         )
@@ -192,13 +205,13 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def select_dimension_internal(q, "visit:entry_page") do
     select_merge_as(q, [t], %{
-      entry_page: fragment("any(?)", field(t, :entry_page))
+      entry_page: fragment("any_value(?)", field(t, :entry_page))
     })
   end
 
   def select_dimension_internal(q, "visit:entry_page_hostname") do
     select_merge_as(q, [t], %{
-      entry_page_hostname: fragment("any(?)", field(t, :entry_page_hostname))
+      entry_page_hostname: fragment("any_value(?)", field(t, :entry_page_hostname))
     })
   end
 
@@ -206,14 +219,23 @@ defmodule Plausible.Stats.SQL.Expression do
     # As exit page changes with every pageview event over the lifetime
     # of a session, only the most recent value must be considered.
     select_merge_as(q, [t], %{
-      exit_page: fragment("argMax(?, ?)", field(t, :exit_page), field(t, :events))
+      exit_page:
+        fragment(
+          "(array_agg(? ORDER BY ? DESC))[1]",
+          field(t, :exit_page),
+          field(t, :events)
+        )
     })
   end
 
   def select_dimension_internal(q, "visit:exit_page_hostname") do
     select_merge_as(q, [t], %{
       exit_page_hostname:
-        fragment("argMax(?, ?)", field(t, :exit_page_hostname), field(t, :events))
+        fragment(
+          "(array_agg(? ORDER BY ? DESC))[1]",
+          field(t, :exit_page_hostname),
+          field(t, :events)
+        )
     })
   end
 
@@ -235,25 +257,25 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def event_metric(:pageviews, _query) do
     wrap_alias([e], %{
-      pageviews: scale_sample(fragment("countIf(? = 'pageview')", e.name))
+      pageviews: scale_sample(fragment("count(*) FILTER (WHERE ? = 'pageview')", e.name))
     })
   end
 
   def event_metric(:events, _query) do
     wrap_alias([e], %{
-      events: scale_sample(fragment("countIf(? != 'engagement')", e.name))
+      events: scale_sample(fragment("count(*) FILTER (WHERE ? != 'engagement')", e.name))
     })
   end
 
   def event_metric(:visitors, _query) do
     wrap_alias([e], %{
-      visitors: scale_sample(fragment("uniq(?)", e.user_id))
+      visitors: scale_sample(fragment("count(DISTINCT ?)", e.user_id))
     })
   end
 
   def event_metric(:visits, _query) do
     wrap_alias([e], %{
-      visits: scale_sample(fragment("uniq(?)", e.session_id))
+      visits: scale_sample(fragment("count(DISTINCT ?)", e.session_id))
     })
   end
 
@@ -263,7 +285,7 @@ defmodule Plausible.Stats.SQL.Expression do
         [e],
         %{
           total_revenue:
-            fragment("toDecimal64(sum(?) * any(_sample_factor), 3)", e.revenue_reporting_amount)
+            fragment("round(sum(?), 3)", e.revenue_reporting_amount)
         }
       )
     end
@@ -272,7 +294,7 @@ defmodule Plausible.Stats.SQL.Expression do
       wrap_alias(
         [e],
         %{
-          average_revenue: fragment("toDecimal64(avg(?), 3)", e.revenue_reporting_amount)
+          average_revenue: fragment("round(avg(?), 3)", e.revenue_reporting_amount)
         }
       )
     end
@@ -280,8 +302,7 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def event_metric(:sample_percent, _query) do
     wrap_alias([], %{
-      sample_percent:
-        fragment("if(any(_sample_factor) > 1, round(100 / any(_sample_factor)), 100)")
+      sample_percent: fragment("100")
     })
   end
 
@@ -292,63 +313,61 @@ defmodule Plausible.Stats.SQL.Expression do
   def event_metric(:total_visitors, _query), do: %{}
 
   def event_metric(:time_on_page, query) do
-    selected =
+    {total_time_on_page, total_time_on_page_visits} =
       case query.time_on_page_data do
         %{include_new_metric: false} ->
-          wrap_alias(
-            [e],
-            %{
-              # :KLUDGE: We would like to but can't use constant 0 here as it leads to cyclic aliases if there's no other
-              # metrics selected other than time_on_page.
-              __internal_total_time_on_page: fragment("sumArray([0])"),
-              __internal_total_time_on_page_visits: fragment("sumArray([0])")
-            }
-          )
+          # An aggregate (not a constant), so that the query stays an aggregation
+          # even when time_on_page is the only metric.
+          {dynamic([e], fragment("(0 * count(*))")), dynamic([e], fragment("(0 * count(*))"))}
 
         %{include_new_metric: true, cutoff: nil} ->
-          wrap_alias(
-            [e],
-            %{
-              __internal_total_time_on_page: fragment("sum(?) / 1000", e.engagement_time),
-              __internal_total_time_on_page_visits:
-                fragment("uniqIf(?, ? = 'engagement')", e.session_id, e.name)
-            }
-          )
+          {
+            dynamic([e], fragment("COALESCE(sum(?), 0)::float8 / 1000", e.engagement_time)),
+            dynamic(
+              [e],
+              fragment("count(DISTINCT ?) FILTER (WHERE ? = 'engagement')", e.session_id, e.name)
+            )
+          }
 
         %{include_new_metric: true, cutoff: cutoff} ->
-          wrap_alias(
-            [e],
-            %{
-              __internal_total_time_on_page:
-                fragment(
-                  "sumIf(?, ? >= ?) / 1000",
-                  e.engagement_time,
-                  e.timestamp,
-                  ^cutoff
-                ),
-              __internal_total_time_on_page_visits:
-                fragment(
-                  "uniqIf(?, ? = 'engagement' and ? >= ?)",
-                  e.session_id,
-                  e.name,
-                  e.timestamp,
-                  ^cutoff
-                )
-            }
-          )
+          {
+            dynamic(
+              [e],
+              fragment(
+                "COALESCE(sum(?) FILTER (WHERE ? >= ?), 0)::float8 / 1000",
+                e.engagement_time,
+                e.timestamp,
+                ^cutoff
+              )
+            ),
+            dynamic(
+              [e],
+              fragment(
+                "count(DISTINCT ?) FILTER (WHERE ? = 'engagement' and ? >= ?)",
+                e.session_id,
+                e.name,
+                e.timestamp,
+                ^cutoff
+              )
+            )
+          }
       end
+
+    selected =
+      wrap_alias([e], %{
+        __internal_total_time_on_page: ^total_time_on_page,
+        __internal_total_time_on_page_visits: ^total_time_on_page_visits
+      })
 
     if query.time_on_page_data.include_legacy_metric do
       selected
     else
+      # Postgres cannot refer to other SELECT aliases, so the aggregates are
+      # repeated (the planner computes identical aggregates only once).
       Map.merge(
         selected,
         wrap_alias([e], %{
-          time_on_page:
-            time_on_page(
-              selected_as(:__internal_total_time_on_page),
-              selected_as(:__internal_total_time_on_page_visits)
-            )
+          time_on_page: time_on_page(^total_time_on_page, ^total_time_on_page_visits)
         })
       )
     end
@@ -367,23 +386,23 @@ defmodule Plausible.Stats.SQL.Expression do
           # :TRICKY: Before PR #4493, we could have sessions where `sum(is_bounce * sign)`
           # is negative, leading to an underflow and >100% bounce rate. This works around
           # that issue.
-          "toUInt32(greatest(ifNotFinite(round(sumIf(is_bounce * sign, ?) / sumIf(sign, ?) * 100), 0), 0))",
+          "COALESCE(greatest(round((sum(is_bounce * sign) FILTER (WHERE ?))::float8 / NULLIF(sum(sign) FILTER (WHERE ?), 0) * 100), 0), 0)::bigint",
           ^condition,
           ^condition
         ),
-      __internal_visits: fragment("toUInt32(greatest(sum(sign), 0))")
+      __internal_visits: fragment("COALESCE(greatest(sum(sign), 0), 0)::bigint")
     })
   end
 
   def session_metric(:exit_rate, _query) do
     wrap_alias([s], %{
-      __internal_visits: fragment("toUInt32(greatest(sum(sign), 0))")
+      __internal_visits: fragment("COALESCE(greatest(sum(sign), 0), 0)::bigint")
     })
   end
 
   def session_metric(:visits, query) when query.smear_session_metrics do
     wrap_alias([s], %{
-      visits: scale_sample(fragment("uniq(?)", s.session_id))
+      visits: scale_sample(fragment("count(DISTINCT ?)", s.session_id))
     })
   end
 
@@ -407,15 +426,17 @@ defmodule Plausible.Stats.SQL.Expression do
 
   def session_metric(:visitors, _query) do
     wrap_alias([s], %{
-      visitors: scale_sample(fragment("uniq(?)", s.user_id))
+      visitors: scale_sample(fragment("count(DISTINCT ?)", s.user_id))
     })
   end
 
   def session_metric(:visit_duration, _query) do
     wrap_alias([], %{
       visit_duration:
-        fragment("toUInt32(greatest(ifNotFinite(round(sum(duration * sign) / sum(sign)), 0), 0))"),
-      __internal_visits: fragment("toUInt32(greatest(sum(sign), 0))")
+        fragment(
+          "COALESCE(greatest(round(sum(duration * sign)::float8 / NULLIF(sum(sign), 0)), 0), 0)::bigint"
+        ),
+      __internal_visits: fragment("COALESCE(greatest(sum(sign), 0), 0)::bigint")
     })
   end
 
@@ -423,19 +444,18 @@ defmodule Plausible.Stats.SQL.Expression do
     wrap_alias([s], %{
       views_per_visit:
         fragment(
-          "greatest(ifNotFinite(round(sum(? * ?) / sum(?), 2), 0), 0)",
+          "COALESCE(greatest(round(sum(? * ?)::numeric / NULLIF(sum(?), 0), 2), 0), 0)::float8",
           s.sign,
           s.pageviews,
           s.sign
         ),
-      __internal_visits: fragment("toUInt32(greatest(sum(sign), 0))")
+      __internal_visits: fragment("COALESCE(greatest(sum(sign), 0), 0)::bigint")
     })
   end
 
   def session_metric(:sample_percent, _query) do
     wrap_alias([], %{
-      sample_percent:
-        fragment("if(any(_sample_factor) > 1, round(100 / any(_sample_factor)), 100)")
+      sample_percent: fragment("100")
     })
   end
 
@@ -450,39 +470,40 @@ defmodule Plausible.Stats.SQL.Expression do
   3. Validating scroll depth is within threshold (for scroll goals)
   4. Ensuring all custom properties match (if any are defined on the goal)
 
-  Returns an array of goal indices that the event matches.
+  Returns one row (`goal`: the goal index) per goal the event matches. Used as
+  a lateral join source (upstream ARRAY JOINs a ClickHouse array instead).
   """
   defmacro event_goal_join(goal_join_data) do
     quote do
       fragment(
         """
-        arrayIntersect(
-          multiMatchAllIndices(?, ?),
-          arrayMap(
-            (expected_name, threshold, index, custom_props_keys, custom_props_values) -> if(
-              expected_name = ? and ? between threshold and 100 and
-              (empty(custom_props_keys) OR arrayAll((k, v) -> ?[indexOf(?, k)] = v, custom_props_keys, custom_props_values)),
-              index, -1
-            ),
-            ?,
-            ?,
-            ?,
-            ?,
-            ?
+        SELECT g.idx AS goal
+        FROM unnest(?, ?, ?, ?, ?) AS g(regex, expected_name, threshold, idx, props)
+        WHERE ? ~ g.regex
+          AND ? = g.expected_name
+          AND ? BETWEEN g.threshold AND 100
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_each_text(g.props) AS p
+            WHERE COALESCE((?)[array_position(?, p.key)], '') <> p.value
           )
-        )
         """,
-        e.pathname,
         type(^unquote(goal_join_data).page_regexes, {:array, :string}),
-        e.name,
-        e.scroll_depth,
-        field(e, :"meta.value"),
-        field(e, :"meta.key"),
         type(^unquote(goal_join_data).event_names_by_type, {:array, :string}),
         type(^unquote(goal_join_data).scroll_thresholds, {:array, :integer}),
         type(^unquote(goal_join_data).indices, {:array, :integer}),
-        type(^unquote(goal_join_data).custom_props_keys, {:array, {:array, :string}}),
-        type(^unquote(goal_join_data).custom_props_values, {:array, {:array, :string}})
+        type(
+          ^Enum.zip_with(
+            unquote(goal_join_data).custom_props_keys,
+            unquote(goal_join_data).custom_props_values,
+            fn keys, values -> keys |> Enum.zip(values) |> Map.new() end
+          ),
+          {:array, :map}
+        ),
+        e.pathname,
+        e.name,
+        e.scroll_depth,
+        field(e, :"meta.value"),
+        field(e, :"meta.key")
       )
     end
   end

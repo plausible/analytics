@@ -47,7 +47,7 @@ defmodule Plausible.Purge do
   """
   def delete_imported_stats!(%Plausible.Site{} = site) do
     Enum.each(Plausible.Imported.tables(), fn table ->
-      sql = "ALTER TABLE #{table} DELETE WHERE site_id = {$0:UInt64}"
+      sql = "DELETE FROM #{table} WHERE site_id = $1"
       Ecto.Adapters.SQL.query!(Plausible.ImportDeletionRepo, sql, [site.id])
     end)
 
@@ -69,7 +69,7 @@ defmodule Plausible.Purge do
 
   def delete_imported_stats!(%Plausible.Site{} = site, import_id) do
     Enum.each(Plausible.Imported.tables(), fn table ->
-      sql = "ALTER TABLE #{table} DELETE WHERE site_id = {$0:UInt64} AND import_id = {$1:UInt64}"
+      sql = "DELETE FROM #{table} WHERE site_id = $1 AND import_id = $2"
 
       Ecto.Adapters.SQL.query!(Plausible.ImportDeletionRepo, sql, [site.id, import_id])
     end)

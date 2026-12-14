@@ -99,7 +99,21 @@ defmodule Plausible.Imported.Buffer do
   @doc false
   def insert_all(table_name, records) do
     schema = table_schema(table_name)
-    Plausible.IngestRepo.insert_all(schema, records)
+
+    # Postgres limits a statement to 65535 parameters, so large buffers go in
+    # chunks. `nil`s are left out so the column defaults ('' / 0) apply, which
+    # is what ClickHouse stored for them.
+    records
+    |> Enum.map(fn record ->
+      record
+      |> then(&if(is_struct(&1), do: &1 |> Map.from_struct() |> Map.delete(:__meta__), else: Map.new(&1)))
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    end)
+    |> Enum.chunk_every(2_000)
+    |> Enum.reduce({0, nil}, fn chunk, {count, _} ->
+      {inserted, _} = Plausible.IngestRepo.insert_all(schema, chunk)
+      {count + inserted, nil}
+    end)
   end
 
   defp table_schema("imported_visitors"), do: Plausible.Imported.Visitor

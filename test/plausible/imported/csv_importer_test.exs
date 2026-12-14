@@ -589,15 +589,15 @@ defmodule Plausible.Imported.CSVImporterTest do
         NimbleCSV.RFC4180.dump_to_iodata([header | rows])
       end
 
-      Plausible.IngestRepo.query!([
-        "insert into events_v2 format CSVWithNames\n",
+      Plausible.TestUtils.ClickhouseDump.load!(
+        "events_v2",
         process_csv.("fixture/markosaric_com_events_v2_2024_04_01_2024_04_30_dump.csv")
-      ])
+      )
 
-      Plausible.IngestRepo.query!([
-        "insert into sessions_v2 format CSVWithNames\n",
+      Plausible.TestUtils.ClickhouseDump.load!(
+        "sessions_v2",
         process_csv.("fixture/markosaric_com_sessions_v2_2024_04_01_2024_04_30_dump.csv")
-      ])
+      )
 
       initial_context = %{
         user: user,

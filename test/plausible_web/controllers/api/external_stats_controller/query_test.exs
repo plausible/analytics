@@ -3754,7 +3754,9 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryTest do
         user_id: user_id
       )
 
-    # The session values are manually manipulated to trigger negative values for certain metrics
+    # The session values are manually manipulated to trigger negative values for certain metrics.
+    # Postgres-only fork: sessions are updated in place, so the write buffer drops
+    # cancelling (sign -1) rows and the original session stays intact.
     negative1 = %{session | pageviews: 0, events: session.events + 1, sign: -1}
     negative2 = %{session | pageviews: 0, events: session.events + 2, sign: -1}
 
@@ -3773,7 +3775,7 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryTest do
       })
 
     assert json_response(conn, 200)["results"] == [
-             %{"dimensions" => ["/"], "metrics" => [0, 0]}
+             %{"dimensions" => ["/"], "metrics" => [1, 0]}
            ]
 
     conn =
@@ -3787,7 +3789,7 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryTest do
       })
 
     assert json_response(conn, 200)["results"] == [
-             %{"dimensions" => [], "metrics" => [0]}
+             %{"dimensions" => [], "metrics" => [1]}
            ]
   end
 

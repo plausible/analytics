@@ -1,5 +1,16 @@
 # Plausible Analytics
 
+> **This is a Postgres-only fork of [Plausible Community Edition](https://github.com/plausible/analytics) v3.2.2.**
+> The application code is upstream CE, unchanged except where ClickHouse had to be swapped for PostgreSQL.
+> Stats (events, sessions, imported data) live in the same Postgres database as everything else, in
+> monthly-partitioned tables written with `COPY`. There is no ClickHouse service.
+> Not affiliated with or endorsed by Plausible Insights OÜ.
+>
+> **Self-hosting:** `cp .env.example .env`, fill it in, then `docker compose up -d`. The image
+> `ghcr.io/dallergy/plausible-rust:latest` is built for amd64 and arm64. Postgres 17 runs with settings
+> tuned for analytics (see `docker-compose.yml`). Upstream's [configuration docs](https://github.com/plausible/community-edition/wiki/configuration)
+> apply, except for the `CLICKHOUSE_*` variables.
+
 <p align="center">
   <a href="https://plausible.io/">
     <img src="https://raw.githubusercontent.com/plausible/docs/master/static/img/plausible-analytics-icon-top.png" width="140px" alt="Plausible Analytics" />
@@ -78,8 +89,8 @@ Our only source of funding is our premium, managed service for running Plausible
  
 ## Technology
 
-Plausible Analytics is a standard Elixir/Phoenix application backed by a PostgreSQL database for general data and a Clickhouse
-database for stats. On the frontend we use [TailwindCSS](https://tailwindcss.com/) for styling and React to make the dashboard interactive.
+Plausible Analytics is a standard Elixir/Phoenix application backed by a PostgreSQL database (upstream CE also uses
+ClickHouse for stats; this fork keeps stats in PostgreSQL too). On the frontend we use [TailwindCSS](https://tailwindcss.com/) for styling and React to make the dashboard interactive.
 
 ## Contributors
 

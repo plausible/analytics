@@ -1,10 +1,6 @@
 defmodule Plausible.Ingestion.AcquisitionTest do
   use Plausible.DataCase
 
-  setup_all do
-    Plausible.DataMigration.AcquisitionChannel.run(quiet: true)
-  end
-
   @static_tests [
     %{expected: "Direct"},
     %{utm_campaign: "cross-network", expected: "Cross-network"},
@@ -116,7 +112,7 @@ defmodule Plausible.Ingestion.AcquisitionTest do
     @tag test_data: test_data
     test "static test #{index} - #{Jason.encode!(test_data)}", %{test_data: test_data} do
       assert reference_channel(test_data) == test_data.expected
-      assert clickhouse_channel(test_data) == test_data.expected
+      assert stored_channel(test_data) == test_data.expected
     end
   end
 
@@ -130,19 +126,14 @@ defmodule Plausible.Ingestion.AcquisitionTest do
     )
   end
 
-  def clickhouse_channel(test_data) do
-    %{rows: [[channel]]} =
-      Plausible.IngestRepo.query!(
-        "SELECT acquisition_channel({$0:String}, {$1:String}, {$2:String}, {$3:String}, {$4:String})",
-        [
-          test_data[:referrer_source] || "",
-          test_data[:utm_medium] || "",
-          test_data[:utm_campaign] || "",
-          test_data[:utm_source] || "",
-          test_data[:click_id_param] || ""
-        ]
-      )
-
-    channel
+  # upstream checks the ClickHouse acquisition_channel function here
+  def stored_channel(test_data) do
+    Plausible.Ingestion.AcquisitionChannel.get(
+      test_data[:referrer_source],
+      test_data[:utm_medium],
+      test_data[:utm_campaign],
+      test_data[:utm_source],
+      test_data[:click_id_param]
+    )
   end
 end

@@ -54,8 +54,8 @@ defmodule Plausible.Stats.Imported do
         full_join: i in subquery(imported_q),
         on: s.country_code == i.country_code,
         select:
-          fragment("if(not empty(?), ?, ?)", s.country_code, s.country_code, i.country_code),
-        order_by: [desc: fragment("? + ?", s.count, i.count)]
+          fragment("CASE WHEN NOT empty(?) THEN ? ELSE ? END", s.country_code, s.country_code, i.country_code),
+        order_by: [desc: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.count, i.count)]
       )
     else
       native_q
@@ -91,8 +91,8 @@ defmodule Plausible.Stats.Imported do
       from(s in subquery(native_q),
         full_join: i in subquery(imported_q),
         on: s.region_code == i.region_code,
-        select: fragment("if(not empty(?), ?, ?)", s.region_code, s.region_code, i.region_code),
-        order_by: [desc: fragment("? + ?", s.count, i.count)]
+        select: fragment("CASE WHEN NOT empty(?) THEN ? ELSE ? END", s.region_code, s.region_code, i.region_code),
+        order_by: [desc: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.count, i.count)]
       )
     else
       native_q
@@ -128,8 +128,9 @@ defmodule Plausible.Stats.Imported do
       from(s in subquery(native_q),
         full_join: i in subquery(imported_q),
         on: s.city_id == i.city_id,
-        select: fragment("if(? > 0, ?, ?)", s.city_id, s.city_id, i.city_id),
-        order_by: [desc: fragment("? + ?", s.count, i.count)]
+        select:
+          fragment("CASE WHEN COALESCE(?, 0) > 0 THEN ? ELSE ? END", s.city_id, s.city_id, i.city_id),
+        order_by: [desc: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.count, i.count)]
       )
     else
       native_q
@@ -177,8 +178,8 @@ defmodule Plausible.Stats.Imported do
       from(s in subquery(native_q),
         full_join: i in subquery(imported_q),
         on: s.name == i.name,
-        select: fragment("if(not empty(?), ?, ?)", s.name, s.name, i.name),
-        order_by: [desc: fragment("? + ?", s.count, i.count)],
+        select: fragment("CASE WHEN NOT empty(?) THEN ? ELSE ? END", s.name, s.name, i.name),
+        order_by: [desc: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.count, i.count)],
         limit: 25
       )
     else
@@ -247,32 +248,37 @@ defmodule Plausible.Stats.Imported do
         })
         |> select_imported_metrics(query)
         |> group_by([], selected_as(:dim0))
-        |> where([], selected_as(:dim0) != 0)
+        |> where(
+          [i],
+          fragment(
+            "indexOf(?, ?) != 0",
+            type(^goal_join_data.event_names_imports, {:array, :string}),
+            i.name
+          )
+        )
 
       "imported_pages" ->
         Imported.Base.query_imported("imported_pages", site, query)
         |> where([i], i.visitors > 0)
-        |> where(
+        |> join(
+          :inner_lateral,
           [i],
-          fragment(
+          index in fragment(
             """
-            notEmpty(
-              arrayFilter(
-                goal_idx -> ?[goal_idx] = 'page' AND match(?, ?[goal_idx]),
-                ?
-              ) as indices
-            )
+            SELECT g.idx AS idx
+            FROM unnest(?, ?, ?) AS g(type, regex, idx)
+            WHERE g.type = 'page' AND ? ~ g.regex
             """,
             type(^goal_join_data.types, {:array, :string}),
-            i.page,
             type(^goal_join_data.page_regexes, {:array, :string}),
-            type(^goal_join_data.indices, {:array, :integer})
-          )
+            type(^goal_join_data.indices, {:array, :integer}),
+            i.page
+          ),
+          on: true
         )
-        |> join(:inner, [_i], index in fragment("indices"), hints: "ARRAY", on: true)
-        |> group_by([_i, index], index)
+        |> group_by([_i, index], index.idx)
         |> select_merge_as([_i, index], %{
-          dim0: fragment("CAST(?, 'UInt64')", index)
+          dim0: index.idx
         })
         |> select_imported_metrics(query)
     end)
@@ -318,7 +324,7 @@ defmodule Plausible.Stats.Imported do
       select: %{}
     )
     |> select_merge_as([a, b], %{
-      dim0: fragment("if(? != 0, ?, ?)", a.dim0, a.dim0, b.dim0)
+      dim0: fragment("CASE WHEN COALESCE(?, 0) != 0 THEN ? ELSE ? END", a.dim0, a.dim0, b.dim0)
     })
     |> select_joined_metrics(query)
   end
@@ -338,10 +344,12 @@ defmodule Plausible.Stats.Imported do
   # opening Plausible dashboard but not more complicated use-cases.
   defp paginate_optimization(q, query) do
     if is_map(query.pagination) and can_order_by?(query) do
-      n = (query.pagination.limit + query.pagination.offset) * 100
+      # Postgres-only fork: at least 1000 rows. Ties in the ORDER BY are resolved
+      # arbitrarily by Postgres, so a small N loses rows more often than on ClickHouse.
+      n = max((query.pagination.limit + query.pagination.offset) * 100, 1000)
 
       q
-      |> QueryBuilder.build_order_by(query)
+      |> QueryBuilder.build_order_by(query, tie_breakers: false)
       |> limit(^n)
     else
       q

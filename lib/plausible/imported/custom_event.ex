@@ -4,13 +4,13 @@ defmodule Plausible.Imported.CustomEvent do
 
   @primary_key false
   schema "imported_custom_events" do
-    field :site_id, Ch, type: "UInt64"
-    field :import_id, Ch, type: "UInt64"
+    field :site_id, Plausible.Ecto.UInt64
+    field :import_id, Plausible.Ecto.UInt64
     field :date, :date
     field :name, :string
     field :link_url, :string
     field :path, :string
-    field :visitors, Ch, type: "UInt64"
-    field :events, Ch, type: "UInt64"
+    field :visitors, Plausible.Ecto.UInt64
+    field :events, Plausible.Ecto.UInt64
   end
 end

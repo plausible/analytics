@@ -169,20 +169,29 @@ defmodule Plausible.Props do
   def suggest_keys_to_allow(%Plausible.Site{} = site, limit \\ @max_props) do
     allowed_event_props = site.allowed_event_props || []
 
-    unnested_keys =
-      from e in Plausible.ClickhouseEventV2,
-        where: ^Plausible.Sites.site_id_query_filter(site),
-        where: fragment("? > (NOW() - INTERVAL 6 MONTH)", e.timestamp),
-        select: %{key: fragment("arrayJoin(?)", field(e, :"meta.key"))}
-
+    # Ties are broken by first appearance (row order, then position in the
+    # event's props), which is the order ClickHouse happens to return them in.
     Plausible.ClickhouseRepo.all(
-      from uk in subquery(unnested_keys),
-        where: uk.key not in ^allowed_event_props,
-        where: uk.key not in ^@internal_keys,
-        group_by: uk.key,
-        select: uk.key,
-        order_by: {:desc, count(uk.key)},
+      from(e in "events_v2_raw",
+        inner_lateral_join:
+          k in fragment(
+            "SELECT * FROM unnest(?) WITH ORDINALITY AS k(key, pos)",
+            field(e, :"meta.key")
+          ),
+        on: true,
+        where: ^Plausible.Sites.site_id_query_filter(site),
+        where: fragment("? > (now() AT TIME ZONE 'UTC') - interval '6 months'", e.timestamp),
+        where: k.key not in ^allowed_event_props,
+        where: k.key not in ^@internal_keys,
+        group_by: k.key,
+        select: k.key,
+        order_by: [
+          desc: count(k.key),
+          asc: fragment("min(?)", e.ctid),
+          asc: fragment("min(?)", k.pos)
+        ],
         limit: ^limit
+      )
     )
   end
 

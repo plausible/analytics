@@ -496,10 +496,11 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryImportedTest do
         "include" => %{"imports" => true}
       })
 
+    # Postgres-only fork: rows with equal metrics are ordered by dimension
     assert json_response(conn, 200)["results"] == [
              %{"dimensions" => ["/"], "metrics" => [2]},
-             %{"dimensions" => ["/plausible.io"], "metrics" => [1]},
-             %{"dimensions" => ["/include-me"], "metrics" => [1]}
+             %{"dimensions" => ["/include-me"], "metrics" => [1]},
+             %{"dimensions" => ["/plausible.io"], "metrics" => [1]}
            ]
   end
 

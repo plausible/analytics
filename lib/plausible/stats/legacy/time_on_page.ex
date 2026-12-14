@@ -33,7 +33,8 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
     from(
       e in subquery(q),
       inner_join: t in subquery(aggregate_time_on_page_q(query)),
-      on: true
+      on: true,
+      select: %{}
     )
     |> select_metrics_and_dimensions(query)
   end
@@ -42,7 +43,8 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
     from(
       e in subquery(q),
       left_join: t in subquery(breakdown_q(query)),
-      on: e.dim0 == t.pathname
+      on: e.dim0 == t.pathname,
+      select: %{}
     )
     |> select_metrics_and_dimensions(query)
   end
@@ -58,8 +60,16 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
     |> select_merge_as([e, t], %{
       time_on_page:
         time_on_page(
-          e.__internal_total_time_on_page + t.total_time_on_page,
-          e.__internal_total_time_on_page_visits + t.transition_count
+          fragment(
+            "COALESCE(?, 0) + COALESCE(?, 0)",
+            e.__internal_total_time_on_page,
+            t.total_time_on_page
+          ),
+          fragment(
+            "COALESCE(?, 0) + COALESCE(?, 0)",
+            e.__internal_total_time_on_page_visits,
+            t.transition_count
+          )
         )
     })
   end
@@ -70,8 +80,8 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
         where: e.name != "engagement",
         where: ^filter_by_cutoff(query),
         select: %{
-          next_timestamp: over(fragment("leadInFrame(?)", e.timestamp), :event_horizon),
-          next_pathname: over(fragment("leadInFrame(?)", e.pathname), :event_horizon),
+          next_timestamp: over(fragment("lead(?)", e.timestamp), :event_horizon),
+          next_pathname: over(fragment("lead(?)", e.pathname), :event_horizon),
           timestamp: e.timestamp,
           pathname: e.pathname,
           session_id: e.session_id
@@ -91,27 +101,37 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
       from e in Ecto.Query.subquery(windowed_pages_q),
         group_by: [e.pathname, e.next_pathname, e.session_id],
         where: ^SQL.WhereBuilder.build_condition(:pathname, event_page_filter),
-        where: e.next_timestamp != 0,
+        where: not is_nil(e.next_timestamp),
         select: %{
           pathname: e.pathname,
           transition: e.next_pathname != e.pathname,
-          duration: sum(e.next_timestamp - e.timestamp)
+          duration:
+            fragment(
+              "sum(extract(epoch from (? - ?)))::bigint",
+              e.next_timestamp,
+              e.timestamp
+            )
         }
 
     avg_time_per_page_transition_q =
       from e in Ecto.Query.subquery(timed_page_transitions_q),
         select: %{
-          avg: fragment("sum(?)/countIf(?)", e.duration, e.transition),
+          avg:
+            fragment(
+              "sum(?)::float8 / nullif(count(*) FILTER (WHERE ?), 0)",
+              e.duration,
+              e.transition
+            ),
           duration: fragment("sum(?)", e.duration),
-          transition_count: fragment("countIf(?)", e.transition)
+          transition_count: fragment("count(*) FILTER (WHERE ?)", e.transition)
         },
         group_by: e.pathname
 
     from(
       e in subquery(avg_time_per_page_transition_q),
       select: %{
-        total_time_on_page: fragment("sum(?)", e.duration),
-        transition_count: fragment("sum(?)", e.transition_count)
+        total_time_on_page: fragment("COALESCE(sum(?), 0)::bigint", e.duration),
+        transition_count: fragment("COALESCE(sum(?), 0)::bigint", e.transition_count)
       }
     )
   end
@@ -125,8 +145,8 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
         where: e.name != "engagement",
         where: ^filter_by_cutoff(query),
         select: %{
-          next_timestamp: over(fragment("leadInFrame(?)", e.timestamp), :event_horizon),
-          next_pathname: over(fragment("leadInFrame(?)", e.pathname), :event_horizon),
+          next_timestamp: over(fragment("lead(?)", e.timestamp), :event_horizon),
+          next_pathname: over(fragment("lead(?)", e.pathname), :event_horizon),
           timestamp: e.timestamp,
           pathname: e.pathname,
           session_id: e.session_id
@@ -143,11 +163,16 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
     timed_page_transitions_q =
       from(e in subquery(windowed_pages_q),
         group_by: [e.pathname, e.next_pathname, e.session_id],
-        where: e.next_timestamp != 0,
+        where: not is_nil(e.next_timestamp),
         select: %{
           pathname: e.pathname,
           transition: e.next_pathname != e.pathname,
-          duration: sum(e.next_timestamp - e.timestamp)
+          duration:
+            fragment(
+              "sum(extract(epoch from (? - ?)))::bigint",
+              e.next_timestamp,
+              e.timestamp
+            )
         }
       )
 
@@ -176,7 +201,7 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
           select: %{
             page: e.pathname,
             time_on_page: fragment("sum(?)", e.duration),
-            visits: fragment("countIf(?)", e.transition)
+            visits: fragment("count(*) FILTER (WHERE ?)", e.transition)
           }
 
       "timed_pages"
@@ -186,9 +211,10 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
       |> select(
         [t, i],
         %{
-          pathname: fragment("if(empty(?),?,?)", t.page, i.page, t.page),
-          total_time_on_page: t.time_on_page + i.time_on_page,
-          transition_count: t.visits + i.visits
+          pathname: fragment("COALESCE(NULLIF(?, ''), ?)", t.page, i.page),
+          total_time_on_page:
+            fragment("COALESCE(?, 0) + COALESCE(?, 0)", t.time_on_page, i.time_on_page),
+          transition_count: fragment("COALESCE(?, 0) + COALESCE(?, 0)", t.visits, i.visits)
         }
       )
     else
@@ -196,7 +222,7 @@ defmodule Plausible.Stats.Legacy.TimeOnPage do
         select: %{
           pathname: e.pathname,
           total_time_on_page: fragment("sum(?)", e.duration),
-          transition_count: fragment("countIf(?)", e.transition)
+          transition_count: fragment("count(*) FILTER (WHERE ?)", e.transition)
         }
       )
     end

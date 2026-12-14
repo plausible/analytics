@@ -6,15 +6,13 @@ defmodule Plausible.ClickhouseSessionV2 do
 
   defmodule BoolUInt8 do
     @moduledoc """
-    Custom type to cast Bool as UInt8
+    Custom type to cast Bool as an integer (0/1) column
     """
 
     use Ecto.Type
 
-    u8 = Ecto.ParameterizedType.init(Ch, type: "UInt8")
-
     @impl true
-    def type, do: unquote(Macro.escape(u8))
+    def type, do: :integer
 
     @impl true
     def cast(true), do: {:ok, 1}
@@ -34,19 +32,19 @@ defmodule Plausible.ClickhouseSessionV2 do
   @primary_key false
   schema "sessions_v2" do
     field :hostname, :string
-    field :site_id, Ch, type: "UInt64"
-    field :user_id, Ch, type: "UInt64"
-    field :session_id, Ch, type: "UInt64"
+    field :site_id, Plausible.Ecto.UInt64
+    field :user_id, Plausible.Ecto.UInt64
+    field :session_id, Plausible.Ecto.UInt64
 
     field :start, :naive_datetime
-    field :duration, Ch, type: "UInt32"
+    field :duration, :integer
     field :is_bounce, BoolUInt8
     field :entry_page, :string
     field :exit_page, :string
     field :exit_page_hostname, :string
-    field :pageviews, Ch, type: "Int32"
-    field :events, Ch, type: "Int32"
-    field :sign, Ch, type: "Int8"
+    field :pageviews, :integer
+    field :events, :integer
+    field :sign, :integer
 
     field :"entry_meta.key", {:array, :string}
     field :"entry_meta.value", {:array, :string}
@@ -58,23 +56,23 @@ defmodule Plausible.ClickhouseSessionV2 do
     field :utm_term, :string
     field :referrer, :string
     field :referrer_source, :string
-    field :click_id_param, Ch, type: "LowCardinality(String)"
+    field :click_id_param, :string
 
-    field :country_code, Ch, type: "LowCardinality(FixedString(2))"
-    field :subdivision1_code, Ch, type: "LowCardinality(String)"
-    field :subdivision2_code, Ch, type: "LowCardinality(String)"
-    field :city_geoname_id, Ch, type: "UInt32"
+    field :country_code, :string
+    field :subdivision1_code, :string
+    field :subdivision2_code, :string
+    field :city_geoname_id, :integer
 
-    field :screen_size, Ch, type: "LowCardinality(String)"
-    field :operating_system, Ch, type: "LowCardinality(String)"
-    field :operating_system_version, Ch, type: "LowCardinality(String)"
-    field :browser, Ch, type: "LowCardinality(String)"
-    field :browser_version, Ch, type: "LowCardinality(String)"
+    field :screen_size, :string
+    field :operating_system, :string
+    field :operating_system_version, :string
+    field :browser, :string
+    field :browser_version, :string
     field :timestamp, :naive_datetime
 
     field :transferred_from, :string
 
-    field :acquisition_channel, Ch, type: "LowCardinality(String)", writable: :never
+    field :acquisition_channel, :string
   end
 
   def random_uint64() do

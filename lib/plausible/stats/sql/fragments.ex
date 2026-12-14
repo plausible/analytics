@@ -10,27 +10,29 @@ defmodule Plausible.Stats.SQL.Fragments do
     end
   end
 
+  # Postgres reads every row: there is no ClickHouse-style SAMPLE clause, so
+  # sampled values never need scaling and the sample percent is always 100.
   defmacro scale_sample(sampled_fragment) do
     quote do
-      fragment("toUInt64(round(? * any(_sample_factor)))", unquote(sampled_fragment))
+      fragment("?", unquote(sampled_fragment))
     end
   end
 
   defmacro uniq(user_id) do
     quote do
-      scale_sample(fragment("uniq(?)", unquote(user_id)))
+      fragment("count(DISTINCT ?)", unquote(user_id))
     end
   end
 
   defmacro total() do
     quote do
-      scale_sample(fragment("count()"))
+      fragment("count(*)")
     end
   end
 
   defmacro sample_percent() do
     quote do
-      fragment("if(any(_sample_factor) > 1, round(100 / any(_sample_factor)), 100)")
+      fragment("100")
     end
   end
 
@@ -40,31 +42,30 @@ defmodule Plausible.Stats.SQL.Fragments do
         # :TRICKY: Before PR #4493, we could have sessions where `sum(is_bounce * sign)`
         # is negative, leading to an underflow and >100% bounce rate. This works around
         # that issue.
-        "toUInt32(greatest(ifNotFinite(round(sum(is_bounce * sign) / sum(sign) * 100), 0), 0))"
+        "COALESCE(greatest(round(sum(is_bounce * sign)::float8 / NULLIF(sum(sign), 0) * 100), 0), 0)::bigint"
       )
     end
   end
 
   defmacro visit_duration() do
     quote do
-      fragment("toUInt32(ifNotFinite(round(avg(duration * sign)), 0))")
+      fragment("COALESCE(round(avg(duration * sign)::float8), 0)::bigint")
     end
   end
 
   defmacro coalesce_string(fieldA, fieldB) do
     quote do
-      fragment("if(empty(?), ?, ?)", unquote(fieldA), unquote(fieldB), unquote(fieldA))
+      fragment("CASE WHEN empty(?) THEN ? ELSE ? END", unquote(fieldA), unquote(fieldB), unquote(fieldA))
     end
   end
 
   @doc """
-  Converts time or date and time to the specified timezone.
-
-  Reference: https://clickhouse.com/docs/en/sql-reference/functions/date-time-functions/#totimezone
+  Converts a UTC timestamp (stored without time zone) to wall-clock time in
+  the specified timezone, like ClickHouse's `toTimeZone`.
   """
   defmacro to_timezone(date, timezone) do
     quote do
-      fragment("toTimeZone(?, ?)", unquote(date), unquote(timezone))
+      fragment("to_timezone(?, ?)", unquote(date), unquote(timezone))
     end
   end
 
@@ -99,7 +100,7 @@ defmodule Plausible.Stats.SQL.Fragments do
   defmacro weekstart_not_before(date, not_before) do
     quote do
       fragment(
-        "if(toMonday(?) < toDate(?), toDate(?), toMonday(?))",
+        "CASE WHEN date_trunc('week', ?)::date < (?)::date THEN (?)::date ELSE date_trunc('week', ?)::date END",
         unquote(date),
         unquote(not_before),
         unquote(not_before),
@@ -115,7 +116,7 @@ defmodule Plausible.Stats.SQL.Fragments do
 
   ## Examples
 
-  `has_key(e, :meta, "some_property_name")` expands to SQL `has(meta.key, "some_property_name")`
+  `has_key(e, :meta, "some_property_name")` expands to SQL `"some_property_name" = ANY("meta.key")`
   """
   defmacro has_key(table, meta_column, key) do
     quote do
@@ -135,12 +136,14 @@ defmodule Plausible.Stats.SQL.Fragments do
 
   ## Examples
 
-  `get_by_key(e, :meta, "some_property_name")` expands to SQL `meta.value[indexOf(meta.key, "some_property")]`
+  `get_by_key(e, :meta, "some_property_name")` expands to SQL
+  `COALESCE("meta.value"[array_position("meta.key", "some_property")], '')`. Like
+  ClickHouse, a missing key yields an empty string.
   """
   defmacro get_by_key(table, meta_column, key) do
     quote do
       fragment(
-        "?[indexOf(?, ?)]",
+        "COALESCE((?)[array_position(?, ?)], '')",
         field(unquote(table), ^meta_value_column(unquote(meta_column))),
         field(unquote(table), ^meta_key_column(unquote(meta_column))),
         unquote(key)
@@ -157,7 +160,7 @@ defmodule Plausible.Stats.SQL.Fragments do
   defmacro time_on_page(total_time_on_page, total_time_on_page_visits) do
     quote do
       fragment(
-        "if(? > 0, toInt32(round((?) / (?))), NULL)",
+        "CASE WHEN ? > 0 THEN round((?)::float8 / (?))::bigint ELSE NULL END",
         unquote(total_time_on_page_visits),
         unquote(total_time_on_page),
         unquote(total_time_on_page_visits)

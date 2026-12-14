@@ -59,6 +59,10 @@ config :fun_with_flags, :persistence,
 
 config :plausible, Plausible.ClickhouseRepo, loggers: [Ecto.LogEntry]
 
+# Analytics migrations (priv/ingest_repo/migrations) share the Postgres
+# database with Plausible.Repo, so they are tracked in their own table.
+config :plausible, Plausible.IngestRepo, migration_source: "ingest_schema_migrations"
+
 config :plausible, Plausible.Repo,
   timeout: 300_000,
   connect_timeout: 300_000,

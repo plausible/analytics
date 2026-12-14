@@ -19,7 +19,19 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
     :exit_rate
   ]
 
+  # Metrics computed from other metrics of the same query. ClickHouse lets a
+  # SELECT refer to its own aliases; Postgres does not, so the query is first
+  # wrapped in a subquery and these metrics refer to its columns.
+  @derived_metrics [:percentage, :conversion_rate, :scroll_depth, :exit_rate]
+
   def add(q, site, query) do
+    q =
+      if Enum.any?(@derived_metrics, &(&1 in query.metrics)) do
+        wrap_in_subquery(q)
+      else
+        q
+      end
+
     Enum.reduce(@special_metrics, q, fn special_metric, q ->
       if special_metric in query.metrics do
         add_special_metric(q, special_metric, site, query)
@@ -40,14 +52,15 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       )
 
     q
-    |> select_merge_as([], total_visitors_subquery(site, total_query, query.include_imported))
-    |> select_merge_as([], %{
+    |> join_total_visitors(site, total_query, query.include_imported)
+    |> select_merge_as([e, ..., t], %{
+      total_visitors: t.total_visitors,
       percentage:
         fragment(
-          "if(? > 0, round(? / ? * 100, 2), null)",
-          selected_as(:total_visitors),
-          selected_as(:visitors),
-          selected_as(:total_visitors)
+          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 2)::float8 ELSE NULL END",
+          t.total_visitors,
+          e.visitors,
+          t.total_visitors
         )
     })
   end
@@ -68,17 +81,15 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       )
 
     q
-    |> select_merge_as(
-      [],
-      total_visitors_subquery(site, total_query, query.include_imported)
-    )
-    |> select_merge_as([e], %{
+    |> join_total_visitors(site, total_query, query.include_imported)
+    |> select_merge_as([e, ..., t], %{
+      total_visitors: t.total_visitors,
       conversion_rate:
         fragment(
-          "if(? > 0, round(? / ? * 100, 2), 0)",
-          selected_as(:total_visitors),
-          selected_as(:visitors),
-          selected_as(:total_visitors)
+          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 2)::float8 ELSE 0 END",
+          t.total_visitors,
+          e.visitors,
+          t.total_visitors
         )
     })
   end
@@ -112,10 +123,10 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       on: ^SQL.QueryBuilder.build_group_by_join(query)
     )
     |> select_merge_as([e, c], %{
-      total_visitors: c.visitors,
+      total_visitors: fragment("COALESCE(?, 0)", c.visitors),
       group_conversion_rate:
         fragment(
-          "if(? > 0, round(? / ? * 100, 2), 0)",
+          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 2)::float8 ELSE 0 END",
           c.visitors,
           e.visitors,
           c.visitors
@@ -152,8 +163,8 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       |> select([], %{})
       |> select_merge_as([p], %{
         # Note: No need to upscale sample size here since it would end up cancelling out due to the result being an average
-        total_scroll_depth: fragment("sum(?)", p.max_scroll_depth),
-        total_scroll_depth_visits: fragment("uniq(?)", p.session_id)
+        total_scroll_depth: fragment("COALESCE(sum(?), 0)", p.max_scroll_depth),
+        total_scroll_depth_visits: fragment("count(DISTINCT ?)", p.session_id)
       })
       |> select_merge(^dim_select)
       |> group_by(^dim_group_by)
@@ -163,7 +174,7 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
         true
       else
         dim_shortnames
-        |> Enum.map(fn dim -> dynamic([_e, ..., s], selected_as(^dim) == field(s, ^dim)) end)
+        |> Enum.map(fn dim -> dynamic([e, ..., s], field(e, ^dim) == field(s, ^dim)) end)
         # credo:disable-for-next-line Credo.Check.Refactor.Nesting
         |> Enum.reduce(fn condition, acc -> dynamic([], ^acc and ^condition) end)
       end
@@ -173,18 +184,20 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
 
     if query.include_imported do
       joined_q
-      |> select_merge_as([..., s], %{
+      |> select_merge_as([e, ..., s], %{
         scroll_depth:
           fragment(
             """
-            if(? + ? > 0, toInt8(round((? + ?) / (? + ?))), NULL)
+            CASE WHEN COALESCE(?, 0) + COALESCE(?, 0) > 0
+              THEN round((COALESCE(?, 0) + COALESCE(?, 0))::float8 / (COALESCE(?, 0) + COALESCE(?, 0)))::integer
+              ELSE NULL END
             """,
             s.total_scroll_depth_visits,
-            selected_as(:__imported_total_scroll_depth_visits),
+            e.__imported_total_scroll_depth_visits,
             s.total_scroll_depth,
-            selected_as(:__imported_total_scroll_depth),
+            e.__imported_total_scroll_depth,
             s.total_scroll_depth_visits,
-            selected_as(:__imported_total_scroll_depth_visits)
+            e.__imported_total_scroll_depth_visits
           )
       })
     else
@@ -192,7 +205,7 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       |> select_merge_as([..., s], %{
         scroll_depth:
           fragment(
-            "if(any(?) > 0, toUInt8(round(any(?) / any(?))), NULL)",
+            "CASE WHEN ? > 0 THEN round((?)::float8 / ?)::integer ELSE NULL END",
             s.total_scroll_depth_visits,
             s.total_scroll_depth,
             s.total_scroll_depth_visits
@@ -219,35 +232,22 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
 
     joined_q =
       q
-      |> join(:left, [], p in subquery(SQL.QueryBuilder.build(total_pageviews_query, site)),
+      |> join(:left, [e], p in subquery(SQL.QueryBuilder.build(total_pageviews_query, site)),
         on:
-          selected_as(^shortname(query, "visit:exit_page")) ==
+          field(e, ^shortname(query, "visit:exit_page")) ==
             field(p, ^shortname(total_pageviews_query, "event:page"))
       )
 
-    if query.include_imported do
-      joined_q
-      |> select_merge_as([..., p], %{
-        exit_rate:
-          fragment(
-            "if(? > 0, round(? / ? * 100, 1), NULL)",
-            p.pageviews,
-            selected_as(:__internal_visits),
-            p.pageviews
-          )
-      })
-    else
-      joined_q
-      |> select_merge_as([..., p], %{
-        exit_rate:
-          fragment(
-            "if(? > 0, round(? / ? * 100, 1), NULL)",
-            fragment("any(?)", p.pageviews),
-            selected_as(:__internal_visits),
-            fragment("any(?)", p.pageviews)
-          )
-      })
-    end
+    joined_q
+    |> select_merge_as([e, ..., p], %{
+      exit_rate:
+        fragment(
+          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 1)::float8 ELSE NULL END",
+          p.pageviews,
+          e.__internal_visits,
+          p.pageviews
+        )
+    })
   end
 
   # `total_visitors_subquery` returns a subquery which selects `total_visitors` -
@@ -260,21 +260,55 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
   # only if it's included in the base query - otherwise the total will be based on
   # a different data set, making the metric inaccurate. This is why we're using an
   # explicit `include_imported` argument here.
-  defp total_visitors_subquery(site, query, include_imported)
+  #
+  # The total is cross joined (one row) so the derived metric can refer to it.
+  defp join_total_visitors(q, site, query, include_imported)
 
-  defp total_visitors_subquery(site, query, true = _include_imported) do
-    wrap_alias([], %{
-      total_visitors:
-        subquery(total_visitors(query)) +
-          subquery(Plausible.Stats.Imported.total_imported_visitors(site, query))
-    })
+  defp join_total_visitors(q, site, query, true = _include_imported) do
+    total_q =
+      from(n in subquery(total_visitors(query)),
+        cross_join: i in subquery(Plausible.Stats.Imported.total_imported_visitors(site, query)),
+        select: %{
+          total_visitors:
+            fragment("COALESCE(?, 0) + COALESCE(?, 0)", n.total_visitors, i.total_visitors)
+        }
+      )
+
+    join(q, :cross, [], t in subquery(total_q))
   end
 
-  defp total_visitors_subquery(_site, query, false = _include_imported) do
-    wrap_alias([], %{
-      total_visitors: subquery(total_visitors(query))
-    })
+  defp join_total_visitors(q, _site, query, false = _include_imported) do
+    join(q, :cross, [], t in subquery(total_visitors(query)))
   end
+
+  @doc """
+  Wraps an (aggregating) query in a subquery that selects all of its columns,
+  keeping their aliases, so further columns can be computed from them.
+  """
+  def wrap_in_subquery(q) do
+    q = ensure_aggregated(q)
+
+    Enum.reduce(select_keys(q), from(e in subquery(q), select: %{}), fn key, acc ->
+      select_merge_as(acc, [e], %{key => field(e, ^key)})
+    end)
+  end
+
+  # A query on a table without dimensions or aggregated metrics (e.g. only
+  # scroll_depth requested) must still return exactly one row, like the
+  # `any(...)` aggregates upstream uses on ClickHouse.
+  defp ensure_aggregated(%Ecto.Query{group_bys: [], from: %{source: {table, _}}} = q)
+       when is_binary(table) do
+    select_merge(q, [], %{__internal_rows: fragment("count(*)")})
+  end
+
+  defp ensure_aggregated(q), do: q
+
+  defp select_keys(%Ecto.Query{select: %Ecto.Query.SelectExpr{expr: expr}}),
+    do: expr_keys(expr)
+
+  defp expr_keys({:%{}, _, kvs}), do: Enum.map(kvs, fn {key, _} -> key end)
+  defp expr_keys({:merge, _, [left, right]}), do: Enum.uniq(expr_keys(left) ++ expr_keys(right))
+  defp expr_keys(_), do: []
 
   defp remove_filters_ignored_in_totals_query(query) do
     totals_query_filters =
@@ -288,8 +322,8 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
 
   defp total_visitors(query) do
     Base.base_event_query(query)
-    |> select([e],
-      total_visitors: scale_sample(fragment("uniq(?)", e.user_id))
-    )
+    |> select([e], %{
+      total_visitors: scale_sample(fragment("count(DISTINCT ?)", e.user_id))
+    })
   end
 end

@@ -17,7 +17,7 @@ defmodule Plausible.Stats.GoalSuggestions do
   defmacrop visitors(e) do
     quote do
       selected_as(
-        fragment("toUInt64(round(uniq(?)*any(_sample_factor)))", unquote(e).user_id),
+        fragment("count(DISTINCT ?)", unquote(e).user_id),
         :visitors
       )
     end
@@ -85,8 +85,9 @@ defmodule Plausible.Stats.GoalSuggestions do
     from(e in Ecto.Query.subquery(native_q),
       full_join: i in subquery(imported_q),
       on: e.name == i.name,
-      select: selected_as(fragment("if(empty(?), ?, ?)", e.name, i.name, e.name), :name),
-      order_by: [desc: e.visitors + i.visitors]
+      select:
+        selected_as(fragment("CASE WHEN empty(?) THEN ? ELSE ? END", e.name, i.name, e.name), :name),
+      order_by: [desc: fragment("COALESCE(?, 0) + COALESCE(?, 0)", e.visitors, i.visitors)]
     )
     |> maybe_set_limit(limit)
     |> ClickhouseRepo.all()

@@ -40,18 +40,10 @@ defmodule Plausible.Workers.ExportAnalytics do
         extname: ".csv"
       )
 
-    # since each worker / `perform` attempt runs in a separate process
-    # it's ok to use start_link to keep connection lifecycle
-    # bound to that of the worker
-    {:ok, ch} =
-      Plausible.ClickhouseRepo.config()
-      |> Keyword.replace!(:pool_size, 1)
-      |> Ch.start_link()
-
     try do
       case storage do
-        "s3" -> perform_s3_export(ch, site, queries, args)
-        "local" -> perform_local_export(ch, queries, args)
+        "s3" -> perform_s3_export(site, queries, args)
+        "local" -> perform_local_export(queries, args)
       end
     after
       Exports.oban_notify(site_id)
@@ -66,7 +58,13 @@ defmodule Plausible.Workers.ExportAnalytics do
       :erlang.raise(class, reason, __STACKTRACE__)
   end
 
-  defp perform_s3_export(ch, site, queries, args) do
+  # Rows are streamed from Postgres through cursors, which live in a transaction.
+  defp in_transaction(fun) do
+    {:ok, result} = Plausible.ClickhouseRepo.transaction(fun, timeout: :infinity)
+    result
+  end
+
+  defp perform_s3_export(site, queries, args) do
     %{
       "s3_bucket" => s3_bucket,
       "s3_path" => s3_path
@@ -75,30 +73,23 @@ defmodule Plausible.Workers.ExportAnalytics do
     created_on = Plausible.Timezones.to_date_in_timezone(DateTime.utc_now(), site.timezone)
     filename = Exports.archive_filename(site.domain, created_on)
 
-    DBConnection.run(
-      ch,
-      fn conn ->
-        conn
-        |> Exports.stream_archive(queries, format: "CSVWithNames", timeout: :infinity)
-        |> Plausible.S3.export_upload_multipart(s3_bucket, s3_path, filename)
-      end,
-      timeout: :infinity
-    )
+    in_transaction(fn ->
+      Plausible.ClickhouseRepo
+      |> Exports.stream_archive(queries, timeout: :infinity)
+      |> Plausible.S3.export_upload_multipart(s3_bucket, s3_path, filename)
+    end)
   end
 
-  defp perform_local_export(ch, queries, args) do
+  defp perform_local_export(queries, args) do
     %{"local_path" => local_path} = args
     tmp_path = Plug.Upload.random_file!("tmp-plausible-export")
 
-    DBConnection.run(
-      ch,
-      fn conn ->
-        Exports.stream_archive(conn, queries, format: "CSVWithNames")
-        |> Stream.into(File.stream!(tmp_path))
-        |> Stream.run()
-      end,
-      timeout: :infinity
-    )
+    in_transaction(fn ->
+      Plausible.ClickhouseRepo
+      |> Exports.stream_archive(queries, timeout: :infinity)
+      |> Stream.into(File.stream!(tmp_path))
+      |> Stream.run()
+    end)
 
     File.mkdir_p!(Path.dirname(local_path))
     if File.exists?(local_path), do: File.rm!(local_path)

@@ -145,9 +145,19 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
         wrap_alias([i], %{
           total_time_on_page:
-            fragment("sumIf(?, ? >= ?)", i.total_time_on_page, i.date, ^cutoff_date),
+            fragment(
+              "COALESCE(sum(?) FILTER (WHERE ? >= ?), 0)",
+              i.total_time_on_page,
+              i.date,
+              ^cutoff_date
+            ),
           total_time_on_page_visits:
-            fragment("sumIf(?, ? >= ?)", i.total_time_on_page_visits, i.date, ^cutoff_date)
+            fragment(
+              "COALESCE(sum(?) FILTER (WHERE ? >= ?), 0)",
+              i.total_time_on_page_visits,
+              i.date,
+              ^cutoff_date
+            )
         })
     end
   end
@@ -168,7 +178,7 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
     select_merge_as(q, [i], %{
       key =>
         fragment(
-          "if(empty(?), ?, ?)",
+          "CASE WHEN empty(?) THEN ? ELSE ? END",
           field(i, ^dim(dimension)),
           @no_ref,
           field(i, ^dim(dimension))
@@ -185,7 +195,7 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
     select_merge_as(q, [i], %{
       key =>
         fragment(
-          "if(empty(?), ?, ?)",
+          "CASE WHEN empty(?) THEN ? ELSE ? END",
           field(i, ^dim(dimension)),
           @not_set,
           field(i, ^dim(dimension))
@@ -195,13 +205,13 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
   defp select_group_fields(q, "visit:browser_version", key, _query) do
     select_merge_as(q, [i], %{
-      key => fragment("if(empty(?), ?, ?)", i.browser_version, @not_set, i.browser_version)
+      key => fragment("CASE WHEN empty(?) THEN ? ELSE ? END", i.browser_version, @not_set, i.browser_version)
     })
   end
 
   defp select_group_fields(q, "visit:os", key, _query) do
     select_merge_as(q, [i], %{
-      key => fragment("if(empty(?), ?, ?)", i.operating_system, @not_set, i.operating_system)
+      key => fragment("CASE WHEN empty(?) THEN ? ELSE ? END", i.operating_system, @not_set, i.operating_system)
     })
   end
 
@@ -209,7 +219,7 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
     select_merge_as(q, [i], %{
       key =>
         fragment(
-          "if(empty(?), ?, ?)",
+          "CASE WHEN empty(?) THEN ? ELSE ? END",
           i.operating_system_version,
           @not_set,
           i.operating_system_version
@@ -219,18 +229,18 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
   defp select_group_fields(q, "event:props:url", key, _query) do
     select_merge_as(q, [i], %{
-      key => fragment("if(not empty(?), ?, ?)", i.link_url, i.link_url, @none)
+      key => fragment("CASE WHEN NOT empty(?) THEN ? ELSE ? END", i.link_url, i.link_url, @none)
     })
   end
 
   defp select_group_fields(q, "event:props:path", key, _query) do
     select_merge_as(q, [i], %{
-      key => fragment("if(not empty(?), ?, ?)", i.path, i.path, @none)
+      key => fragment("CASE WHEN NOT empty(?) THEN ? ELSE ? END", i.path, i.path, @none)
     })
   end
 
   defp select_group_fields(q, "time:month", key, _query) do
-    select_merge_as(q, [i], %{key => fragment("toStartOfMonth(?)", i.date)})
+    select_merge_as(q, [i], %{key => fragment("date_trunc('month', ?)::date", i.date)})
   end
 
   defp select_group_fields(q, dimension, key, _query)
@@ -281,7 +291,7 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
   defp select_joined_dimension(q, "visit:city", key) do
     select_merge_as(q, [s, i], %{
-      key => fragment("greatest(?,?)", field(i, ^key), field(s, ^key))
+      key => fragment("greatest(?, ?)", field(i, ^key), field(s, ^key))
     })
   end
 
@@ -293,7 +303,7 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
   defp select_joined_dimension(q, _dimension, key) do
     select_merge_as(q, [s, i], %{
-      key => fragment("if(empty(?), ?, ?)", field(s, ^key), field(i, ^key), field(s, ^key))
+      key => fragment("CASE WHEN empty(?) THEN ? ELSE ? END", field(s, ^key), field(i, ^key), field(s, ^key))
     })
   end
 
@@ -312,27 +322,39 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
   # used as subqueries to a main query that then find the bounce rate/avg
   # visit_duration.
 
+  # Native (s) and imported (i) rows are FULL JOINed. ClickHouse fills the
+  # columns of a missing side with 0; Postgres with NULL, hence the COALESCEs.
+
   defp joined_metric(:visits, _query) do
-    wrap_alias([s, i], %{visits: s.visits + i.visits})
+    wrap_alias([s, i], %{visits: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.visits, i.visits)})
   end
 
   defp joined_metric(:visitors, _query) do
-    wrap_alias([s, i], %{visitors: s.visitors + i.visitors})
+    wrap_alias([s, i], %{
+      visitors: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.visitors, i.visitors)
+    })
   end
 
   defp joined_metric(:events, _query) do
-    wrap_alias([s, i], %{events: s.events + i.events})
+    wrap_alias([s, i], %{events: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.events, i.events)})
   end
 
   defp joined_metric(:pageviews, _query) do
-    wrap_alias([s, i], %{pageviews: s.pageviews + i.pageviews})
+    wrap_alias([s, i], %{
+      pageviews: fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.pageviews, i.pageviews)
+    })
   end
 
   defp joined_metric(:views_per_visit, _query) do
     wrap_alias([s, i], %{
       views_per_visit:
         fragment(
-          "if(? + ? > 0, round((? + ? * ?) / (? + ?), 2), 0)",
+          """
+          CASE WHEN COALESCE(?, 0) + COALESCE(?, 0) > 0
+            THEN round((COALESCE(?, 0) + COALESCE(?, 0) * COALESCE(?, 0))::numeric
+              / (COALESCE(?, 0) + COALESCE(?, 0)), 2)::float8
+            ELSE 0::float8 END
+          """,
           s.__internal_visits,
           i.__internal_visits,
           i.pageviews,
@@ -348,7 +370,12 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
     wrap_alias([s, i], %{
       bounce_rate:
         fragment(
-          "if(? + ? > 0, round(100 * (? + (? * ? / 100)) / (? + ?)), 0)",
+          """
+          CASE WHEN COALESCE(?, 0) + COALESCE(?, 0) > 0
+            THEN round(100 * (COALESCE(?, 0) + (COALESCE(?, 0) * COALESCE(?, 0)::float8 / 100))
+              / (COALESCE(?, 0) + COALESCE(?, 0)))
+            ELSE 0::float8 END
+          """,
           s.__internal_visits,
           i.__internal_visits,
           i.bounces,
@@ -365,11 +392,10 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
       visit_duration:
         fragment(
           """
-          if(
-            ? + ? > 0,
-            round((? + ? * ?) / (? + ?), 0),
-            0
-          )
+          CASE WHEN COALESCE(?, 0) + COALESCE(?, 0) > 0
+            THEN round((COALESCE(?, 0) + COALESCE(?, 0) * COALESCE(?, 0))::float8
+              / (COALESCE(?, 0) + COALESCE(?, 0)))
+            ELSE 0::float8 END
           """,
           s.__internal_visits,
           i.__internal_visits,
@@ -388,23 +414,43 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
   # information from imported data here already.
   defp joined_metric(:scroll_depth, _query) do
     wrap_alias([s, i], %{
-      __imported_total_scroll_depth: i.total_scroll_depth,
-      __imported_total_scroll_depth_visits: i.total_scroll_depth_visits
+      __imported_total_scroll_depth: fragment("COALESCE(?, 0)", i.total_scroll_depth),
+      __imported_total_scroll_depth_visits: fragment("COALESCE(?, 0)", i.total_scroll_depth_visits)
     })
   end
 
   defp joined_metric(:time_on_page, query) do
+    total_time_on_page =
+      dynamic(
+        [s, i],
+        fragment(
+          "COALESCE(?, 0) + COALESCE(?, 0)",
+          s.__internal_total_time_on_page,
+          i.total_time_on_page
+        )
+      )
+
+    total_time_on_page_visits =
+      dynamic(
+        [s, i],
+        fragment(
+          "COALESCE(?, 0) + COALESCE(?, 0)",
+          s.__internal_total_time_on_page_visits,
+          i.total_time_on_page_visits
+        )
+      )
+
     wrap_alias([s, i], %{
-      __internal_total_time_on_page: s.__internal_total_time_on_page + i.total_time_on_page,
-      __internal_total_time_on_page_visits:
-        s.__internal_total_time_on_page_visits + i.total_time_on_page_visits
+      __internal_total_time_on_page: ^total_time_on_page,
+      __internal_total_time_on_page_visits: ^total_time_on_page_visits
     })
-    |> Map.merge(time_on_page_metric(query))
+    |> Map.merge(time_on_page_metric(query, total_time_on_page, total_time_on_page_visits))
   end
 
   defp joined_metric(:exit_rate, _query) do
     wrap_alias([s, i], %{
-      __internal_visits: s.__internal_visits + i.__internal_visits
+      __internal_visits:
+        fragment("COALESCE(?, 0) + COALESCE(?, 0)", s.__internal_visits, i.__internal_visits)
     })
   end
 
@@ -420,16 +466,13 @@ defmodule Plausible.Stats.Imported.SQL.Expression do
 
   defp dim(dimension), do: Plausible.Stats.Filters.without_prefix(dimension)
 
-  defp time_on_page_metric(query) do
+  # Postgres cannot refer to other SELECT aliases: the sums are repeated.
+  defp time_on_page_metric(query, total_time_on_page, total_time_on_page_visits) do
     if query.time_on_page_data.include_legacy_metric do
       %{}
     else
-      wrap_alias([], %{
-        time_on_page:
-          time_on_page(
-            selected_as(:__internal_total_time_on_page),
-            selected_as(:__internal_total_time_on_page_visits)
-          )
+      wrap_alias([s, i], %{
+        time_on_page: time_on_page(^total_time_on_page, ^total_time_on_page_visits)
       })
     end
   end

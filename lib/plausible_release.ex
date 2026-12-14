@@ -7,7 +7,6 @@ defmodule Plausible.Release do
   @start_apps [
     :ssl,
     :postgrex,
-    :ch,
     :ecto
   ]
 

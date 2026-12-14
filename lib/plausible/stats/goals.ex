@@ -20,7 +20,10 @@ defmodule Plausible.Stats.Goals do
         # When grouping by event:goal, later pipeline needs to know which goals match filters exactly.
         # This can affect both calculations whether all goals have the same revenue currency and
         # whether we should skip imports.
-        matching_toplevel_filters: goals_matching_toplevel_filters(goals, filters),
+        # Postgres-only fork: sorted by name so that goals with equal metrics are
+        # listed by name (the goal dimension is sorted by its index in this list).
+        matching_toplevel_filters:
+          goals |> goals_matching_toplevel_filters(filters) |> Enum.sort_by(& &1.display_name),
         all: goals
       }
     else

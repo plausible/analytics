@@ -22,7 +22,7 @@ defmodule Plausible.Sites do
     def site_id_query_filter(%Site{} = site) do
       if consolidated?(site) do
         site_ids = Plausible.ConsolidatedView.Cache.get(site.domain)
-        dynamic([x], fragment("? in ?", x.site_id, ^site_ids))
+        dynamic([x], fragment("? = ANY(?)", x.site_id, ^site_ids))
       else
         dynamic([x], x.site_id == ^site.id)
       end

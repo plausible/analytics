@@ -1,11 +1,12 @@
 defmodule Plausible.IngestRepo do
   @moduledoc """
-  Write-centric Clickhouse access interface
+  Write-centric access to analytics data, backed by Postgres.
+
+  Also owns the analytics migrations in `priv/ingest_repo/migrations`, tracked
+  in their own `ingest_schema_migrations` table. See `Plausible.AnalyticsRepo`.
   """
 
-  use Ecto.Repo,
-    otp_app: :plausible,
-    adapter: Ecto.Adapters.ClickHouse
+  use Plausible.AnalyticsRepo
 
   defmacro __using__(_) do
     quote do
@@ -15,14 +16,13 @@ defmodule Plausible.IngestRepo do
     end
   end
 
-  def clustered_table?(table) do
-    replica_count(table) > 1
+  @impl true
+  def prepare_query(_operation, query, opts) do
+    {query, Keyword.delete(opts, :settings)}
   end
 
-  def replica_count(table) do
-    {:ok, %{rows: [[count]]}} =
-      query("SELECT sum(active_replicas) FROM system.replicas WHERE table = '#{table}'")
+  # A single Postgres node never has replicas of its own tables.
+  def clustered_table?(_table), do: false
 
-    count
-  end
+  def replica_count(_table), do: 1
 end

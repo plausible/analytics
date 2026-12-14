@@ -619,7 +619,7 @@ defmodule Plausible.Session.CacheStoreTest do
 
   defp new_site_id() do
     [[site_id]] =
-      Plausible.ClickhouseRepo.query!("select max(site_id) + rand() from sessions_v2 FINAL").rows
+      Plausible.ClickhouseRepo.query!("select COALESCE(max(site_id), 0) + (random() * 4294967295)::bigint from sessions_v2").rows
 
     site_id
   end

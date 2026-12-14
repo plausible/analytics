@@ -943,7 +943,7 @@ defmodule PlausibleWeb.Api.ExternalControllerTest do
 
       [session] = get_sessions(site)
 
-      assert session.country_code == <<0, 0>>
+      assert session.country_code == ""
       assert session.subdivision1_code == ""
       assert session.subdivision2_code == ""
       assert session.city_geoname_id == 0
@@ -962,7 +962,7 @@ defmodule PlausibleWeb.Api.ExternalControllerTest do
 
       [session] = get_sessions(site)
 
-      assert session.country_code == <<0, 0>>
+      assert session.country_code == ""
       assert session.subdivision1_code == ""
       assert session.subdivision2_code == ""
       assert session.city_geoname_id == 0
@@ -981,7 +981,7 @@ defmodule PlausibleWeb.Api.ExternalControllerTest do
 
       [session] = get_sessions(site)
 
-      assert session.country_code == <<0, 0>>
+      assert session.country_code == ""
       assert session.subdivision1_code == ""
       assert session.subdivision2_code == ""
       assert session.city_geoname_id == 0
@@ -1286,9 +1286,10 @@ defmodule PlausibleWeb.Api.ExternalControllerTest do
       post(conn, "/api/event", %{n: "pageview", u: "https://test.com", d: site.domain})
 
       [event1, event2] = get_events(site)
-      [session1, session2] = get_sessions(site)
+      # Postgres-only fork: one row per session (updated in place)
+      [session] = get_sessions(site)
 
-      records = [event1, event2, session1, session2]
+      records = [event1, event2, session]
 
       assert records |> Enum.map(& &1.user_id) |> Enum.uniq() |> Enum.count() == 1
       assert records |> Enum.map(& &1.session_id) |> Enum.uniq() |> Enum.count() == 1

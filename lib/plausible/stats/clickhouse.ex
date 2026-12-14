@@ -22,6 +22,9 @@ defmodule Plausible.Stats.Clickhouse do
 
     case datetime do
       # no stats for this domain yet
+      nil ->
+        nil
+
       ~N[1970-01-01 00:00:00] ->
         nil
 
@@ -34,7 +37,7 @@ defmodule Plausible.Stats.Clickhouse do
     Plausible.ClickhouseRepo.one(
       from(i in "imported_visitors",
         where: i.site_id == ^site.id,
-        select: sum(i.pageviews)
+        select: fragment("COALESCE(sum(?), 0)", i.pageviews)
       )
     )
   end
@@ -58,11 +61,12 @@ defmodule Plausible.Stats.Clickhouse do
           from(e in "events_v2",
             where: e.site_id in ^site_ids,
             where: e.name != "engagement",
-            where: fragment("toDate(?)", e.timestamp) >= ^date_range.first,
-            where: fragment("toDate(?)", e.timestamp) <= ^date_range.last,
+            where: e.timestamp >= ^NaiveDateTime.new!(date_range.first, ~T[00:00:00]),
+            where:
+              e.timestamp < ^NaiveDateTime.new!(Date.add(date_range.last, 1), ~T[00:00:00]),
             select: {
-              fragment("countIf(? = 'pageview')", e.name),
-              fragment("countIf(? != 'pageview')", e.name)
+              fragment("count(*) FILTER (WHERE ? = 'pageview')", e.name),
+              fragment("count(*) FILTER (WHERE ? != 'pageview')", e.name)
             }
           )
         )
@@ -146,12 +150,12 @@ defmodule Plausible.Stats.Clickhouse do
         where: e.timestamp <= ^now,
         select: %{
           site_id: e.site_id,
-          interval: fragment("toStartOfHour(timestamp)"),
+          interval: fragment("date_trunc('hour', ?)", e.timestamp),
           visitors: uniq(e.user_id),
-          total: fragment("any(total_visitors)")
+          total: fragment("any_value(?)", total_q.total_visitors)
         },
-        group_by: [e.site_id, fragment("toStartOfHour(timestamp)")],
-        order_by: [e.site_id, fragment("toStartOfHour(timestamp)")]
+        group_by: [e.site_id, fragment("date_trunc('hour', ?)", e.timestamp)],
+        order_by: [e.site_id, fragment("date_trunc('hour', ?)", e.timestamp)]
       )
 
     on_ee do
@@ -161,6 +165,8 @@ defmodule Plausible.Stats.Clickhouse do
     result =
       current_q
       |> ClickhouseRepo.all()
+      # Postgrex returns microsecond precision; the placeholders have none
+      |> Enum.map(&%{&1 | interval: NaiveDateTime.truncate(&1.interval, :second)})
       |> Enum.group_by(& &1.site_id)
       |> Enum.map(fn {site_id, entries} ->
         %{total: visitors} = List.first(entries)
@@ -187,7 +193,7 @@ defmodule Plausible.Stats.Clickhouse do
         where: e.timestamp <= ^NaiveDateTime.add(now, offset2, :hour),
         select: %{
           site_id: e.site_id,
-          total_visitors: fragment("toUInt64(round(uniq(user_id) * any(_sample_factor)))")
+          total_visitors: fragment("count(DISTINCT ?)", e.user_id)
         },
         group_by: [e.site_id]
 

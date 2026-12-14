@@ -1,103 +1,28 @@
 defmodule Plausible.DataMigration.LocationsSync do
   @moduledoc """
-  ClickHouse locations data migration for storing location names in ClickHouse.
+  Stores location names (countries, ISO 3166-2 subdivisions and GeoNames
+  cities from the `Location` library) in the Postgres `location_data` table.
 
-  Only run when `Location.version()` changes: either as a migration or in cron.
+  `events_v2`, `sessions_v2` and `imported_locations` read names from it via
+  the `location_name(type, id)` SQL function, the Postgres stand-in for
+  upstream's ClickHouse dictionary.
 
-  The migration:
-  1. Truncates existing `location_data` table (if exists)
-  2. Creates new table (if needed)
-  3. Inserts new data from Location module
-  4. (Re-)Creates dictionary to read location data from table
-  5. Creates ALIAS columns in `events_v2`, `sessions_v2` and `imported_locations` table to make reading location names easy
-  6. Updates table comment for `location_data` to indicate last version synced.
-
-  Note that the dictionary is large enough to cache the whole dataset in memory, making lookups fast.
-
-  This migration is intended to be idempotent and rerunnable - if run multiple times, it should always set things to the same
-  result as if run once.
-
-  SQL files available at: priv/data_migrations/LocationsSync/sql
+  Only does work when `Location.version()` changed: run from a migration and
+  from cron. Idempotent: the table is replaced in one transaction.
   """
-  alias Plausible.ClickhouseLocationData
 
-  use Plausible.DataMigration, dir: "LocationsSync", repo: Plausible.IngestRepo
+  alias Plausible.IngestRepo
 
-  @columns [
-    %{
-      table: "events_v2",
-      column_name: "country_name",
-      type: "country",
-      input_column: "country_code"
-    },
-    %{
-      table: "events_v2",
-      column_name: "region_name",
-      type: "subdivision",
-      input_column: "subdivision1_code"
-    },
-    %{
-      table: "events_v2",
-      column_name: "city_name",
-      type: "city",
-      input_column: "city_geoname_id"
-    },
-    %{
-      table: "sessions_v2",
-      column_name: "country_name",
-      type: "country",
-      input_column: "country_code"
-    },
-    %{
-      table: "sessions_v2",
-      column_name: "region_name",
-      type: "subdivision",
-      input_column: "subdivision1_code"
-    },
-    %{
-      table: "sessions_v2",
-      column_name: "city_name",
-      type: "city",
-      input_column: "city_geoname_id"
-    },
-    %{
-      table: "imported_locations",
-      column_name: "country_name",
-      type: "country",
-      input_column: "country"
-    },
-    %{
-      table: "imported_locations",
-      column_name: "region_name",
-      type: "subdivision",
-      input_column: "region"
-    },
-    %{
-      table: "imported_locations",
-      column_name: "city_name",
-      type: "city",
-      input_column: "city"
-    }
-  ]
+  @chunk_size 5_000
 
   def out_of_date?() do
-    case run_sql("get-location-data-table-comment") do
+    case IngestRepo.query("SELECT version FROM location_data_version", [], log: false) do
       {:ok, %{rows: [[stored_version]]}} -> stored_version != Location.version()
       _ -> true
     end
   end
 
   def run() do
-    cluster? = Plausible.IngestRepo.clustered_table?("sessions_v2")
-
-    {:ok, _} = run_sql("truncate-location-data-table", cluster?: cluster?)
-
-    {:ok, _} =
-      run_sql("create-location-data-table",
-        cluster?: cluster?,
-        table_settings: Plausible.MigrationUtils.table_settings_expr(:suffix)
-      )
-
     countries =
       Location.Country.all()
       |> Enum.map(fn %Location.Country{alpha_2: alpha_2, name: name} ->
@@ -116,30 +41,31 @@ defmodule Plausible.DataMigration.LocationsSync do
         %{type: "city", id: Integer.to_string(id), name: name}
       end)
 
-    insert_data = Enum.concat([countries, subdivisions, cities])
-    @repo.insert_all(ClickhouseLocationData, insert_data)
+    rows =
+      [countries, subdivisions, cities]
+      |> Enum.concat()
+      |> Enum.uniq_by(&{&1.type, &1.id})
 
     {:ok, _} =
-      run_sql("update-location-data-dictionary",
-        cluster?: cluster?,
-        dictionary_connection_params: Plausible.MigrationUtils.dictionary_connection_params()
+      IngestRepo.transaction(
+        fn ->
+          IngestRepo.query!("TRUNCATE location_data")
+
+          rows
+          |> Enum.chunk_every(@chunk_size)
+          |> Enum.each(&IngestRepo.insert_all("location_data", &1))
+
+          IngestRepo.query!(
+            """
+            INSERT INTO location_data_version (singleton, version) VALUES (true, $1)
+            ON CONFLICT (singleton) DO UPDATE SET version = EXCLUDED.version
+            """,
+            [Location.version()]
+          )
+        end,
+        timeout: :infinity
       )
 
-    for column <- @columns do
-      {:ok, _} =
-        run_sql("add-alias-column",
-          cluster?: cluster?,
-          table: column.table,
-          column_name: column.column_name,
-          type: column.type,
-          input_column: column.input_column
-        )
-    end
-
-    {:ok, _} =
-      run_sql("update-location-data-table-comment",
-        cluster?: cluster?,
-        version: Location.version()
-      )
+    :ok
   end
 end

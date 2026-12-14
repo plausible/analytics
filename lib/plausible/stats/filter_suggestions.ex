@@ -164,14 +164,13 @@ defmodule Plausible.Stats.FilterSuggestions do
     filter_query = if filter_search == nil, do: "%", else: "%#{filter_search}%"
 
     from(e in base_event_query(query),
-      join: meta in "meta",
-      hints: "ARRAY",
+      inner_lateral_join: meta in fragment("SELECT unnest(?) AS key", field(e, :"meta.key")),
       on: true,
       as: :meta,
       select: meta.key,
       where: fragment("? ilike ?", meta.key, ^filter_query),
       group_by: meta.key,
-      order_by: [desc: fragment("count(*)")],
+      order_by: [desc: fragment("count(*)"), asc: meta.key],
       limit: 25
     )
     |> Plausible.Stats.CustomProps.maybe_allowed_props_only(site)
@@ -251,7 +250,7 @@ defmodule Plausible.Stats.FilterSuggestions do
 
     search_q =
       from(e in base_event_query(query),
-        select: get_by_key(e, :meta, ^prop_key),
+        select: selected_as(get_by_key(e, :meta, ^prop_key), :value),
         where:
           has_key(e, :meta, ^prop_key) and
             fragment(
@@ -259,7 +258,7 @@ defmodule Plausible.Stats.FilterSuggestions do
               get_by_key(e, :meta, ^prop_key),
               ^filter_query
             ),
-        group_by: get_by_key(e, :meta, ^prop_key),
+        group_by: selected_as(:value),
         order_by: [desc: fragment("count(*)")],
         limit: 25
       )

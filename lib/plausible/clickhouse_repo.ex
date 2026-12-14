@@ -1,10 +1,12 @@
 defmodule Plausible.ClickhouseRepo do
+  @moduledoc """
+  Read-only access to analytics data (events, sessions, imported stats).
+
+  Kept under its upstream name, but backed by Postgres. See `Plausible.AnalyticsRepo`.
+  """
   use Plausible
 
-  use Ecto.Repo,
-    otp_app: :plausible,
-    adapter: Ecto.Adapters.ClickHouse,
-    read_only: true
+  use Plausible.AnalyticsRepo, read_only: true
 
   defmacro __using__(_) do
     quote do
@@ -31,8 +33,8 @@ defmodule Plausible.ClickhouseRepo do
       else
         # Quadruple the repo timeout to ensure the task doesn't timeout before db_connection does.
         # This maintains the default ratio (@task_timeout / default_timeout = 60_000 / 15_000 = 4).
-        ch_timeout = Keyword.fetch!(config(), :timeout)
-        max(ch_timeout * 4, @task_timeout)
+        timeout = Keyword.get(config(), :timeout, 15_000)
+        max(timeout * 4, @task_timeout)
       end
 
     Task.async_stream(queries, execute_with_tracing,
@@ -45,14 +47,9 @@ defmodule Plausible.ClickhouseRepo do
 
   @impl true
   def prepare_query(_operation, query, opts) do
-    {plausible_query, opts} = Keyword.pop(opts, :query)
-    log_comment = if(plausible_query, do: Jason.encode!(plausible_query.debug_metadata), else: "")
-
-    opts =
-      Keyword.update(opts, :settings, [log_comment: log_comment], fn settings ->
-        [{:log_comment, log_comment} | settings]
-      end)
-
-    {query, opts}
+    # Upstream attaches the Plausible query as a ClickHouse `log_comment`.
+    # Postgres has no equivalent per-query setting, so just drop it.
+    {_plausible_query, opts} = Keyword.pop(opts, :query)
+    {query, Keyword.delete(opts, :settings)}
   end
 end

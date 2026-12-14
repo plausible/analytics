@@ -1,0 +1,125 @@
+# Plausible Community Edition, Postgres-only fork (no ClickHouse).
+# Works on amd64 and arm64.
+#
+#   cp .env.example .env    # set POSTGRES_PASSWORD, SECRET_KEY_BASE, BASE_URL
+#   docker compose up -d    # dashboard on http://localhost:8000
+#
+# Postgres settings below are tuned for analytics on a small server (4 GB RAM,
+# SSD). Scale PG_SHARED_BUFFERS to ~25% of RAM and PG_EFFECTIVE_CACHE_SIZE to
+# ~70% of RAM on bigger machines.
+
+services:
+  plausible:
+    image: ghcr.io/dallergy/plausible-rust:latest
+    restart: unless-stopped
+    command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://plausible:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/plausible
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8000}:${HTTP_PORT:-8000}"
+    volumes:
+      - plausible-data:/var/lib/plausible
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: plausible
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: plausible
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    # Parallel query workers use /dev/shm; Docker's 64 MB default is too small.
+    shm_size: 1g
+    command:
+      - postgres
+      # Memory
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - huge_pages=try
+      # Writes: events arrive in COPY batches; losing the last few hundred
+      # milliseconds on a power cut is acceptable for analytics (no corruption).
+      - -c
+      - synchronous_commit=off
+      - -c
+      - wal_compression=lz4
+      - -c
+      - default_toast_compression=lz4
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - min_wal_size=512MB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_buffers=16MB
+      # SSD planner costs
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      # Parallel scans and aggregates for dashboard queries
+      - -c
+      - max_worker_processes=${PG_MAX_WORKERS:-8}
+      - -c
+      - max_parallel_workers=${PG_MAX_WORKERS:-8}
+      - -c
+      - max_parallel_workers_per_gather=${PG_PARALLEL_PER_GATHER:-4}
+      - -c
+      - max_parallel_maintenance_workers=2
+      - -c
+      - parallel_setup_cost=100
+      - -c
+      - parallel_tuple_cost=0.01
+      # Monthly partitions: prune and aggregate per partition
+      - -c
+      - enable_partitionwise_aggregate=on
+      - -c
+      - enable_partitionwise_join=on
+      - -c
+      - jit=off
+      # Keep statistics fresh on fast-growing partitions
+      - -c
+      - autovacuum_max_workers=4
+      - -c
+      - autovacuum_naptime=20s
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_analyze_scale_factor=0.02
+      - -c
+      - autovacuum_vacuum_insert_scale_factor=0.05
+      - -c
+      - default_statistics_target=200
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=2000
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plausible -d plausible"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 1m
+
+volumes:
+  db-data:
+  plausible-data:

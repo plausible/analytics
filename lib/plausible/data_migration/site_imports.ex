@@ -184,7 +184,10 @@ defmodule Plausible.DataMigration.SiteImports do
         from(s in subquery(union_all(query, ^max_date_query(table, site_id, import_ids))))
       end)
 
-    dates = ClickhouseRepo.all(from(q in query, select: q.max_date), log: false)
+    dates =
+      from(q in query, select: q.max_date)
+      |> ClickhouseRepo.all(log: false)
+      |> Enum.reject(&is_nil/1)
 
     if dates != [] do
       case Enum.max(dates, Date) do

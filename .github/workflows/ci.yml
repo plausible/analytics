@@ -1,0 +1,225 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CACHE_VERSION: v1
+
+jobs:
+  test:
+    name: "Test (ce_test, postgres:17, ${{ matrix.partition }}/4)"
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4]
+    env:
+      MIX_ENV: ce_test
+    services:
+      postgres:
+        image: postgres:17
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: marocchino/tool-versions-action@v1
+        id: versions
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ steps.versions.outputs.elixir }}
+          otp-version: ${{ steps.versions.outputs.erlang }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.versions.outputs.nodejs }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+            tracker/node_modules
+          key: ${{ env.MIX_ENV }}-${{ env.CACHE_VERSION }}-${{ hashFiles('mix.lock', 'tracker/package-lock.json') }}
+          restore-keys: |
+            ${{ env.MIX_ENV }}-${{ env.CACHE_VERSION }}-
+
+      - run: npm install --prefix ./tracker
+      - run: npm run deploy --prefix ./tracker
+
+      - run: mix deps.get --only $MIX_ENV
+      - run: mix compile --warnings-as-errors --all-warnings
+      - run: mix do ecto.create, ecto.migrate
+      - run: mix run -e "Tzdata.ReleaseUpdater.poll_for_update"
+
+      - run: mix test --include slow --include migrations --warnings-as-errors --partitions 4
+        env:
+          MIX_TEST_PARTITION: ${{ matrix.partition }}
+
+  image:
+    name: "Image (${{ matrix.platform }})"
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare
+        run: |
+          platform=${{ matrix.platform }}
+          echo "PLATFORM_PAIR=${platform//\//-}" >> $GITHUB_ENV
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
+          build-args: |
+            MIX_ENV=ce
+            BUILD_METADATA=${{ steps.meta.outputs.json }}
+
+      - name: Export digest
+        run: |
+          mkdir -p ${{ runner.temp }}/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish multi-arch image
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Create manifest list and push
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create \
+            -t ${IMAGE}:latest \
+            -t ${IMAGE}:sha-${GITHUB_SHA::7} \
+            $(printf "${IMAGE}@sha256:%s " *)
+
+      - run: docker buildx imagetools inspect ${IMAGE}:latest
+
+  smoke:
+    name: Smoke test published image (docker compose)
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start docker compose
+        run: |
+          cat > .env <<ENV
+          BASE_URL=http://localhost:8000
+          SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          PG_SHARED_BUFFERS=256MB
+          ENV
+          docker compose up -d
+
+      - name: Wait until the app is ready
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/api/system/health/ready; then exit 0; fi
+            sleep 5
+          done
+          docker compose logs plausible
+          exit 1
+
+      - name: Ingest an event and read it back
+        run: |
+          docker compose exec -T plausible /app/bin/plausible rpc '
+            pw = "Smoke-test-password-#{System.unique_integer([:positive])}"
+            user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Smoke", email: "smoke@example.com", password: pw, password_confirmation: pw}))
+            {:ok, _} = Plausible.Sites.create(user, %{"domain" => "smoke.example.com", "timezone" => "UTC"})
+            IO.puts("site created")
+          '
+          # the site cache picks up new sites within a minute, so keep sending
+          for i in $(seq 1 30); do
+            curl -sS -X POST http://localhost:8000/api/event \
+              -H 'Content-Type: application/json' \
+              -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' \
+              -H 'X-Forwarded-For: 8.8.8.8' \
+              -d '{"n":"pageview","u":"https://smoke.example.com/hello","d":"smoke.example.com"}'
+            sleep 5
+            n=$(docker compose exec -T postgres psql -U plausible -d plausible -tAc \
+              "SELECT count(*) FROM events_v2 e JOIN sessions_v2 s USING (site_id, session_id) WHERE e.pathname = '/hello'")
+            echo " stored: $n"
+            if [ "$n" -ge 1 ]; then exit 0; fi
+          done
+          docker compose logs plausible
+          exit 1
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 100

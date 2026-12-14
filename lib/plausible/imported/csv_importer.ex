@@ -1,11 +1,18 @@
 defmodule Plausible.Imported.CSVImporter do
   @moduledoc """
-  CSV importer from either S3 for which it uses ClickHouse [s3 table function](https://clickhouse.com/docs/en/sql-reference/table-functions/s3)
-  or from local storage for which it uses [input function.](https://clickhouse.com/docs/en/sql-reference/table-functions/input)
+  CSV importer from either S3 or local storage.
+
+  Each CSV file is streamed into Postgres with `COPY ... FROM STDIN` into a
+  temporary staging table, then moved into its `imported_*` table with the
+  site and import ids. Like upstream's ClickHouse `input()`/`s3()` import,
+  columns are matched by the names in the CSV header, unknown columns are
+  ignored and rows outside the import's date range are skipped.
   """
 
   use Plausible.Imported.Importer
   import Ecto.Query, only: [from: 2]
+
+  alias Plausible.IngestRepo
 
   @impl true
   def name(), do: :csv
@@ -41,18 +48,13 @@ defmodule Plausible.Imported.CSVImporter do
       )
     end
 
-    {:ok, ch} =
-      Plausible.IngestRepo.config()
-      |> Keyword.replace!(:pool_size, 1)
-      |> Ch.start_link()
-
     case storage do
-      "s3" -> import_s3(ch, site_import, uploads)
-      "local" -> import_local(ch, site_import, uploads)
+      "s3" -> import_s3(site_import, uploads)
+      "local" -> import_local(site_import, uploads)
     end
   rescue
-    # we are cancelling on any argument or ClickHouse errors, assuming they are permanent
-    e in [ArgumentError, Ch.Error] ->
+    # we are cancelling on any argument or database errors, assuming they are permanent
+    e in [ArgumentError, Postgrex.Error, NimbleCSV.ParseError] ->
       # see Plausible.Imported.Importer for more details on transient vs permanent errors
       {:error, Exception.message(e)}
   end
@@ -77,96 +79,135 @@ defmodule Plausible.Imported.CSVImporter do
     :ok
   end
 
-  defp import_s3(ch, site_import, uploads) do
-    %{
-      id: import_id,
-      site_id: site_id,
-      start_date: start_date,
-      end_date: end_date
-    } = site_import
-
-    %{access_key_id: s3_access_key_id, secret_access_key: s3_secret_access_key} =
-      Plausible.S3.import_clickhouse_credentials()
+  defp import_s3(site_import, uploads) do
+    bucket = Plausible.S3.imports_bucket()
 
     Enum.each(uploads, fn upload ->
       %{"filename" => filename, "s3_url" => s3_url} = upload
 
       {table, _, _} = parse_filename!(filename)
-      s3_structure = input_structure!(table)
-      s3_columns = input_columns!(table)
 
-      statement =
-        """
-        INSERT INTO {table:Identifier}(site_id,import_id,#{s3_columns}) \
-        SELECT {site_id:UInt64}, {import_id:UInt64}, #{s3_columns} \
-        FROM s3({s3_url:String},{s3_access_key_id:String},{s3_secret_access_key:String},{s3_format:String},{s3_structure:String}) \
-        WHERE date >= {start_date:Date} AND date <= {end_date:Date}\
-        """
+      # s3_url is <endpoint>/<bucket>/<key>: the bucket always goes into the path
+      [_bucket, key] =
+        s3_url |> URI.parse() |> Map.fetch!(:path) |> String.trim_leading("/") |> String.split("/", parts: 2)
 
-      params =
-        %{
-          "table" => table,
-          "site_id" => site_id,
-          "import_id" => import_id,
-          "s3_url" => s3_url,
-          "s3_access_key_id" => s3_access_key_id,
-          "s3_secret_access_key" => s3_secret_access_key,
-          "s3_format" => "CSVWithNames",
-          "s3_structure" => s3_structure,
-          "start_date" => start_date,
-          "end_date" => end_date
-        }
+      chunks =
+        bucket
+        |> ExAws.S3.download_file(key, :memory, chunk_size: 512_000)
+        |> ExAws.stream!()
 
-      Ch.query!(ch, statement, params, timeout: :infinity)
+      copy_csv!(site_import, table, chunks)
     end)
   end
 
-  defp import_local(ch, site_import, uploads) do
-    %{
-      id: import_id,
-      site_id: site_id,
-      start_date: start_date,
-      end_date: end_date
-    } = site_import
+  defp import_local(site_import, uploads) do
+    Enum.each(uploads, fn upload ->
+      %{"filename" => filename, "local_path" => local_path} = upload
 
-    DBConnection.run(
-      ch,
-      fn conn ->
-        Enum.each(uploads, fn upload ->
-          %{"filename" => filename, "local_path" => local_path} = upload
+      {table, _, _} = parse_filename!(filename)
 
-          {table, _, _} = parse_filename!(filename)
-          input_structure = input_structure!(table)
-          input_columns = input_columns!(table)
-
-          statement =
-            """
-            INSERT INTO {table:Identifier}(site_id,import_id,#{input_columns}) \
-            SELECT {site_id:UInt64}, {import_id:UInt64}, #{input_columns} \
-            FROM input({input_structure:String}) \
-            WHERE date >= {start_date:Date} AND date <= {end_date:Date} \
-            FORMAT CSVWithNames
-            """
-
-          params = %{
-            "table" => table,
-            "site_id" => site_id,
-            "import_id" => import_id,
-            "input_structure" => input_structure,
-            "start_date" => start_date,
-            "end_date" => end_date
-          }
-
-          # we are reading in 512KB chunks for better performance
-          # the default would've been line by line (not great for a CSV)
-          File.stream!(local_path, 512_000)
-          |> Stream.into(Ch.stream(conn, statement, params))
-          |> Stream.run()
-        end)
-      end,
-      timeout: :infinity
-    )
+      # we are reading in 512KB chunks for better performance
+      # the default would've been line by line (not great for a CSV)
+      copy_csv!(site_import, table, File.stream!(local_path, 512_000))
+    end)
   end
+
+  @staging "csv_import_staging"
+
+  defp copy_csv!(site_import, table, chunks) do
+    %{id: import_id, site_id: site_id, start_date: start_date, end_date: end_date} = site_import
+
+    known = input_columns_with_types!(table)
+
+    # Map the CSV header to staging columns: known columns by name, anything
+    # else into throwaway text columns.
+    staging_columns =
+      chunks
+      |> read_header()
+      |> Enum.with_index()
+      |> Enum.map(fn {name, index} ->
+        case List.keyfind(known, name, 0) do
+          {^name, type} -> {name, type}
+          nil -> {"_ignored_#{index}", "text"}
+        end
+      end)
+      |> Enum.uniq_by(fn {name, _type} -> name end)
+
+    present = Enum.filter(known, fn {name, _} -> List.keymember?(staging_columns, name, 0) end)
+
+    if not List.keymember?(present, "date", 0) do
+      raise ArgumentError, "CSV file for #{table} has no date column"
+    end
+
+    text_columns = for {name, "text"} <- staging_columns, do: quote_name(name)
+
+    columns_sql = Enum.map_join(staging_columns, ", ", fn {n, t} -> "#{quote_name(n)} #{t}" end)
+
+    select_sql =
+      Enum.map_join(present, ", ", fn
+        {name, "text"} -> quote_name(name)
+        {"date", _} -> ~s("date")
+        {name, _type} -> "COALESCE(#{quote_name(name)}, 0)"
+      end)
+
+    target = if table == "imported_locations", do: "imported_locations_raw", else: table
+
+    copy_options =
+      if text_columns == [] do
+        "FORMAT csv, HEADER true"
+      else
+        "FORMAT csv, HEADER true, FORCE_NOT_NULL (#{Enum.join(text_columns, ", ")})"
+      end
+
+    {:ok, _} =
+      IngestRepo.transaction(
+        fn ->
+          IngestRepo.query!("CREATE TEMPORARY TABLE #{@staging} (#{columns_sql}) ON COMMIT DROP")
+
+          stream =
+            Ecto.Adapters.SQL.stream(
+              IngestRepo,
+              "COPY #{@staging} FROM STDIN WITH (#{copy_options})",
+              []
+            )
+
+          Enum.into(chunks, stream)
+
+          IngestRepo.query!(
+            """
+            INSERT INTO #{target} (site_id, import_id, #{Enum.map_join(present, ", ", &quote_name(elem(&1, 0)))})
+            SELECT $1, $2, #{select_sql} FROM #{@staging}
+            WHERE "date" >= $3 AND "date" <= $4
+            """,
+            [site_id, import_id, start_date, end_date],
+            timeout: :infinity
+          )
+        end,
+        timeout: :infinity
+      )
+
+    :ok
+  end
+
+  # Reads just enough of the stream to get the header line.
+  defp read_header(chunks) do
+    first_line =
+      Enum.reduce_while(chunks, "", fn chunk, acc ->
+        acc = acc <> chunk
+
+        case :binary.split(acc, "\n") do
+          [line, _rest] -> {:halt, line}
+          [_no_newline_yet] -> {:cont, acc}
+        end
+      end)
+
+    case NimbleCSV.RFC4180.parse_string(first_line, skip_headers: false) do
+      [header] -> Enum.map(header, &String.trim/1)
+      _ -> raise ArgumentError, "CSV file has no header"
+    end
+  end
+
+  defp quote_name(name), do: ~s(") <> String.replace(name, ~s("), ~s("")) <> ~s(")
 
   input_structures = %{
     "imported_browsers" =>
@@ -270,18 +311,18 @@ defmodule Plausible.Imported.CSVImporter do
           {table :: String.t(), start_date :: Date.t(), end_date :: Date.t()}
   def parse_filename!(filename)
 
-  for {table, input_structure} <- input_structures do
-    defp input_structure!(unquote(table)), do: unquote(input_structure)
+  pg_types = %{"Date" => "date", "String" => "text", "UInt64" => "bigint", "UInt32" => "bigint"}
 
+  for {table, input_structure} <- input_structures do
     input_columns =
       input_structure
       |> String.split(",", trim: true)
-      |> Enum.map_join(",", fn kv ->
-        [col, _type] = String.split(kv)
-        String.trim(col)
+      |> Enum.map(fn kv ->
+        [col, type] = String.split(kv)
+        {String.trim(col), Map.fetch!(pg_types, type)}
       end)
 
-    defp input_columns!(unquote(table)), do: unquote(input_columns)
+    defp input_columns_with_types!(unquote(table)), do: unquote(Macro.escape(input_columns))
 
     def parse_filename!(
           <<unquote(table)::bytes, ?_, start_date::8-bytes, ?_, end_date::8-bytes, ".csv">>

@@ -47,19 +47,23 @@ defmodule Plausible.Workers.SetLegacyTimeOnPageCutoff do
   end
 
   defp sites_with_engagement_data(cutoff_date) do
+    cutoff = cutoff_date |> to_date() |> NaiveDateTime.new!(~T[00:00:00])
+    window_start = NaiveDateTime.add(cutoff, -48, :hour)
+    window_end = NaiveDateTime.add(cutoff, -24, :hour)
+
     site_info_q =
       from(
         e in "events_v2",
-        where: e.timestamp >= fragment("toStartOfHour(? - toIntervalHour(48))", ^cutoff_date),
-        where: e.timestamp < fragment("toStartOfHour(? - toIntervalHour(24))", ^cutoff_date),
+        where: e.timestamp >= ^window_start,
+        where: e.timestamp < ^window_end,
         group_by: e.site_id,
         select: %{
           site_id: e.site_id,
           hours_with_engagement:
             fragment(
-              "uniqIf(toStartOfHour(timestamp), name = 'engagement' AND engagement_time > 0)"
+              "count(DISTINCT date_trunc('hour', timestamp)) FILTER (WHERE name = 'engagement' AND engagement_time > 0)"
             ),
-          is_small_site: fragment("count() < 2000")
+          is_small_site: fragment("count(*) < 2000")
         }
       )
 
@@ -68,9 +72,13 @@ defmodule Plausible.Workers.SetLegacyTimeOnPageCutoff do
         s in subquery(site_info_q),
         select: %{
           small_sites:
-            fragment("groupArrayIf(site_id, (is_small_site and hours_with_engagement > 0))"),
+            fragment(
+              "COALESCE(array_agg(site_id) FILTER (WHERE is_small_site AND hours_with_engagement > 0), '{}')"
+            ),
           large_sites:
-            fragment("groupArrayIf(site_id, (not is_small_site and hours_with_engagement = 24))")
+            fragment(
+              "COALESCE(array_agg(site_id) FILTER (WHERE NOT is_small_site AND hours_with_engagement = 24), '{}')"
+            )
         }
       )
 
@@ -78,6 +86,9 @@ defmodule Plausible.Workers.SetLegacyTimeOnPageCutoff do
 
     {MapSet.new(result.small_sites), MapSet.new(result.large_sites)}
   end
+
+  defp to_date(%Date{} = date), do: date
+  defp to_date(date) when is_binary(date), do: Date.from_iso8601!(date)
 
   defp filter_sites_needing_update({small_sites, large_sites}) do
     needing_update =

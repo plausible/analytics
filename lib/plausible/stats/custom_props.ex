@@ -14,8 +14,8 @@ defmodule Plausible.Stats.CustomProps do
 
       _ ->
         from(e in base_event_query(query),
-          join: meta in fragment("meta"),
-          hints: "ARRAY",
+          inner_lateral_join:
+            meta in fragment("SELECT unnest(?) AS key", field(e, :"meta.key")),
           on: true,
           select: meta.key,
           distinct: true

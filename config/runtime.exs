@@ -110,35 +110,34 @@ mailer_email =
 
 app_version = get_var_from_path_or_env(config_dir, "APP_VERSION", "0.0.1")
 
-ch_db_url =
-  get_var_from_path_or_env(
-    config_dir,
-    "CLICKHOUSE_DATABASE_URL",
-    "http://plausible_events_db:8123/plausible_events_db"
-  )
-
+# Analytics data (events, sessions, imported stats) lives in the same Postgres
+# database as everything else. The write buffers batch rows in memory and
+# flush them with COPY every INGEST_FLUSH_INTERVAL_MS or once
+# INGEST_MAX_BUFFER_ROWS rows are waiting.
 {ingest_pool_size, ""} =
   get_var_from_path_or_env(
     config_dir,
-    "CLICKHOUSE_INGEST_POOL_SIZE",
-    "5"
+    "INGEST_POOL_SIZE",
+    "3"
   )
   |> Integer.parse()
 
-{ch_flush_interval_ms, ""} =
+{ingest_flush_interval_ms, ""} =
   config_dir
-  |> get_var_from_path_or_env("CLICKHOUSE_FLUSH_INTERVAL_MS", "5000")
+  |> get_var_from_path_or_env(
+    "INGEST_FLUSH_INTERVAL_MS",
+    get_var_from_path_or_env(config_dir, "CLICKHOUSE_FLUSH_INTERVAL_MS", "5000")
+  )
   |> Integer.parse()
 
-if get_var_from_path_or_env(config_dir, "CLICKHOUSE_MAX_BUFFER_SIZE") do
-  Logger.warning(
-    "CLICKHOUSE_MAX_BUFFER_SIZE is deprecated, please use CLICKHOUSE_MAX_BUFFER_SIZE_BYTES instead"
-  )
-end
-
-{ch_max_buffer_size, ""} =
+{ingest_max_buffer_rows, ""} =
   config_dir
-  |> get_var_from_path_or_env("CLICKHOUSE_MAX_BUFFER_SIZE_BYTES", "100000")
+  |> get_var_from_path_or_env("INGEST_MAX_BUFFER_ROWS", "10000")
+  |> Integer.parse()
+
+{stats_pool_size, ""} =
+  config_dir
+  |> get_var_from_path_or_env("STATS_POOL_SIZE", "10")
   |> Integer.parse()
 
 persistor_backend =
@@ -598,71 +597,28 @@ config :plausible, Plausible.HelpScout,
 config :plausible, :imported,
   max_buffer_size: get_int_from_path_or_env(config_dir, "IMPORTED_MAX_BUFFER_SIZE", 10_000)
 
-maybe_ch_ipv6 = get_bool_from_path_or_env(config_dir, "ECTO_CH_IPV6", false)
-
-if maybe_ch_ipv6 && config_env() in [:ce, :ce_dev, :ce_test] do
-  Logger.warning(
-    "ECTO_CH_IPV6 is no longer necessary as all TCP connections now try IPv6 automatically with IPv4 fallback"
-  )
-end
-
-ch_cacertfile = get_var_from_path_or_env(config_dir, "CLICKHOUSE_CACERTFILE")
-
-ch_transport_opts = [
-  keepalive: true,
-  show_econnreset: true,
-  inet6: maybe_ch_ipv6
-]
-
-ch_transport_opts =
-  if ch_cacertfile do
-    ch_transport_opts ++ [cacertfile: ch_cacertfile]
-  else
-    ch_transport_opts
-  end
-
+# The analytics repos reuse Plausible.Repo's connection settings
+# (see Plausible.AnalyticsRepo); only pool sizes differ.
 config :plausible, Plausible.ClickhouseRepo,
   queue_target: 500,
   queue_interval: 2000,
-  url: ch_db_url,
-  transport_opts: ch_transport_opts,
-  settings: [
-    readonly: 1,
-    join_algorithm: "direct,parallel_hash,hash"
-  ]
+  pool_size: stats_pool_size
 
 config :plausible, Plausible.IngestRepo,
   queue_target: 500,
   queue_interval: 2000,
-  url: ch_db_url,
-  transport_opts: ch_transport_opts,
-  flush_interval_ms: ch_flush_interval_ms,
-  max_buffer_size: ch_max_buffer_size,
-  pool_size: ingest_pool_size,
-  settings: [
-    materialized_views_ignore_errors: 1
-  ],
-  table_settings: [
-    storage_policy: get_var_from_path_or_env(config_dir, "CLICKHOUSE_DEFAULT_STORAGE_POLICY")
-  ]
+  flush_interval_ms: ingest_flush_interval_ms,
+  max_buffer_size: ingest_max_buffer_rows,
+  pool_size: ingest_pool_size
 
 config :plausible, Plausible.AsyncInsertRepo,
   queue_target: 500,
   queue_interval: 2000,
-  url: ch_db_url,
-  transport_opts: ch_transport_opts,
-  pool_size: 1,
-  settings: [
-    async_insert: 1,
-    wait_for_async_insert: 0,
-    materialized_views_ignore_errors: 1
-  ]
+  pool_size: 1
 
 config :plausible, Plausible.ImportDeletionRepo,
   queue_target: 500,
   queue_interval: 2000,
-  url: ch_db_url,
-  transport_opts: ch_transport_opts,
   pool_size: 1
 
 config :plausible, Plausible.Ingestion.Persistor,
@@ -795,7 +751,9 @@ base_cron = [
   # Every 2 hours
   {"0 */2 * * *", Plausible.Workers.ExpireDomainChangeTransitions},
   # Daily at midnight
-  {"0 0 * * *", Plausible.Workers.LocationsSync}
+  {"0 0 * * *", Plausible.Workers.LocationsSync},
+  # Daily at 3:00 UTC
+  {"0 3 * * *", Plausible.Workers.EnsureAnalyticsPartitions}
 ]
 
 cloud_cron = [
@@ -832,7 +790,8 @@ base_queues = [
   domain_change_transition: 1,
   check_accept_traffic_until: 1,
   clickhouse_clean_sites: 1,
-  locations_sync: 1
+  locations_sync: 1,
+  analytics_partitions: 1
 ]
 
 cloud_queues = [

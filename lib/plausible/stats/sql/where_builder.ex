@@ -51,7 +51,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
         dynamic([x], x.site_id == ^query.site_id)
 
       [_ | _] = ids ->
-        dynamic([x], fragment("? in ?", x.site_id, ^ids))
+        dynamic([x], fragment("? = ANY(?)", x.site_id, ^ids))
     end
   end
 
@@ -224,7 +224,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
       [t],
       has_key(t, column_name, ^prop_name) and
         fragment(
-          "arrayExists(k -> match(?, k), ?)",
+          "? ~ ANY(?)",
           get_by_key(t, column_name, ^prop_name),
           ^clauses
         )
@@ -236,7 +236,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
       [t],
       has_key(t, column_name, ^prop_name) and
         fragment(
-          "not(arrayExists(k -> match(?, k), ?))",
+          "NOT (? ~ ANY(?))",
           get_by_key(t, column_name, ^prop_name),
           ^clauses
         )
@@ -326,6 +326,16 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
   defp db_field_val(:utm_campaign, @no_ref), do: ""
   defp db_field_val(:utm_content, @no_ref), do: ""
   defp db_field_val(:utm_term, @no_ref), do: ""
+  # ClickHouse casts string values to the column's integer type; Postgres needs integers.
+  defp db_field_val(:city, @not_set), do: 0
+
+  defp db_field_val(:city, val) when is_binary(val) do
+    case Integer.parse(val) do
+      {city_id, ""} -> city_id
+      _ -> -1
+    end
+  end
+
   defp db_field_val(_, @not_set), do: ""
   defp db_field_val(_, val), do: val
 

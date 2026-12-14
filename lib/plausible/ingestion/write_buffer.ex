@@ -1,16 +1,27 @@
 defmodule Plausible.Ingestion.WriteBuffer do
-  @moduledoc false
+  @moduledoc """
+  Buffers rows in memory and writes them to Postgres in batches.
+
+  Upstream buffered RowBinary for ClickHouse; here the buffer holds rows that
+  are already encoded for `COPY` (see `Plausible.Ingestion.Copy`) and hands
+  them to the `:flush` function given at start-up, at most every
+  `flush_interval_ms` or when `max_buffer_size` rows are waiting.
+  """
   use GenServer
   require Logger
 
   alias Plausible.IngestRepo
 
+  # When a flush fails (e.g. the database is restarting), rows are kept and
+  # retried on the next tick, up to this many times the buffer limit.
+  @max_retained_factor 10
+
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.fetch!(opts, :name))
   end
 
-  def insert(server, row_binary) do
-    GenServer.cast(server, {:insert, row_binary})
+  def insert(server, rows) when is_list(rows) do
+    GenServer.cast(server, {:insert, rows})
   end
 
   def flush(server) do
@@ -28,32 +39,30 @@ defmodule Plausible.Ingestion.WriteBuffer do
 
     {:ok,
      %{
-       buffer: buffer,
+       buffer: Enum.reverse(buffer),
        timer: timer,
        name: Keyword.fetch!(opts, :name),
-       insert_sql: Keyword.fetch!(opts, :insert_sql),
-       insert_opts: Keyword.fetch!(opts, :insert_opts),
-       header: Keyword.fetch!(opts, :header),
-       buffer_size: IO.iodata_length(buffer),
+       flush: Keyword.fetch!(opts, :flush),
+       buffer_size: length(buffer),
        max_buffer_size: max_buffer_size,
        flush_interval_ms: flush_interval_ms
      }}
   end
 
   @impl true
-  def handle_cast({:insert, row_binary}, state) do
+  def handle_cast({:insert, rows}, state) do
     state = %{
       state
-      | buffer: [state.buffer | row_binary],
-        buffer_size: state.buffer_size + IO.iodata_length(row_binary)
+      | buffer: Enum.reverse(rows, state.buffer),
+        buffer_size: state.buffer_size + length(rows)
     }
 
     if state.buffer_size >= state.max_buffer_size do
-      Logger.notice("#{state.name} buffer full, flushing to ClickHouse")
+      Logger.notice("#{state.name} buffer full, flushing to Postgres")
       Process.cancel_timer(state.timer)
-      do_flush(state)
+      state = do_flush(state)
       new_timer = Process.send_after(self(), :tick, state.flush_interval_ms)
-      {:noreply, %{state | buffer: [], timer: new_timer, buffer_size: 0}}
+      {:noreply, %{state | timer: new_timer}}
     else
       {:noreply, state}
     end
@@ -61,18 +70,20 @@ defmodule Plausible.Ingestion.WriteBuffer do
 
   @impl true
   def handle_info(:tick, state) do
-    do_flush(state)
+    state = do_flush(state)
     timer = Process.send_after(self(), :tick, state.flush_interval_ms)
-    {:noreply, %{state | buffer: [], buffer_size: 0, timer: timer}}
+    {:noreply, %{state | timer: timer}}
   end
+
+  def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
 
   @impl true
   def handle_call(:flush, _from, state) do
     %{timer: timer, flush_interval_ms: flush_interval_ms} = state
     Process.cancel_timer(timer)
-    do_flush(state)
+    state = do_flush(state)
     new_timer = Process.send_after(self(), :tick, flush_interval_ms)
-    {:reply, :ok, %{state | buffer: [], buffer_size: 0, timer: new_timer}}
+    {:reply, :ok, %{state | timer: new_timer}}
   end
 
   @impl true
@@ -81,24 +92,36 @@ defmodule Plausible.Ingestion.WriteBuffer do
     do_flush(state)
   end
 
+  defp do_flush(%{buffer: []} = state), do: state
+
   defp do_flush(state) do
-    %{
-      buffer: buffer,
-      buffer_size: buffer_size,
-      insert_opts: insert_opts,
-      insert_sql: insert_sql,
-      header: header,
-      name: name
-    } = state
+    %{buffer: buffer, buffer_size: buffer_size, name: name, flush: flush} = state
+    rows = Enum.reverse(buffer)
 
-    case buffer do
-      [] ->
-        nil
+    Logger.notice("Flushing #{buffer_size} row(s) from #{name}")
 
-      _not_empty ->
-        Logger.notice("Flushing #{buffer_size} byte(s) RowBinary from #{name}")
-        IngestRepo.query!(insert_sql, [header | buffer], insert_opts)
+    try do
+      flush.(rows)
+      %{state | buffer: [], buffer_size: 0}
+    rescue
+      e ->
+        if raise_on_flush_error?(), do: reraise(e, __STACKTRACE__)
+
+        Logger.error(
+          "Flushing #{name} failed: " <> Exception.format(:error, e, __STACKTRACE__)
+        )
+
+        if buffer_size > state.max_buffer_size * @max_retained_factor do
+          Logger.error("Dropping #{buffer_size} row(s) from #{name}")
+          %{state | buffer: [], buffer_size: 0}
+        else
+          state
+        end
     end
+  end
+
+  defp raise_on_flush_error? do
+    Keyword.get(Application.get_env(:plausible, IngestRepo), :raise_on_flush_error, false)
   end
 
   defp default_flush_interval_ms do
@@ -108,47 +131,4 @@ defmodule Plausible.Ingestion.WriteBuffer do
   defp default_max_buffer_size do
     Keyword.fetch!(Application.get_env(:plausible, IngestRepo), :max_buffer_size)
   end
-
-  @doc false
-  def compile_time_prepare(schema) do
-    fields =
-      schema.__schema__(:fields)
-      |> Enum.reject(&(&1 in fields_to_ignore()))
-
-    types =
-      Enum.map(fields, fn field ->
-        type = schema.__schema__(:type, field) || raise "missing type for #{field}"
-
-        type
-        |> Ecto.Type.type()
-        |> Ecto.Adapters.ClickHouse.Schema.remap_type(schema, field)
-      end)
-
-    encoding_types = Ch.RowBinary.encoding_types(types)
-
-    header =
-      fields
-      |> Enum.map(&to_string/1)
-      |> Ch.RowBinary.encode_names_and_types(types)
-      |> IO.iodata_to_binary()
-
-    insert_sql =
-      "INSERT INTO #{schema.__schema__(:source)} (#{Enum.join(fields, ", ")}) FORMAT RowBinaryWithNamesAndTypes"
-
-    %{
-      fields: fields,
-      types: types,
-      encoding_types: encoding_types,
-      header: header,
-      insert_sql: insert_sql,
-      insert_opts: [
-        command: :insert,
-        encode: false,
-        source: schema.__schema__(:source),
-        cast_params: []
-      ]
-    }
-  end
-
-  defp fields_to_ignore(), do: [:acquisition_channel, :interactive?]
 end

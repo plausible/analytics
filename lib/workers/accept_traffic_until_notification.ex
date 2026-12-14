@@ -83,7 +83,7 @@ defmodule Plausible.Workers.AcceptTrafficUntil do
 
     ClickhouseRepo.exists?(
       from e in "events_v2",
-        where: fragment("toDate(?) >= ?", e.timestamp, ^ago_2d),
+        where: e.timestamp >= ^NaiveDateTime.new!(ago_2d, ~T[00:00:00]),
         where: e.site_id in ^site_ids
     )
   end
