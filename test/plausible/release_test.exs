@@ -150,9 +150,10 @@ defmodule Plausible.ReleaseTest do
 
       # the Postgres analytics schema is created after all upstream Postgres migrations
       assert rest =~ """
-             Plausible.ReleaseTest.Analytics [_build/test/lib/plausible/priv/ingest_repo/migrations] streak up to version 20251212000001:
+             Plausible.ReleaseTest.Analytics [_build/test/lib/plausible/priv/ingest_repo/migrations] streak up to version 20251214000000:
                * 20251212000000_create_postgres_analytics_schema
                * 20251212000001_populate_location_data
+               * 20251214000000_drop_legacy_fork_tables
              """
 
       fake_migrate(PostgreSQL, last_migration(PostgreSQL))
