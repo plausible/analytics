@@ -46,6 +46,9 @@ export function onPageviewIgnored() {
 }
 
 function triggerEngagement() {
+  if (scrollMeasurePending) {
+    measureScrollDepth()
+  }
   var engagementTime = getEngagementTime()
 
   /*
@@ -166,12 +169,37 @@ export function init() {
     }, 200)
   })
 
+  // Reading the document height forces a synchronous layout when layout is
+  // dirty, which is slow on large pages. Measure at most once per frame, right
+  // after the frame has rendered, instead of on every scroll event.
   document.addEventListener('scroll', function () {
-    currentDocumentHeight = getDocumentHeight()
-    var currentScrollDepthPx = getCurrentScrollDepthPx()
+    if (scrollMeasurePending) return
+    scrollMeasurePending = true
 
-    if (currentScrollDepthPx > maxScrollDepthPx) {
-      maxScrollDepthPx = currentScrollDepthPx
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        setTimeout(measureScrollDepthIfPending, 0)
+      })
+    } else {
+      setTimeout(measureScrollDepthIfPending, 0)
     }
   })
+}
+
+var scrollMeasurePending = false
+
+function measureScrollDepthIfPending() {
+  if (scrollMeasurePending) {
+    measureScrollDepth()
+  }
+}
+
+function measureScrollDepth() {
+  scrollMeasurePending = false
+  currentDocumentHeight = getDocumentHeight()
+  var currentScrollDepthPx = getCurrentScrollDepthPx()
+
+  if (currentScrollDepthPx > maxScrollDepthPx) {
+    maxScrollDepthPx = currentScrollDepthPx
+  }
 }
