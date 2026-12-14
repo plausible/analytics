@@ -5,10 +5,10 @@ defmodule PlausibleWeb.MCP.Tools do
 
   import Plug.Conn, only: [assign: 3]
 
-  alias PlausibleWeb.MCP.Tools.{ListSites, QueryStats}
+  alias PlausibleWeb.MCP.Tools.{GetSite, ListSites, QueryStats}
 
   @test_tools Application.compile_env(:plausible, [__MODULE__, :test_tools], [])
-  @tools [ListSites, QueryStats] ++ @test_tools
+  @tools [ListSites, GetSite, QueryStats] ++ @test_tools
 
   @definitions Enum.map(@tools, & &1.definition())
   @tools_by_name Map.new(@tools, &{&1.definition().name, &1})
@@ -17,16 +17,21 @@ defmodule PlausibleWeb.MCP.Tools do
 
   def fetch(name), do: Map.fetch(@tools_by_name, name)
 
+  # MCP grants are scoped to a team: only its members find its sites, and
+  # only by their current domain.
   def assign_site(conn, tool, %{"site_id" => domain}) when is_binary(domain) do
+    team = conn.assigns.current_team
+
     with true <- Map.get(tool.access_requirements(), :site_scoped?, false),
-         %Plausible.Site{} = site <-
-           Plausible.Sites.get_for_team_member(
-             conn.assigns.current_user,
-             conn.assigns.current_team,
-             domain
-           ) do
+         %{site: site, team_role: team_role} = site_with_roles
+         when site.team_id == team.id and team_role not in [nil, :guest] <-
+           Plausible.Sites.get_with_roles(conn.assigns.current_user, domain) do
       Plausible.OpenTelemetry.add_site_attributes(site)
-      assign(conn, :site, site)
+
+      conn
+      |> assign(:site, site)
+      |> assign(:team_role, site_with_roles.team_role)
+      |> assign(:guest_role, site_with_roles.guest_role)
     else
       _ -> conn
     end

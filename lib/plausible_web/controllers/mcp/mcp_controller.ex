@@ -234,7 +234,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp instructions do
-    "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, then query_stats to query their analytics."
+    "#{Plausible.product_name()} MCP server. Use list_sites to discover the sites the authorized team can access, get_site to see a site's details, and query_stats to query their analytics."
   end
 
   defp send_response(conn, %Response{body: nil} = response) do

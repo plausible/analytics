@@ -85,6 +85,21 @@ defmodule PlausibleWeb.Api.ExternalStatsController.AuthTest do
       })
     end
 
+    test "can query a site as a super admin", %{conn: conn, api_key: api_key} do
+      site = new_site()
+
+      conn =
+        conn
+        |> with_api_key(api_key)
+        |> post("/api/v2/query", %{
+          "site_id" => site.domain,
+          "metrics" => ["pageviews"],
+          "date_range" => "all"
+        })
+
+      assert %{"results" => [%{"metrics" => [0]}]} = json_response(conn, 200)
+    end
+
     test "can access as a super admin even if site is locked", %{
       conn: conn,
       api_key: api_key,

@@ -14,21 +14,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
 
   @pagination_opts [cursor_fields: [{:id, :desc}], limit: 100, maximum_limit: 1000]
 
-  def index(conn, params) do
-    user = conn.assigns.current_user
-    team = conn.assigns.current_team || Teams.get(params["team_id"])
-
-    page =
-      user
-      |> Sites.for_user_query(team)
-      |> paginate(params, @pagination_opts)
-
-    json(conn, %{
-      sites: page.entries |> Enum.map(&get_site_response_for_index/1),
-      meta: pagination_meta(page.metadata)
-    })
-  end
-
   def guests_index(conn, params) do
     case find_site(conn, [:owner, :admin, :editor, :viewer]) do
       {:ok, site} ->
@@ -157,18 +142,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
         conn
         |> put_status(400)
         |> json(serialize_errors(changeset))
-    end
-  end
-
-  def get_site(conn, _params) do
-    with {:ok, site} <- find_site(conn, [:owner, :admin, :editor, :viewer]),
-         {:ok, tracker_script_configuration} <- get_or_create_config(site, %{}) do
-      site = struct(site, tracker_script_configuration: tracker_script_configuration)
-
-      json(conn, get_site_response(site))
-    else
-      {:error, :site_not_found} ->
-        H.not_found(conn, "Site could not be found")
     end
   end
 
@@ -541,10 +514,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:error, {:tracker_script_configuration_invalid, changeset}}
     end
-  end
-
-  defp get_site_response_for_index(site) do
-    site |> Map.take([:domain, :timezone])
   end
 
   defp get_site_response(site) do

@@ -2,6 +2,7 @@ defmodule PlausibleWeb.Router do
   use PlausibleWeb, :router
   use Plausible
   import Phoenix.LiveView.Router
+  import PlausibleWeb.Api.RunOperation, only: :macros
 
   pipeline :browser do
     plug :accepts, ["html"]
@@ -336,13 +337,11 @@ defmodule PlausibleWeb.Router do
     private: %{
       allow_consolidated_views: true
     },
-    assigns: %{
-      api_scope: "stats:read:*",
-      api_context: :site
-    } do
+    assigns: %{api_context: :site} do
     pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
 
-    post "/query", ExternalQueryApiController, :query, assigns: %{tool: "query_stats"}
+    operation :post, "/query", Plausible.Stats.Operations.QueryStats,
+      assigns: %{permit_super_admins?: true}
   end
 
   scope "/api/docs", PlausibleWeb.Api do
@@ -362,14 +361,16 @@ defmodule PlausibleWeb.Router do
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
+        operation :get, "/", Plausible.Sites.Operations.ListSites
+
         get "/teams", ExternalSitesController, :teams_index
 
         scope assigns: %{api_context: :site} do
           get "/goals", ExternalSitesController, :goals_index
           get "/custom-props", ExternalSitesController, :custom_props_index
           get "/guests", ExternalSitesController, :guests_index
-          get "/:site_id", ExternalSitesController, :get_site
+
+          operation :get, "/:site_id", Plausible.Sites.Operations.GetSite
         end
       end
 
