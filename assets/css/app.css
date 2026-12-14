@@ -358,3 +358,12 @@ iframe[hidden] {
   content: '';
   transform: rotate(45deg) translateY(1px);
 }
+
+/* iOS Safari zooms into text fields with a font size below 16px on focus. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='color']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
