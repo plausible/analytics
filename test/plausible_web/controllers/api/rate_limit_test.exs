@@ -2,6 +2,7 @@ defmodule PlausibleWeb.Api.RateLimitTest do
   use ExUnit.Case, async: false
   use Plausible.TestUtils
 
+  alias Plausible.ApiRequestLog.HourlyUsage
   alias Plausible.Auth.ApiKey
   alias Plausible.Teams.Team
   alias PlausibleWeb.Api.RateLimit
@@ -30,6 +31,21 @@ defmodule PlausibleWeb.Api.RateLimitTest do
   end
 
   describe "check_burst_and_hourly/2" do
+    @tag :ee_only
+    test "refuses a zero hourly limit when hourly usage is unavailable" do
+      :ok = Supervisor.terminate_child(Plausible.Supervisor, HourlyUsage)
+
+      on_exit(fn ->
+        assert {:ok, _pid} = Supervisor.restart_child(Plausible.Supervisor, HourlyUsage)
+      end)
+
+      team = %Team{id: System.unique_integer([:positive]), hourly_api_request_limit: 0}
+      api_key = %ApiKey{team: team}
+
+      assert {:error, :rate_limit_hourly, %{limit: 0}} =
+               RateLimit.check_burst_and_hourly(api_key, team)
+    end
+
     @tag :ee_only
     test "an hourly denial includes the limit and the reset time" do
       patch_env(RateLimit, legacy_per_user_hourly_request_limit: 0)

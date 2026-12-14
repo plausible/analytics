@@ -55,10 +55,14 @@ defmodule PlausibleWeb.Api.RateLimit do
 
       now = DateTime.utc_now(:second)
 
-      case HourlyUsage.count(team.id, now) do
-        :unavailable -> :ok
-        count when count < limit -> :ok
-        _count -> hourly_denial(limit, now)
+      if limit <= 0 do
+        hourly_denial(limit, now)
+      else
+        case HourlyUsage.count(team.id, now) do
+          :unavailable -> :ok
+          count when count < limit -> :ok
+          _count -> hourly_denial(limit, now)
+        end
       end
     end
 
