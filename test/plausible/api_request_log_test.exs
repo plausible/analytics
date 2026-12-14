@@ -239,6 +239,16 @@ defmodule Plausible.ApiRequestLogTest do
       end
     end
 
+    test "hourly usage is available as soon as the poller starts", %{team: team, api_key: api_key} do
+      :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
+      WriteBuffer.flush()
+
+      assert :ok = Supervisor.terminate_child(Plausible.Supervisor, HourlyUsage)
+      assert {:ok, _pid} = Supervisor.restart_child(Plausible.Supervisor, HourlyUsage)
+
+      assert HourlyUsage.count(team.id, DateTime.utc_now(:second)) == 1
+    end
+
     describe "hourly usage during a ClickHouse outage" do
       @describetag :capture_log
 

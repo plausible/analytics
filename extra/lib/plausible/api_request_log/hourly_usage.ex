@@ -4,6 +4,8 @@ defmodule Plausible.ApiRequestLog.HourlyUsage do
   UTC hour from ClickHouse's `api_request_log` table. It stores the counts in
   ETS on each node so quota checks can read them locally.
 
+  The first poll runs synchronously during startup.
+
   It polls every 10s by default, meaning there's a delay between writing API
   requests and counting. Combined with the write buffer flush interval, counts
   can lag by about 70s.
@@ -48,16 +50,13 @@ defmodule Plausible.ApiRequestLog.HourlyUsage do
   @impl true
   def init(_opts) do
     :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
-    {:ok, nil, {:continue, :poll}}
+    load_counts()
+    schedule_next_poll()
+    {:ok, nil}
   end
 
   @impl true
-  def handle_continue(:poll, nil), do: poll()
-
-  @impl true
-  def handle_info(:poll, nil), do: poll()
-
-  defp poll do
+  def handle_info(:poll, nil) do
     load_counts()
     schedule_next_poll()
     {:noreply, nil}
