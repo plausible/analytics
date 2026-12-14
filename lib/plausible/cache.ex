@@ -168,6 +168,9 @@ defmodule Plausible.Cache do
           |> Enum.each(fn k ->
             Adapter.delete(cache_name, k)
           end)
+
+          # in bag caches a key holds several objects; drop the ones no longer present
+          :ok = Adapter.delete_stale_objects(cache_name, new_items)
         end
 
         :ok
@@ -214,7 +217,13 @@ defmodule Plausible.Cache do
           fn ->
             try do
               items = repo().all(query)
-              :ok = merge_items(items, opts)
+
+              if mode == :all and items == [] do
+                # a full refresh with no rows left must empty the cache
+                Enum.each(Adapter.keys(cache_name), &Adapter.delete(cache_name, &1))
+              else
+                :ok = merge_items(items, opts)
+              end
             catch
               _, e ->
                 Logger.error("Error refreshing '#{cache_name}' - #{inspect(e)}")

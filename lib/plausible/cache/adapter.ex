@@ -111,6 +111,39 @@ defmodule Plausible.Cache.Adapter do
       :ok
   end
 
+  @doc """
+  For caches backed by an ETS bag, deletes the objects stored under the keys
+  of `items` that are not themselves in `items`. A no-op for set tables, where
+  inserting a key already replaces its object.
+  """
+  @spec delete_stale_objects(atom(), [any()]) :: :ok
+  def delete_stale_objects(cache_name, items) when is_list(items) do
+    items
+    |> Enum.group_by(fn {key, _} -> get_name(cache_name, key) end)
+    |> Enum.each(fn {full_cache_name, items} ->
+      ets = ConCache.ets(full_cache_name)
+
+      if :ets.info(ets, :type) in [:bag, :duplicate_bag] do
+        fresh = MapSet.new(items)
+
+        items
+        |> Enum.map(fn {key, _} -> key end)
+        |> Enum.uniq()
+        |> Enum.each(fn key ->
+          for object <- :ets.lookup(ets, key), not MapSet.member?(fresh, object) do
+            :ets.delete_object(ets, object)
+          end
+        end)
+      end
+    end)
+
+    :ok
+  catch
+    :exit, _ ->
+      Logger.error("Error deleting stale objects in '#{cache_name}'")
+      :ok
+  end
+
   @spec delete(atom(), any()) :: :ok
   def delete(cache_name, key) do
     full_cache_name = get_name(cache_name, key)
