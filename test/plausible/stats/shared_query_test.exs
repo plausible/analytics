@@ -51,7 +51,7 @@ defmodule Plausible.Stats.SharedQueryTest do
     assert SharedQuery.fetch(key, 0, fun) == 2
   end
 
-  test "when the running caller fails, waiting callers run the query themselves" do
+  test "when the running caller raises, waiting callers raise the same error" do
     key = key()
     parent = self()
 
@@ -69,9 +69,39 @@ defmodule Plausible.Stats.SharedQueryTest do
       end)
 
     assert_receive :failing_started
-    waiting = Task.async(fn -> SharedQuery.fetch(key, 0, fn -> :recovered end) end)
+
+    waiting =
+      Task.async(fn ->
+        try do
+          SharedQuery.fetch(key, 0, fn -> :not_run end)
+        rescue
+          e in RuntimeError -> {:raised, e.message}
+        end
+      end)
 
     assert Task.await(failing) == {:raised, "boom"}
+    assert Task.await(waiting) == {:raised, "boom"}
+    # nothing is left behind: the next caller runs the query
+    assert SharedQuery.fetch(key, 0, fn -> :fresh end) == :fresh
+  end
+
+  test "when the running caller goes away, waiting callers run the query themselves" do
+    key = key()
+    parent = self()
+
+    runner =
+      spawn(fn ->
+        SharedQuery.fetch(key, 0, fn ->
+          send(parent, :runner_started)
+          Process.sleep(:infinity)
+        end)
+      end)
+
+    assert_receive :runner_started
+    waiting = Task.async(fn -> SharedQuery.fetch(key, 0, fn -> :recovered end) end)
+    Process.sleep(50)
+    Process.exit(runner, :kill)
+
     assert Task.await(waiting) == :recovered
   end
 

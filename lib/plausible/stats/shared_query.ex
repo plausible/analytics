@@ -106,15 +106,12 @@ defmodule Plausible.Stats.SharedQuery do
     result =
       try do
         fun.()
-      rescue
-        e ->
-          :ets.delete(@table, key)
-          notify(key, :retry)
-          reraise e, __STACKTRACE__
       catch
         kind, reason ->
+          # waiting callers fail the same way rather than running the
+          # (e.g. timing out) query again each
           :ets.delete(@table, key)
-          notify(key, :retry)
+          notify(key, {:error, kind, reason})
           :erlang.raise(kind, reason, __STACKTRACE__)
       end
 
@@ -138,7 +135,7 @@ defmodule Plausible.Stats.SharedQuery do
         [{^key, :running, ^pid, _}] ->
           receive do
             {__MODULE__, ^key, {:ok, result}} -> {:ok, result}
-            {__MODULE__, ^key, :retry} -> :retry
+            {__MODULE__, ^key, {:error, kind, reason}} -> {:error, kind, reason}
             {:DOWN, ^ref, :process, ^pid, _} -> :retry
           end
 
@@ -157,8 +154,12 @@ defmodule Plausible.Stats.SharedQuery do
       {:ok, result} ->
         result
 
+      {:error, kind, reason} ->
+        :erlang.raise(kind, reason, [])
+
       :retry ->
-        # the runner failed or went away: run it ourselves (or join a new runner)
+        # the runner went away without a result (e.g. its request was
+        # cancelled): run it ourselves, or join whoever started it again
         :ets.delete_object(@table, {key, :running, pid, nil})
         fetch(key, ttl, fun)
     end

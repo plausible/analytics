@@ -244,30 +244,30 @@ if [ -n "${BENCH_PROFILE:-}" ]; then
     -e BASE="$BASE" -e DOMAIN="$DOMAIN" -e VUS=16 -e SECS=25 /bench/ingest.js > /dev/null 2>&1 &
   sleep 8
   rpc '
-    :tprof.start(%{type: :call_time})
-    :tprof.set_pattern(:_, :_, :_)
-    :tprof.enable_trace(:all)
+    # eprof-style own time per function, with the tracing BIFs (the release
+    # has no :tools application)
+    :erlang.trace_pattern({:_, :_, :_}, true, [:call_time])
+    :erlang.trace(:all, true, [:call])
     Process.sleep(5000)
-    :tprof.disable_trace(:all)
-    {:call_time, rows} = :tprof.collect()
-    :tprof.stop()
-    by_fun =
-      for {mod, fun, arity, per_pid} <- rows, reduce: %{} do
-        acc ->
-          t = Enum.reduce(per_pid, 0, fn {_pid, _count, time}, s -> s + time end)
-          c = Enum.reduce(per_pid, 0, fn {_pid, count, _time}, s -> s + count end)
-          Map.update(acc, {mod, fun, arity}, {c, t}, fn {c0, t0} -> {c0 + c, t0 + t} end)
+    :erlang.trace(:all, false, [:call])
+    rows =
+      for {m, _} <- :code.all_loaded(),
+          {f, a} <- (try do m.module_info(:functions) rescue _ -> [] end),
+          {:call_time, [_ | _] = per_pid} <- [:erlang.trace_info({m, f, a}, :call_time)] do
+        {c, us} = Enum.reduce(per_pid, {0, 0}, fn {_pid, c, s, us}, {c0, t0} -> {c0 + c, t0 + s * 1_000_000 + us} end)
+        {{m, f, a}, c, us}
       end
-    total = by_fun |> Map.values() |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+    :erlang.trace_pattern({:_, :_, :_}, false, [:call_time])
+    total = rows |> Enum.map(&elem(&1, 2)) |> Enum.sum() |> max(1)
     IO.puts("total traced time #{div(total, 1000)} ms")
-    by_mod =
-      Enum.reduce(by_fun, %{}, fn {{m, _, _}, {_, t}}, acc -> Map.update(acc, m, t, &(&1 + t)) end)
     IO.puts("--- top modules (own time)")
-    by_mod |> Enum.sort_by(&(-elem(&1, 1))) |> Enum.take(40)
+    rows
+    |> Enum.reduce(%{}, fn {{m, _, _}, _, t}, acc -> Map.update(acc, m, t, &(&1 + t)) end)
+    |> Enum.sort_by(&(-elem(&1, 1))) |> Enum.take(40)
     |> Enum.each(fn {m, t} -> IO.puts("#{Float.round(t * 100 / total, 1)}%  #{inspect(m)}") end)
     IO.puts("--- top functions (own time)")
-    by_fun |> Enum.sort_by(fn {_, {_, t}} -> -t end) |> Enum.take(50)
-    |> Enum.each(fn {{m, f, a}, {c, t}} -> IO.puts("#{Float.round(t * 100 / total, 1)}%  #{inspect(m)}.#{f}/#{a}  calls=#{c}") end)
+    rows |> Enum.sort_by(&(-elem(&1, 2))) |> Enum.take(60)
+    |> Enum.each(fn {{m, f, a}, c, t} -> IO.puts("#{Float.round(t * 100 / total, 1)}%  #{inspect(m)}.#{f}/#{a}  calls=#{c}") end)
   ' || true
   wait || true
 fi
