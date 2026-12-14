@@ -64,7 +64,7 @@ defmodule Plausible.Stats.SharedQueryTest do
             raise "boom"
           end)
         rescue
-          e -> {:raised, e.message}
+          e in RuntimeError -> {:raised, e.message}
         end
       end)
 

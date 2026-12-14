@@ -107,11 +107,18 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         sessions_q = Plausible.Stats.Sampling.add_query_hint(sessions_q, query)
       end
 
-      from(
-        e in q,
-        join: sq in subquery(sessions_q),
-        on: e.session_id == sq.session_id
-      )
+      if dimensions == [] do
+        # Only filtering: a semi-join lets Postgres hash the sessions once for
+        # all parallel workers instead of grouping them for every worker.
+        semi_q = sessions_q |> exclude(:group_by) |> exclude(:select) |> select([s], s.session_id)
+        from(e in q, where: e.session_id in subquery(semi_q))
+      else
+        from(
+          e in q,
+          join: sq in subquery(sessions_q),
+          on: e.session_id == sq.session_id
+        )
+      end
     else
       q
     end
@@ -131,10 +138,8 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
         events_q = Plausible.Stats.Sampling.add_query_hint(events_q, query)
       end
 
-      from(s in q,
-        join: e in subquery(events_q),
-        on: s.session_id == e.session_id
-      )
+      events_q = events_q |> exclude(:select) |> select([e], e.session_id)
+      from(s in q, where: s.session_id in subquery(events_q))
     else
       q
     end
