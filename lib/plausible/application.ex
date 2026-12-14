@@ -212,9 +212,12 @@ defmodule Plausible.Application do
         Supervisor.child_spec(Plausible.Event.WriteBuffer, id: Plausible.Event.WriteBuffer),
         Supervisor.child_spec(Plausible.Session.WriteBuffer, id: Plausible.Session.WriteBuffer),
         on_ee do
-          Supervisor.child_spec(Plausible.ApiRequestLog.WriteBuffer,
-            id: Plausible.ApiRequestLog.WriteBuffer
-          )
+          [
+            Supervisor.child_spec(Plausible.ApiRequestLog.WriteBuffer,
+              id: Plausible.ApiRequestLog.WriteBuffer
+            ),
+            Plausible.ApiRequestLog.HourlyUsage
+          ]
         end,
         ReferrerBlocklist,
         {Plausible.RateLimit, clean_period: :timer.minutes(10)},

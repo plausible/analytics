@@ -1177,15 +1177,15 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
   end
 
   describe "rate limiting (hourly)" do
+    @describetag :ee_only
     setup [:insert_token, :avoid_hour_change]
 
     test "refuses a tool call once the team's hourly limit is spent", %{team: team, token: t} do
       team |> Ecto.Changeset.change(hourly_api_request_limit: 1) |> Plausible.Repo.update!()
 
-      [first, refused] = for _ <- 1..2, do: call_list_sites(t)
+      assert call_list_sites(t)["result"]["isError"] == false
 
-      assert first["result"]["isError"] == false
-      assert refused["result"]["isError"] == true
+      assert refused = call_list_sites_until_refused(t)
 
       assert [%{"type" => "text", "text" => message}] = refused["result"]["content"]
 
@@ -1234,13 +1234,15 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
       token: t
     } do
       team |> Ecto.Changeset.change(hourly_api_request_limit: 1) |> Plausible.Repo.update!()
+      site = new_site(owner: user)
       api_key = insert(:api_key, user: user, team: team, scopes: ["stats:read:*"])
 
       build_conn()
       |> put_req_header("authorization", "Bearer #{api_key.key}")
-      |> get(~p"/api/v1/stats/aggregate", %{"site_id" => "no-such-site.example"})
+      |> get(~p"/api/v1/stats/aggregate", %{"site_id" => site.domain})
+      |> json_response(200)
 
-      assert call_list_sites(t)["result"]["isError"] == true
+      assert call_list_sites_until_refused(t)
     end
 
     test "requests other than tool calls do not spend the hourly limit", %{
@@ -1279,24 +1281,6 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
       assert call_list_sites(t)["result"]["isError"] == false
     end
 
-    test "unknown tool calls spend the hourly limit", %{team: team, token: t} do
-      team |> Ecto.Changeset.change(hourly_api_request_limit: 1) |> Plausible.Repo.update!()
-
-      build_conn()
-      |> put_req_header("authorization", "Bearer " <> t)
-      |> put_req_header("mcp-protocol-version", @version)
-      |> put_req_header("mcp-method", "tools/call")
-      |> put_req_header("mcp-name", "made_up_tool")
-      |> post("/mcp", %{
-        "jsonrpc" => "2.0",
-        "id" => 1,
-        "method" => "tools/call",
-        "params" => %{"name" => "made_up_tool", "arguments" => %{}, "_meta" => @valid_client_meta}
-      })
-
-      assert call_list_sites(t)["result"]["isError"] == true
-    end
-
     test "refuses a legacy tool call with a tool error", %{team: team, token: t} do
       team |> Ecto.Changeset.change(hourly_api_request_limit: 0) |> Plausible.Repo.update!()
 
@@ -1319,32 +1303,6 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                ]
              } = resp["result"]
     end
-
-    test "refused tool calls spend the hourly limit", %{
-      user: user,
-      team: team,
-      token: t
-    } do
-      site = new_site(owner: user)
-
-      team
-      |> Ecto.Changeset.change(hourly_api_request_limit: 1, locked: true)
-      |> Plausible.Repo.update!()
-
-      locked_resp =
-        build_conn()
-        |> call_query_stats(t, %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all"
-        })
-        |> json_response(200)
-
-      assert [%{"text" => "This team is locked" <> _}] = locked_resp["result"]["content"]
-
-      assert [%{"text" => "Your team reached its hourly request limit (1 per hour)." <> _}] =
-               call_list_sites(t)["result"]["content"]
-    end
   end
 
   describe "rate limiting (burst)" do
@@ -1353,6 +1311,13 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     # Then at least one request is refused, even if the counter resets.
 
     setup :insert_token
+
+    @tag :ce_build_only
+    test "accepts tool calls regardless of the hourly limit", %{team: team, token: t} do
+      team |> Ecto.Changeset.change(hourly_api_request_limit: 0) |> Plausible.Repo.update!()
+
+      assert call_list_sites(t)["result"]["isError"] == false
+    end
 
     test "refuses a tool call over the burst limit with a tool error", %{token: t} do
       patch_env(PlausibleWeb.Api.RateLimit,
@@ -1754,6 +1719,15 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     |> put_req_header("mcp-name", "list_sites")
     |> post("/mcp", @list_sites_request)
     |> json_response(200)
+  end
+
+  defp call_list_sites_until_refused(token) do
+    flush_api_request_log()
+
+    eventually(fn ->
+      response = call_list_sites(token)
+      {response["result"]["isError"], response}
+    end)
   end
 
   defp call_query_stats(conn, token, arguments) do

@@ -12,6 +12,7 @@ defmodule Plausible.ApiRequestLog do
 
   alias Plausible.ApiRequestLog.Entry
   alias Plausible.ApiRequestLog.WriteBuffer
+  alias Plausible.Times
 
   @doc """
   Records one API request. Writes are batched and asynchronous.
@@ -40,12 +41,31 @@ defmodule Plausible.ApiRequestLog do
   """
   @spec billable_requests_this_hour(Plausible.Teams.Team.t(), DateTime.t()) :: non_neg_integer()
   def billable_requests_this_hour(team, now \\ DateTime.utc_now(:second)) do
-    start_of_hour = %{now | minute: 0, second: 0, microsecond: {0, 0}}
-
-    from(e in Entry,
-      where: e.team_id == ^team.id and e.billable == true and e.timestamp >= ^start_of_hour,
+    from(e in billable_this_hour(now),
+      where: e.team_id == ^team.id,
       select: count()
     )
     |> Plausible.ClickhouseRepo.one()
+  end
+
+  @doc """
+  Returns how many billable requests each team made in the current UTC hour.
+  Writes are buffered, so the counts can be up to a minute behind.
+  """
+  @spec billable_requests_this_hour_by_team(DateTime.t()) ::
+          [{pos_integer(), non_neg_integer()}]
+  def billable_requests_this_hour_by_team(now \\ DateTime.utc_now(:second)) do
+    from(e in billable_this_hour(now),
+      where: e.team_id != 0,
+      group_by: e.team_id,
+      select: {e.team_id, count()}
+    )
+    |> Plausible.ClickhouseRepo.all()
+  end
+
+  defp billable_this_hour(now) do
+    from(e in Entry,
+      where: e.billable == true and e.timestamp >= ^Times.beginning_of_hour(now)
+    )
   end
 end

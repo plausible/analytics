@@ -32,6 +32,9 @@ defmodule Plausible.Times do
     Timex.parse!(str, format, :strftime)
   end
 
+  @spec beginning_of_hour(DateTime.t()) :: DateTime.t()
+  def beginning_of_hour(dt), do: %{dt | minute: 0, second: 0, microsecond: {0, 0}}
+
   @spec beginning_of_week(DateTime.t()) :: DateTime.t()
   def beginning_of_week(dt) do
     Timex.beginning_of_week(dt)

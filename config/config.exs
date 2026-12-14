@@ -78,6 +78,8 @@ config :plausible, Plausible.Cache, enabled: true
 
 config :plausible, Plausible.Ingestion.Counters, enabled: true
 
+config :plausible, Plausible.ApiRequestLog.HourlyUsage, interval: :timer.seconds(10)
+
 config :ex_cldr,
   default_locale: "en",
   default_backend: Plausible.Cldr

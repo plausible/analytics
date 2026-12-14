@@ -22,7 +22,9 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   After a match is found, additional verification can be conducted, like in case of
   `stats:read:*`, where valid site ID is expected among parameters too.
 
-  All API requests are rate limited per API key, enforcing a given hourly request limit.
+  API requests have a burst limit per team. If a legacy API key does not
+  resolve to a team, the limit applies per user. Enterprise Edition also
+  enforces an hourly limit.
 
   The router can also set an optional `:tool` assign, for example
   `query_stats`. The plug adds it to the trace before the access checks, so
@@ -72,29 +74,14 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     end
 
     with {:ok, token} <- get_bearer_token(conn),
-         {:ok, api_key, limit_key, hourly_limit} <- find_api_key(conn, token, context),
+         {:ok, api_key, team} <- find_api_key(conn, token, context),
          Plausible.OpenTelemetry.add_credential_attributes(api_key),
-         :ok <- check_rate_limit(limit_key, hourly_limit) do
+         :ok <- RateLimit.check_burst_and_hourly(api_key, team) do
       conn
       |> assign(:current_credential, api_key)
       |> authorize(api_key, requested_scope)
     else
       error -> send_error(conn, requested_scope, error)
-    end
-  end
-
-  defp check_rate_limit(limit_key, hourly_limit) do
-    case RateLimit.check_burst_and_hourly(limit_key, hourly_limit) do
-      :ok ->
-        :ok
-
-      {:error, :rate_limit_hourly} ->
-        {:error, :rate_limit_hourly,
-         "Too many API requests. The limit is #{hourly_limit} per hour. Please contact us to request more capacity."}
-
-      {:error, :rate_limit_burst} ->
-        {:error, :rate_limit_burst,
-         "Too many API requests in a short period of time. The limit is #{RateLimit.burst_request_limit()} per #{RateLimit.burst_period_seconds()} seconds. Please throttle your requests."}
     end
   end
 
@@ -115,8 +102,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
   defp find_api_key(conn, token, :site) do
     case Auth.find_api_key_for_team_of_site(token, conn.params["site_id"]) do
       {:ok, %{api_key: api_key, team: nil}} ->
-        {:ok, api_key, RateLimit.legacy_limit_key(api_key.user),
-         RateLimit.legacy_hourly_request_limit()}
+        {:ok, api_key, nil}
 
       {:ok, %{api_key: api_key, team: team}} ->
         team_role_result = Plausible.Teams.Memberships.team_role(team, api_key.user)
@@ -139,7 +125,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
             :pass
         end
 
-        {:ok, api_key, RateLimit.limit_key(team), team.hourly_api_request_limit}
+        {:ok, api_key, team}
 
       {:error, _} = error ->
         error
@@ -148,12 +134,8 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
 
   defp find_api_key(_conn, token, _) do
     case Auth.find_api_key(token) do
-      {:ok, %{api_key: api_key, team: nil}} ->
-        {:ok, api_key, RateLimit.legacy_limit_key(api_key.user),
-         RateLimit.legacy_hourly_request_limit()}
-
       {:ok, %{api_key: api_key, team: team}} ->
-        {:ok, api_key, RateLimit.limit_key(team), team.hourly_api_request_limit}
+        {:ok, api_key, team}
 
       {:error, _} = error ->
         error
@@ -369,11 +351,21 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     )
   end
 
-  defp render_error(conn, _, {:error, code, message})
-       when code in [:rate_limit_hourly, :rate_limit_burst] do
+  defp render_error(conn, _, {:error, :rate_limit_hourly, %{limit: limit}}) do
     H.too_many_requests(
       conn,
-      message
+      "Too many API requests. The limit is #{limit} per hour. Please contact us to request more capacity."
+    )
+  end
+
+  defp render_error(
+         conn,
+         _,
+         {:error, :rate_limit_burst, %{limit: limit, within_seconds: within_seconds}}
+       ) do
+    H.too_many_requests(
+      conn,
+      "Too many API requests in a short period of time. The limit is #{limit} per #{within_seconds} seconds. Please throttle your requests."
     )
   end
 

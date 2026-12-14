@@ -94,7 +94,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp check_rate_limit(conn, message) do
-    with :ok <- RateLimit.check(conn.assigns.current_team, message) do
+    with :ok <- RateLimit.check(conn.assigns.current_credential, message) do
       {:ok, conn}
     end
   end

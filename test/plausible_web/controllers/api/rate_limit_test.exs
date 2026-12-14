@@ -2,15 +2,16 @@ defmodule PlausibleWeb.Api.RateLimitTest do
   use ExUnit.Case, async: false
   use Plausible.TestUtils
 
+  alias Plausible.ApiRequestLog.HourlyUsage
+  alias Plausible.Auth.ApiKey
+  alias Plausible.Teams.Team
   alias PlausibleWeb.Api.RateLimit
 
   # Rate limits are enforced in fixed time windows, so a reset might happen
   # during a test. A test that expects a refusal makes 2 * limit + 1 requests.
   # Then at least one request is refused, even if the counter resets.
 
-  defp key, do: "api_request:test:#{System.unique_integer([:positive])}"
-
-  describe "check_burst/1" do
+  describe "check_burst/2" do
     test "refuses a request over the burst limit" do
       patch_env(RateLimit,
         legacy_per_user_hourly_request_limit: 600,
@@ -18,43 +19,43 @@ defmodule PlausibleWeb.Api.RateLimitTest do
         burst_period_seconds: 10
       )
 
-      key = key()
+      team = %Team{identifier: "rate-limit-test-#{System.unique_integer([:positive])}"}
+      api_key = %ApiKey{team: team}
 
-      check_results = for _ <- 1..3, do: RateLimit.check_burst(key)
+      check_results = for _ <- 1..3, do: RateLimit.check_burst(api_key, team)
 
-      assert {:error, :rate_limit_burst} in check_results
-    end
+      assert :ok in check_results
 
-    test "does not spend the hourly limit" do
-      key = key()
-
-      RateLimit.check_burst(key)
-
-      assert RateLimit.check_burst_and_hourly(key, 1) == :ok
+      assert {:error, :rate_limit_burst, %{limit: 1, within_seconds: 10}} in check_results
     end
   end
 
   describe "check_burst_and_hourly/2" do
-    test "refuses a request over the hourly limit" do
-      key = key()
+    @tag :ee_only
+    test "refuses a zero hourly limit when hourly usage is unavailable" do
+      :ok = Supervisor.terminate_child(Plausible.Supervisor, HourlyUsage)
 
-      check_results = for _ <- 1..3, do: RateLimit.check_burst_and_hourly(key, 1)
+      on_exit(fn ->
+        assert {:ok, _pid} = Supervisor.restart_child(Plausible.Supervisor, HourlyUsage)
+      end)
 
-      assert {:error, :rate_limit_hourly} in check_results
+      team = %Team{id: System.unique_integer([:positive]), hourly_api_request_limit: 0}
+      api_key = %ApiKey{team: team}
+
+      assert {:error, :rate_limit_hourly, %{limit: 0}} =
+               RateLimit.check_burst_and_hourly(api_key, team)
     end
 
-    test "refuses a request over the burst limit" do
-      patch_env(RateLimit,
-        legacy_per_user_hourly_request_limit: 600,
-        burst_request_limit: 1,
-        burst_period_seconds: 10
-      )
+    @tag :ee_only
+    test "an hourly denial includes the limit and the reset time" do
+      patch_env(RateLimit, legacy_per_user_hourly_request_limit: 0)
+      api_key = %ApiKey{user_id: System.unique_integer([:positive])}
 
-      key = key()
+      assert {:error, :rate_limit_hourly, %{limit: 0, resets_at: %DateTime{} = resets_at}} =
+               RateLimit.check_burst_and_hourly(api_key, nil)
 
-      check_results = for _ <- 1..3, do: RateLimit.check_burst_and_hourly(key, 100)
-
-      assert {:error, :rate_limit_burst} in check_results
+      assert resets_at.minute == 0
+      assert resets_at.second == 0
     end
   end
 end

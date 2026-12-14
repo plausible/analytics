@@ -17,6 +17,5 @@ config :esbuild,
   ]
 
 config :plausible, PlausibleWeb.Api.RateLimit,
-  legacy_per_user_hourly_request_limit: 1_000_000,
   burst_request_limit: 1_000_000,
   burst_period_seconds: 10

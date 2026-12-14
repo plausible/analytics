@@ -307,13 +307,19 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
   defp invoice_url(%{transaction_id: transaction_id}), do: ~p"/billing/invoice/#{transaction_id}"
 
   on_ee do
+    defp api_requests(nil), do: nil
+
     defp api_requests(team) do
-      if team && FunWithFlags.enabled?(:display_api_usage, for: team) do
-        %{
-          usage: Plausible.ApiRequestLog.billable_requests_this_hour(team),
-          limit: Teams.Billing.mcp_hourly_request_limit(team)
-        }
-      end
+      usage =
+        case Plausible.ApiRequestLog.HourlyUsage.count(team.id, DateTime.utc_now(:second)) do
+          :unavailable -> 0
+          count -> count
+        end
+
+      %{
+        usage: usage,
+        limit: Teams.Billing.mcp_hourly_request_limit(team)
+      }
     end
 
     defp consolidated_view_domain(team) do

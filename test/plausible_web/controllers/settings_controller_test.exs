@@ -746,27 +746,15 @@ defmodule PlausibleWeb.SettingsControllerTest do
     } do
       new_site(owner: user)
 
-      team =
-        user
-        |> team_of()
-        |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
-        |> Repo.update!()
-
-      FunWithFlags.enable(:display_api_usage, for_actor: team)
+      user
+      |> team_of()
+      |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
+      |> Repo.update!()
 
       {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
 
       assert text(html) =~ "API and MCP usage"
       assert text(html) =~ "Requests this hour 0 / 1,234"
-    end
-
-    @tag :ee_only
-    test "hides API and MCP usage without the feature flag", %{conn: conn, user: user} do
-      new_site(owner: user)
-
-      {:ok, _lv, html} = live(conn, ~p"/settings/billing/subscription")
-
-      refute text(html) =~ "API and MCP usage"
     end
   end
 
