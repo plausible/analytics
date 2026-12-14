@@ -117,7 +117,20 @@ function sendLinkClickEvent(event, link, eventAttrs) {
     function followLink() {
       if (!followedLink) {
         followedLink = true
-        window.location = link.href
+        // Respect target="_parent" / "_top" so links in iframes still break out
+        var target =
+          typeof link.target === 'string' && link.target.toLowerCase()
+        var context =
+          target === '_top'
+            ? window.top
+            : target === '_parent'
+              ? window.parent
+              : window
+        try {
+          context.location = link.href
+        } catch (_e) {
+          window.location = link.href
+        }
       }
     }
 
@@ -285,14 +298,26 @@ export function init() {
       var attrs
       // In some legacy variants, this block delays submitting the form for up to 5 seconds,
       // or until analytics request finishes, otherwise form-related navigation could prevent the analytics event from being sent.
-      if (COMPILE_COMPAT) {
+      // A form whose submit another script prevented (e.g. a controlled form in a
+      // single-page app) must not be submitted by the tracker.
+      if (COMPILE_COMPAT && !event.defaultPrevented) {
         event.preventDefault()
         var formSubmitted = false
+        var submitter = event.submitter
 
         function submitForm() {
           if (!formSubmitted) {
             formSubmitted = true
-            form.submit()
+            // Keep the clicked button's name/value, which form.submit() drops
+            if (submitter && submitter.name && submitter.form === form) {
+              var input = document.createElement('input')
+              input.type = 'hidden'
+              input.name = submitter.name
+              input.value = submitter.value
+              form.appendChild(input)
+            }
+            // A control named or with id "submit" shadows form.submit
+            HTMLFormElement.prototype.submit.call(form)
           }
         }
 

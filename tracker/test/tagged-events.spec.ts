@@ -776,3 +776,83 @@ test.describe('tagged events feature when using legacy .compat extension', () =>
     await expect(page.getByText('Subscription successful')).toBeVisible()
   })
 })
+
+test.describe('tagged forms when using legacy .compat extension', () => {
+  const compatScript =
+    '<script id="plausible" async src="/tracker/js/plausible.compat.local.manual.tagged-events.js"></script>'
+
+  test('submits a tagged form that has a control named "submit", keeping the clicked button value', async ({
+    page
+  }, { testId }) => {
+    const targetPage = await initializePageDynamically(page, {
+      testId,
+      scriptConfig: '',
+      bodyContent: /* HTML */ `<h1>Form received</h1>`,
+      path: '/target'
+    })
+    const { url } = await initializePageDynamically(page, {
+      testId,
+      scriptConfig: compatScript,
+      bodyContent: /* HTML */ `<form
+        class="plausible-event-name=Signup"
+        method="post"
+        action="${targetPage.url}"
+      >
+        <input type="text" name="email" value="a@b.c" />
+        <button type="submit" id="submit" name="submit" value="yes">Go</button>
+      </form>`
+    })
+    await page.goto(url)
+    const navigationPromise = page.waitForRequest(
+      (request) => request.url().includes('/target'),
+      { timeout: 6000 }
+    )
+
+    await expectPlausibleInAction(page, {
+      action: () => page.click('button'),
+      expectedRequests: [{ n: 'Signup' }]
+    })
+
+    const request = await navigationPromise
+    expect(new URLSearchParams(request.postData() || '').get('submit')).toEqual(
+      'yes'
+    )
+    await expect(page.getByText('Form received')).toBeVisible()
+  })
+
+  test('tracks a tagged form whose submit was prevented by the page, without submitting it', async ({
+    page
+  }, { testId }) => {
+    const targetPage = await initializePageDynamically(page, {
+      testId,
+      scriptConfig: '',
+      bodyContent: /* HTML */ `<h1>Form received</h1>`,
+      path: '/target'
+    })
+    const { url } = await initializePageDynamically(page, {
+      testId,
+      scriptConfig: compatScript,
+      bodyContent: /* HTML */ `<form
+        class="plausible-event-name=Signup"
+        method="get"
+        action="${targetPage.url}"
+        onsubmit="event.preventDefault()"
+      >
+        <button type="submit">Go</button>
+      </form>`
+    })
+    await page.goto(url)
+    const navigationPromise = page.waitForRequest(
+      (request) => request.url().includes('/target'),
+      { timeout: 2000 }
+    )
+
+    await expectPlausibleInAction(page, {
+      action: () => page.click('button'),
+      expectedRequests: [{ n: 'Signup' }]
+    })
+
+    await expect(navigationPromise).rejects.toThrow()
+    await expect(page.getByText('Form received')).toHaveCount(0)
+  })
+})
