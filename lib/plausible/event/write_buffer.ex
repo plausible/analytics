@@ -20,6 +20,7 @@ defmodule Plausible.Event.WriteBuffer do
     "meta.value": []
   }
   @nullable [:revenue_source_amount, :revenue_reporting_amount]
+  @meta [:"meta.key", :"meta.value"]
   @uint64 [:site_id, :user_id, :session_id]
 
   def child_spec(opts) do
@@ -62,6 +63,9 @@ defmodule Plausible.Event.WriteBuffer do
   defp column_value(event, field) do
     case Map.get(event, field) do
       nil when field in @nullable -> nil
+      # Events without custom props (the vast majority) store NULL instead of
+      # an empty array; the events_v2 view reads NULL back as `{}`.
+      empty when field in @meta and empty in [nil, []] -> nil
       nil -> Map.get(@defaults, field, "")
       value when field in @uint64 -> Plausible.Ecto.UInt64.to_signed(value)
       value -> value

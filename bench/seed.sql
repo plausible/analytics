@@ -91,6 +91,12 @@ FROM bench_sessions s, generate_series(1, s.pageviews) AS i;
 CREATE INDEX ON bench_events (session_id, i);
 ANALYZE bench_events;
 
+-- Store "no props" the way the app does: NULL where the schema allows it
+-- (after the null_empty_props migration), '{}' otherwise.
+SELECT CASE WHEN attnotnull THEN '''{}''' ELSE 'NULL' END AS no_props
+FROM pg_attribute
+WHERE attrelid = 'events_v2_raw'::regclass AND attname = 'meta.key' \gset
+
 INSERT INTO events_v2_raw (
   site_id, timestamp, user_id, session_id, name, hostname, pathname, referrer,
   referrer_source, utm_medium, utm_source, utm_campaign, country_code,
@@ -105,8 +111,8 @@ SELECT :site_id, e.timestamp, e.user_id, e.session_id, n.name, :'domain', e.path
   e.operating_system_version, e.browser, e.browser_version, e.acquisition_channel,
   CASE WHEN n.name = 'engagement' THEN 1000 + floor(random() * 120000)::bigint ELSE 0 END,
   CASE WHEN n.name = 'engagement' THEN floor(random() * 101)::smallint ELSE 0 END,
-  CASE WHEN n.name = 'Signup' THEN ARRAY['plan', 'method'] ELSE '{}' END,
-  CASE WHEN n.name = 'Signup' THEN ARRAY[pg_temp.pick(ARRAY['free', 'pro', 'business'], 1.5), pg_temp.pick(ARRAY['email', 'google', 'github'], 1.5)] ELSE '{}' END
+  CASE WHEN n.name = 'Signup' THEN ARRAY['plan', 'method'] ELSE :no_props END,
+  CASE WHEN n.name = 'Signup' THEN ARRAY[pg_temp.pick(ARRAY['free', 'pro', 'business'], 1.5), pg_temp.pick(ARRAY['email', 'google', 'github'], 1.5)] ELSE :no_props END
 FROM bench_events e
 CROSS JOIN LATERAL (
   SELECT 'pageview' AS name
