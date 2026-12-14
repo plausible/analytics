@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 120
     env:
       BENCH_SESSIONS: ${{ inputs.sessions || '2000000' }}
-      BENCH_CAPTURE_SQL: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,3 +82,35 @@ jobs:
         with:
           name: bench-results
           path: bench/results
+
+  # Logs every SQL statement the dashboard endpoints run, on a small dataset.
+  capture:
+    if: contains(github.event.head_commit.message, '[capture]')
+    runs-on: ubuntu-24.04
+    env:
+      BENCH_SESSIONS: "20000"
+      BENCH_CAPTURE_SQL: "1"
+      BENCH_ONLY_CAPTURE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: plausible:candidate
+          cache-from: |
+            type=gha,scope=bench-amd64
+            type=gha,scope=linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-amd64
+          build-args: |
+            MIX_ENV=ce
+      - run: |
+          cat > .env <<ENV
+          BASE_URL=http://localhost:8000
+          SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          ENV
+          sed "s#image: ghcr.io/.*#image: plausible:candidate#" docker-compose.yml > compose.candidate.yml
+          bench/run.sh candidate compose.candidate.yml
+          cat bench/results/candidate-sql.log

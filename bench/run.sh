@@ -73,6 +73,7 @@ if [ -z "$site_id" ]; then
 fi
 put site_id "$site_id"
 
+if [ -z "${BENCH_ONLY_CAPTURE:-}" ]; then
 # ---------------------------------------------------------------- idle
 echo "=== [$LABEL] idle (settle 90s, then sample 60s)"
 sleep 90
@@ -111,6 +112,8 @@ rpc '
   IO.puts("applications: " <> Enum.map_join(Application.started_applications(), " ", &elem(&1, 0)))
 ' || true
 
+fi
+
 # ---------------------------------------------------------------- dashboard
 echo "=== [$LABEL] dashboard queries (median of $RUNS after 1 warm-up)"
 endpoints=(top-stats main-graph sources channels pages entry-pages exit-pages countries regions cities browsers operating-systems screen-sizes conversions)
@@ -129,6 +132,31 @@ url_for() {
 }
 timed() { curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 120 "$1"; }
 median() { sort -n | awk '{a[NR]=$1} END { if (NR % 2) print a[(NR+1)/2]; else print (a[NR/2] + a[NR/2+1]) / 2 }'; }
+
+capture_sql() {
+  echo "=== [$LABEL] capturing dashboard SQL"
+  # a per-database setting beats the server's -c flag; new connections only
+  psqlc -qc "ALTER DATABASE plausible SET log_min_duration_statement = 0" >/dev/null
+  dc restart plausible >/dev/null 2>&1
+  for i in $(seq 1 120); do curl -fsS "$BASE/api/system/health/ready" >/dev/null 2>&1 && break; sleep 2; done
+  sleep 5
+  for v in "${variants[@]}"; do
+    q=${v#*|}
+    for ep in "${endpoints[@]}"; do
+      echo "### $ep ${v%%|*}"
+      curl -s -o /dev/null -w "%{http_code} %{time_total}\n" "$(url_for "$ep" "$q")"
+      sleep 0.3
+      dc logs --no-log-prefix --since 3s postgres 2>&1 | grep -v "checkpoint\|^\s*$" || true
+    done
+  done > "$OUT/$LABEL-sql.log"
+  psqlc -qc "ALTER DATABASE plausible RESET log_min_duration_statement" >/dev/null
+  dc restart plausible >/dev/null 2>&1
+  for i in $(seq 1 120); do curl -fsS "$BASE/api/system/health/ready" >/dev/null 2>&1 && break; sleep 2; done
+  echo "  $(grep -c 'duration:' "$OUT/$LABEL-sql.log") statements captured"
+}
+
+if [ -n "${BENCH_CAPTURE_SQL:-}" ]; then capture_sql; fi
+if [ -n "${BENCH_ONLY_CAPTURE:-}" ]; then dc stop; exit 0; fi
 
 for v in "${variants[@]}"; do
   vname=${v%%|*}; q=${v#*|}
@@ -154,18 +182,6 @@ for v in "${variants[@]}"; do
   done
   put "dash_${vname}_wall_ms" "$(printf '%s\n' "${walls[@]}" | median)"
 done
-
-if [ -n "${BENCH_CAPTURE_SQL:-}" ]; then
-  echo "=== [$LABEL] capturing dashboard SQL (30d)"
-  psqlc -qc "ALTER SYSTEM SET log_min_duration_statement = 0" -c "SELECT pg_reload_conf()" >/dev/null
-  sleep 1
-  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  for ep in "${endpoints[@]}"; do curl -s -o /dev/null "$(url_for "$ep" "period=30d")"; done
-  sleep 1
-  psqlc -qc "ALTER SYSTEM RESET log_min_duration_statement" -c "SELECT pg_reload_conf()" >/dev/null
-  dc logs --since "$since" --no-log-prefix postgres > "$OUT/$LABEL-sql.log" 2>&1 || true
-  echo "  $(grep -c 'duration:' "$OUT/$LABEL-sql.log") statements captured"
-fi
 
 # ---------------------------------------------------------------- ingest
 echo "=== [$LABEL] ingest (k6, ${BENCH_VUS:-32} VUs, ${BENCH_INGEST_SECS:-60}s)"
