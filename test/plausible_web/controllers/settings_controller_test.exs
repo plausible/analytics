@@ -1306,16 +1306,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       new_site(owner: user)
 
       team = team_of(user)
-
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", api_key_form_params(conn))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
@@ -1325,22 +1316,30 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     test "does not store a client-supplied replacement key", %{conn: conn, user: user} do
       new_site(owner: user)
-      conn = get(conn, ~p"/settings/api-keys/new")
 
-      assert [generated_key] =
-               conn
-               |> html_response(200)
-               |> find("#key-input")
-               |> LazyHTML.attribute("value")
+      post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"key" => "foobar"}))
 
-      post(conn, ~p"/settings/api-keys", %{
-        "api_key" => %{"name" => "Development", "key" => "foobar", "type" => "stats_api"}
-      })
+      refute Repo.exists?(from key in Auth.ApiKey, where: key.user_id == ^user.id)
+    end
 
-      stored_hash =
-        Repo.one(from key in Auth.ApiKey, where: key.user_id == ^user.id, select: key.key_hash)
+    test "can create the same API key after correcting a blank name", %{conn: conn, user: user} do
+      new_site(owner: user)
+      params = api_key_form_params(conn, %{"name" => ""})
 
-      assert stored_hash in [nil, Auth.ApiKey.do_hash(generated_key)]
+      html = conn |> post(~p"/settings/api-keys", params) |> html_response(200)
+
+      assert text(html) =~ "can't be blank"
+
+      retry_params = api_key_params_from_html(html, %{"name" => "Development"})
+
+      assert retry_params["api_key"]["key"] == params["api_key"]["key"]
+      assert retry_params["api_key"]["key_token"] == params["api_key"]["key_token"]
+
+      assert conn |> post(~p"/settings/api-keys", retry_params) |> redirected_to(302) ==
+               ~p"/settings/api-keys#api-keys"
+
+      key = Repo.get_by!(Auth.ApiKey, user_id: user.id, name: "Development")
+      assert key.key_hash == Auth.ApiKey.do_hash(params["api_key"]["key"])
     end
 
     test "can create a Sites API key", %{conn: conn, user: user} do
@@ -1357,14 +1356,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       team = team_of(user)
 
       conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "sites_api"
-          }
-        })
+        post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"type" => "sites_api"}))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
@@ -1379,14 +1371,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       new_site(owner: user)
 
       conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "sites_api"
-          }
-        })
+        post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"type" => "sites_api"}))
 
       assert redirected_to(conn, 302) == ~p"/settings/api-keys/new"
 
@@ -1402,16 +1387,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       add_member(team, user: user, role: :editor)
 
       conn = set_current_team(conn, team)
-
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", api_key_form_params(conn))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
@@ -1421,26 +1397,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     test "cannot create a duplicate API key", %{conn: conn, user: user} do
       new_site(owner: user)
+      params = api_key_form_params(conn)
 
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
-
-      conn2 =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", params)
+      conn2 = post(conn, ~p"/settings/api-keys", params)
 
       assert html_response(conn2, 200) =~ "has already been taken"
     end
@@ -1457,9 +1417,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         new_site(owner: user)
 
-        params = %{
-          "api_key" => %{"name" => "duplicate", "key" => "swordfish", "type" => unquote(type)}
-        }
+        params = api_key_form_params(conn, %{"name" => "duplicate", "type" => unquote(type)})
 
         assert conn |> post(~p"/settings/api-keys", params) |> redirected_to(302)
 
@@ -1482,20 +1440,31 @@ defmodule PlausibleWeb.SettingsControllerTest do
       other_user = new_user()
       _other_site = new_site(owner: other_user)
 
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => other_user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      params = api_key_form_params(conn, %{"user_id" => other_user.id})
+      conn = post(conn, ~p"/settings/api-keys", params)
 
       assert conn.status == 302
 
       refute Plausible.Auth.ApiKey |> where(user_id: ^other_user.id) |> Repo.one()
     end
+  end
+
+  defp api_key_form_params(conn, overrides \\ %{}) do
+    conn
+    |> get(~p"/settings/api-keys/new")
+    |> html_response(200)
+    |> api_key_params_from_html(overrides)
+  end
+
+  defp api_key_params_from_html(html, overrides) do
+    params = %{
+      "name" => "all your code are belong to us",
+      "type" => "stats_api",
+      "key" => text_of_attr(html, "#key-input", "value"),
+      "key_token" => text_of_attr(html, ~s|input[name="api_key[key_token]"]|, "value")
+    }
+
+    %{"api_key" => Map.merge(params, overrides)}
   end
 
   describe "DELETE /settings/api-keys/:id" do
