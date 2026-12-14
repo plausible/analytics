@@ -114,3 +114,41 @@ jobs:
           sed "s#image: ghcr.io/.*#image: plausible:candidate#" docker-compose.yml > compose.candidate.yml
           bench/run.sh candidate compose.candidate.yml
           cat bench/results/candidate-sql.log
+
+  # Erlang VM settings for the app container, applied through environment
+  # variables on the same image.
+  vmtune:
+    if: contains(github.event.head_commit.message, '[vmtune]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: plausible:candidate
+          cache-from: |
+            type=gha,scope=bench-amd64
+            type=gha,scope=linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-amd64
+          build-args: |
+            MIX_ENV=ce
+      - run: docker pull grafana/k6:1.4.2
+      - run: |
+          mkdir -p bench/results
+          cat > .env <<ENV
+          BASE_URL=http://localhost:8000
+          SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          ENV
+          sed "s#image: ghcr.io/.*#image: plausible:candidate#" docker-compose.yml > compose.candidate.yml
+          NB="+sbwt~none~+sbwtdcpu~none~+sbwtdio~none"
+          bench/vmtune.sh compose.candidate.yml \
+            "default|" \
+            "nobusywait|ERL_ZFLAGS=$NB" \
+            "interactive|RELEASE_MODE=interactive ERL_ZFLAGS=$NB" \
+            "alloc|RELEASE_MODE=interactive ERL_ZFLAGS=$NB~+Mdai~0~+MBas~aobf~+MBlmbcs~512~+MBsmbcs~256~+MHas~aobf~+MHlmbcs~512" \
+            "fullsweep|RELEASE_MODE=interactive ERL_FULLSWEEP_AFTER=10 ERL_ZFLAGS=$NB~+Mdai~0" \
+            "pools|RELEASE_MODE=interactive ERL_ZFLAGS=$NB~+Mdai~0 STATS_POOL_SIZE=4 INGEST_POOL_SIZE=2"
+          cat bench/results/vmtune.md >> $GITHUB_STEP_SUMMARY
