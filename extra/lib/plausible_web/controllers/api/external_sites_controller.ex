@@ -485,13 +485,13 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
     }
   end
 
+  # `AuthorizePublicAPI` assigns the site with the caller's roles on it.
   defp find_site(conn, roles) do
     team = conn.assigns.current_team
 
     with %Plausible.Site{} = site <- conn.assigns[:site],
          true <- is_nil(team) or team.id == site.team_id,
-         {:ok, {_, role}} <- Teams.Memberships.site_role(site, conn.assigns.current_user),
-         true <- role in roles do
+         true <- Sites.has_role?(conn.assigns, roles) do
       {:ok, site}
     else
       _ -> {:error, :site_not_found}

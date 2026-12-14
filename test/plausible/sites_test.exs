@@ -260,6 +260,88 @@ defmodule Plausible.SitesTest do
     end
   end
 
+  describe "get_with_roles/3" do
+    test "gets the site with its team and the roles of a team member" do
+      user = new_user()
+      %{id: site_id, team_id: team_id, domain: domain} = new_site(owner: user)
+
+      assert %{
+               site: %{id: ^site_id, team: %Plausible.Teams.Team{id: ^team_id}},
+               team_role: :owner,
+               guest_role: nil
+             } = Sites.get_with_roles(user, domain)
+    end
+
+    test "gets the site without roles for a user who is not a member" do
+      %{id: site_id, domain: domain} = new_site()
+
+      assert %{site: %{id: ^site_id}, team_role: nil, guest_role: nil} =
+               Sites.get_with_roles(new_user(), domain)
+    end
+
+    test "gives a guest their guest role on the site only" do
+      site = new_site()
+      other_site = new_site(team: site.team)
+      guest = new_user()
+      add_guest(site, user: guest, role: :editor)
+
+      assert %{team_role: :guest, guest_role: :editor} = Sites.get_with_roles(guest, site.domain)
+
+      assert %{team_role: :guest, guest_role: nil} =
+               Sites.get_with_roles(guest, other_site.domain)
+    end
+
+    test "returns nil when there is no site with the domain" do
+      refute Sites.get_with_roles(new_user(), "nonexistent.example.com")
+    end
+
+    test "matches a previous domain only when asked to" do
+      user = new_user()
+      %{id: site_id} = new_site(owner: user, domain_changed_from: "old.example.com")
+
+      refute Sites.get_with_roles(user, "old.example.com")
+
+      assert %{site: %{id: ^site_id}} =
+               Sites.get_with_roles(user, "old.example.com", match_previous_domain?: true)
+    end
+
+    test "prefers the site holding the domain now over one that held it before" do
+      user = new_user()
+      new_site(owner: user, domain: "swap-temp.example.com", domain_changed_from: "b.example.com")
+      %{id: site_id} = new_site(owner: user, domain: "b.example.com")
+
+      assert %{site: %{id: ^site_id}} =
+               Sites.get_with_roles(user, "b.example.com", match_previous_domain?: true)
+    end
+
+    test "matches a consolidated view only when asked to" do
+      user = new_user()
+      %{domain: domain} = new_site(owner: user, consolidated: true)
+
+      refute Sites.get_with_roles(user, domain)
+
+      assert %{site: %{consolidated: true}} =
+               Sites.get_with_roles(user, domain, include_consolidated?: true)
+    end
+  end
+
+  describe "has_role?/2" do
+    test "checks a team member's team role" do
+      assert Sites.has_role?(%{team_role: :editor, guest_role: nil}, [:owner, :editor])
+      refute Sites.has_role?(%{team_role: :billing, guest_role: nil}, [:owner, :editor])
+    end
+
+    test "checks a guest's role on the site" do
+      assert Sites.has_role?(%{team_role: :guest, guest_role: :editor}, [:editor])
+      refute Sites.has_role?(%{team_role: :guest, guest_role: :viewer}, [:editor])
+      refute Sites.has_role?(%{team_role: :guest, guest_role: nil}, [:viewer, :editor])
+    end
+
+    test "is false for a user who is not a member" do
+      refute Sites.has_role?(%{team_role: nil, guest_role: nil}, [:owner, :admin, :editor])
+    end
+  end
+
   describe "get_for_user/2" do
     @tag :ee_only
     test "get site for super_admin" do

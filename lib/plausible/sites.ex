@@ -515,6 +515,77 @@ defmodule Plausible.Sites do
     )
   end
 
+  @doc """
+  Gets the site with `domain` together with `user`'s roles on it, in one
+  query. The site is returned whether or not `user` can access it, with its
+  team preloaded. Returns `nil` when there is no site with `domain`.
+
+  The result holds:
+
+    * `:site` - the site.
+    * `:team_role` - `user`'s role in the site's team, or `nil` when they are
+      not a member of it. Guests have the `:guest` role.
+    * `:guest_role` - for a guest, their role on this site, or `nil` when they
+      are a guest of other sites in the team only. Always `nil` for other team
+      members, whose team role applies to every site of the team.
+
+  Super admin status is not considered. See `has_role?/2` for checking the
+  roles against the roles an action allows.
+
+  ## Options
+
+    * `:match_previous_domain?` - also match the domain the site had before a
+      domain change. When two sites swapped domains, the one holding `domain`
+      now wins. Defaults to `false`.
+    * `:include_consolidated?` - also match consolidated views. Defaults to
+      `false`.
+  """
+  @spec get_with_roles(Auth.User.t(), String.t(), Keyword.t()) ::
+          %{site: Site.t(), team_role: atom() | nil, guest_role: atom() | nil} | nil
+  def get_with_roles(user, domain, opts \\ []) do
+    match_previous_domain? = Keyword.get(opts, :match_previous_domain?, false)
+    include_consolidated? = Keyword.get(opts, :include_consolidated?, false)
+
+    q =
+      from(s in Site,
+        join: t in assoc(s, :team),
+        left_join: tm in Teams.Membership,
+        on: tm.team_id == t.id and tm.user_id == ^user.id,
+        left_join: gm in Teams.GuestMembership,
+        on: gm.team_membership_id == tm.id and gm.site_id == s.id,
+        order_by: [desc: s.domain == ^domain],
+        limit: 1,
+        preload: [team: t],
+        select: %{site: s, team_role: tm.role, guest_role: gm.role}
+      )
+
+    q =
+      if match_previous_domain? do
+        where(q, [s], s.domain == ^domain or s.domain_changed_from == ^domain)
+      else
+        where(q, [s], s.domain == ^domain)
+      end
+
+    q = if include_consolidated?, do: q, else: Site.regular(q)
+
+    Repo.one(q)
+  end
+
+  @doc """
+  Whether the roles from `get_with_roles/3` are among `roles`. A guest's role
+  on the site counts, so a guest editor has the `:editor` role.
+  """
+  @spec has_role?(
+          %{
+            required(:team_role) => atom() | nil,
+            required(:guest_role) => atom() | nil,
+            optional(atom()) => any()
+          },
+          [atom()]
+        ) :: boolean()
+  def has_role?(%{team_role: :guest, guest_role: guest_role}, roles), do: guest_role in roles
+  def has_role?(%{team_role: team_role}, roles), do: team_role in roles
+
   def get_for_user!(user, domain, opts \\ []) do
     opts = default_get_for_user_opts(opts)
     roles = Keyword.fetch!(opts, :roles)

@@ -722,6 +722,30 @@ defmodule PlausibleWeb.Api.ExternalSitesControllerSitesCrudApiTest do
                        }) = response
       end
 
+      test "gets the site holding the domain now after two sites swapped domains", %{
+        conn: conn,
+        user: user,
+        site: site_a
+      } do
+        site_b = new_site(owner: user)
+        {domain_a, domain_b} = {site_a.domain, site_b.domain}
+
+        site_b
+        |> Ecto.Changeset.change(domain: "swap-temp.example.com", domain_changed_from: domain_b)
+        |> Repo.update!()
+
+        site_a
+        |> Ecto.Changeset.change(domain: domain_b, domain_changed_from: domain_a)
+        |> Repo.update!()
+
+        Repo.get!(Plausible.Site, site_b.id)
+        |> Ecto.Changeset.change(domain: domain_a, domain_changed_from: domain_b)
+        |> Repo.update!()
+
+        assert %{"domain" => ^domain_b} =
+                 conn |> get("/api/v1/sites/" <> domain_b) |> json_response(200)
+      end
+
       test "get a site for user with read-only scope", %{conn: conn, user: user, site: site} do
         api_key = insert(:api_key, user: user, scopes: ["stats:read:*"])
 

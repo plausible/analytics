@@ -353,33 +353,11 @@ defmodule Plausible.Auth do
     end
   end
 
-  @spec find_api_key(String.t()) ::
-          {:ok, %{api_key: Auth.ApiKey.t(), team: Teams.Team.t() | nil}}
-          | {:error, :invalid_api_key}
+  @doc """
+  Finds the API key by its raw value, with its user and team preloaded.
+  """
+  @spec find_api_key(String.t()) :: {:ok, Auth.ApiKey.t()} | {:error, :invalid_api_key}
   def find_api_key(raw_key) do
-    find_api_key(raw_key, nil, nil)
-  end
-
-  @spec find_api_key_for_team_of_site(String.t(), String.t() | nil) ::
-          {:ok, %{api_key: Auth.ApiKey.t(), team: Teams.Team.t() | nil}}
-          | {:error, :invalid_api_key | :missing_site_id}
-  def find_api_key_for_team_of_site(_raw_key, site_domain) when site_domain in [nil, ""] do
-    {:error, :missing_site_id}
-  end
-
-  def find_api_key_for_team_of_site(raw_key, site_domain) do
-    find_api_key(raw_key, :site, site_domain)
-  end
-
-  defp scope_api_keys_by_team(query, nil) do
-    query
-  end
-
-  defp scope_api_keys_by_team(query, team) do
-    where(query, [a], is_nil(a.team_id) or a.team_id == ^team.id)
-  end
-
-  defp find_api_key(raw_key, nil, _) do
     hashed_key = Auth.ApiKey.do_hash(raw_key)
 
     query =
@@ -391,44 +369,19 @@ defmodule Plausible.Auth do
       )
 
     case Repo.one(query) do
-      nil ->
-        {:error, :invalid_api_key}
-
-      %{team: %{} = team} = api_key ->
-        {:ok, %{api_key: api_key, team: team}}
-
-      api_key ->
-        {:ok, %{api_key: api_key, team: nil}}
+      nil -> {:error, :invalid_api_key}
+      api_key -> {:ok, api_key}
     end
-  end
-
-  defp find_api_key(raw_key, :site, nil) do
-    find_api_key(raw_key, nil, nil)
-  end
-
-  defp find_api_key(raw_key, :site, domain) do
-    case find_api_key(raw_key, nil, nil) do
-      {:ok, %{api_key: api_key, team: nil}} ->
-        team = find_team_by_site(domain)
-        {:ok, %{api_key: api_key, team: team}}
-
-      {:ok, %{api_key: api_key, team: team}} ->
-        {:ok, %{api_key: api_key, team: team}}
-
-      {:error, _} = error ->
-        error
-    end
-  end
-
-  defp find_team_by_site(domain) do
-    Repo.one(
-      from s in Plausible.Site.regular(),
-        inner_join: t in assoc(s, :team),
-        where: s.domain == ^domain or s.domain_changed_from == ^domain,
-        select: t
-    )
   end
 
   defp rate_limit_key(%Auth.User{id: id}), do: id
   defp rate_limit_key(%Plug.Conn{} = conn), do: PlausibleWeb.RemoteIP.get(conn)
+
+  defp scope_api_keys_by_team(query, nil) do
+    query
+  end
+
+  defp scope_api_keys_by_team(query, team) do
+    where(query, [a], is_nil(a.team_id) or a.team_id == ^team.id)
+  end
 end

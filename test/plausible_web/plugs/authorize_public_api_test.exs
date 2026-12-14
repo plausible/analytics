@@ -68,6 +68,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
 
   for key_type <- [:legacy_api_key, :team_scope_api_key] do
     @tag :ee_only
+    @tag :capture_log
     test "401 error has priority over 402 error when site's team lacks feature access (#{key_type})",
          %{conn: conn} do
       user = new_user()
@@ -89,6 +90,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
                "Invalid API key or site ID. Please make sure you're using a valid API key with access to the site you've requested."
     end
 
+    @tag :capture_log
     test "401 error has priority over 402 error when site's team is locked (#{key_type})", %{
       conn: conn
     } do
@@ -141,6 +143,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
       end
 
       on_ee do
+        @tag :capture_log
         test "rejects access to a site that is a consolidated view (unless instructed otherwise)",
              %{
                conn: conn
@@ -205,6 +208,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         assert json_response(conn, 401)["error"] =~ "Invalid API key or site ID."
       end
 
+      @tag :capture_log
       test "halts with error when API key owner does not have access to the requested site", %{
         conn: conn
       } do
@@ -328,6 +332,39 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         refute conn.halted
         assert conn.assigns.current_user.id == user.id
         assert conn.assigns.site.id == site.id
+      end
+
+      test "passes and sets the site holding the domain now after two sites swapped domains", %{
+        conn: conn
+      } do
+        user = new_user()
+        site_a = new_site(owner: user)
+        site_b = new_site(owner: user)
+        {domain_a, domain_b} = {site_a.domain, site_b.domain}
+        api_key = insert_api_key(unquote(key_type), user: user)
+
+        site_b
+        |> Ecto.Changeset.change(domain: "swap-temp.example.com", domain_changed_from: domain_b)
+        |> Repo.update!()
+
+        site_a
+        |> Ecto.Changeset.change(domain: domain_b, domain_changed_from: domain_a)
+        |> Repo.update!()
+
+        Repo.get!(Plausible.Site, site_b.id)
+        |> Ecto.Changeset.change(domain: domain_a, domain_changed_from: domain_b)
+        |> Repo.update!()
+
+        conn =
+          conn
+          |> authorize(api_key,
+            site: %{domain: domain_b},
+            api_context: :site,
+            api_scope: "stats:read:*"
+          )
+
+        refute conn.halted
+        assert conn.assigns.site.id == site_a.id
       end
 
       test "passes and sets site when valid API key and site ID provided to Sites API", %{
@@ -514,12 +551,17 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
 
         api_key = insert_api_key(unquote(key_type), user: user)
 
-        capture_log(fn ->
-          conn =
-            conn |> authorize(api_key, site: site, api_context: :site, api_scope: "sites:read:*")
+        assert capture_log(fn ->
+                 conn =
+                   conn
+                   |> authorize(api_key,
+                     site: site,
+                     api_context: :site,
+                     api_scope: "sites:read:*"
+                   )
 
-          assert conn.halted == unquote(expected_halted)
-        end) =~ "API key #{api_key.id} user accessing #{site.domain} as a guest"
+                 assert conn.halted == unquote(expected_halted)
+               end) =~ "API key #{api_key.id} user accessing #{site.domain} as a guest"
       end
     end
 
@@ -530,12 +572,18 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
 
         api_key = insert_api_key(unquote(key_type), user: user)
 
-        capture_log(fn ->
-          conn =
-            conn |> authorize(api_key, site: site, api_context: :site, api_scope: "stats:read:*")
+        assert capture_log(fn ->
+                 conn =
+                   conn
+                   |> authorize(api_key,
+                     site: site,
+                     api_context: :site,
+                     api_scope: "stats:read:*"
+                   )
 
-          assert conn.halted == unquote(expected_halted)
-        end) =~ "API key #{api_key.id} user trying to access #{site.domain} as a non-member"
+                 assert conn.halted == unquote(expected_halted)
+               end) =~
+                 "API key #{api_key.id} user trying to access #{site.domain} as a non-member"
       end
     end
 
@@ -561,6 +609,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
     end
 
     for guest_role <- [:viewer, :editor] do
+      @tag :capture_log
       test "team-scope API key request doesn't pass validation for sites where they are a guest #{guest_role} at",
            %{
              conn: conn
