@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Text inputs use 16px font size on small screens so iOS Safari does not zoom in on focus
 - Keybind hints are hidden on smaller screens
 - Site index is sortable alphanumerically and by traffic
 - "Top referrers" and "Search terms" breakdowns are rendered side by side with other "Sources" tabs instead of replacing them

@@ -127,7 +127,7 @@
 
   /* Inputs use the same size scale as buttons so the two line up side by side. */
   .input-base {
-    @apply block text-sm text-gray-900 dark:text-white dark:bg-gray-750
+    @apply block text-base sm:text-sm text-gray-900 dark:text-white dark:bg-gray-750
       border-gray-300 dark:border-gray-750 rounded-md transition-all duration-150
       selection:bg-gray-200 dark:selection:bg-gray-700 focus:outline-none
       focus:ring-3 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/25
