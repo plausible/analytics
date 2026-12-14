@@ -158,29 +158,43 @@ capture_sql() {
 if [ -n "${BENCH_CAPTURE_SQL:-}" ]; then capture_sql; fi
 if [ -n "${BENCH_ONLY_CAPTURE:-}" ]; then dc stop; exit 0; fi
 
+clear_cache() {
+  rpc 'if :ets.whereis(Plausible.Stats.SharedQuery) != :undefined, do: :ets.delete_all_objects(Plausible.Stats.SharedQuery)' >/dev/null 2>&1 || true
+}
+parallel_load() {
+  local q=$1 s
+  s=$(date +%s%N)
+  for ep in "${endpoints[@]}"; do url_for "$ep" "$q"; done | xargs -P 16 -n 1 curl -s -o /dev/null --max-time 120
+  echo $(( ($(date +%s%N) - s) / 1000000 ))
+}
+
 for v in "${variants[@]}"; do
   vname=${v%%|*}; q=${v#*|}
-  total=0
+  # what a browser does: all panels at once. First with nothing cached...
+  clear_cache
+  put "dash_${vname}_cold_ms" "$(parallel_load "$q")"
+  # ...then reloads
+  walls=()
+  for _ in $(seq 1 "$RUNS"); do walls+=("$(parallel_load "$q")"); done
+  put "dash_${vname}_warm_ms" "$(printf '%s\n' "${walls[@]}" | median)"
+
+  total=0; total_cold=0
   for ep in "${endpoints[@]}"; do
     url=$(url_for "$ep" "$q")
+    clear_cache
     r=$(timed "$url"); code=${r%% *}
     if [ "$code" != 200 ]; then echo "  $vname $ep HTTP $code"; curl -s "$url" | head -c 300; echo; fi
+    cold=$(awk "BEGIN { printf \"%d\", ${r#* } * 1000 }")
     ts=()
     for _ in $(seq 1 "$RUNS"); do r=$(timed "$url"); ts+=("${r#* }"); done
     med=$(printf '%s\n' "${ts[@]}" | median)
     ms=$(awk "BEGIN { printf \"%d\", $med * 1000 }")
-    total=$((total + ms))
-    put "q_${vname}_${ep//-/_}_ms" "$ms"
+    total=$((total + ms)); total_cold=$((total_cold + cold))
+    put "q_${vname}_${ep//-/_}_cold_ms" "$cold"
+    put "q_${vname}_${ep//-/_}_warm_ms" "$ms"
   done
-  put "q_${vname}_sum_ms" "$total"
-  # what a browser does: all panels at once
-  walls=()
-  for _ in $(seq 1 "$RUNS"); do
-    s=$(date +%s%N)
-    for ep in "${endpoints[@]}"; do url_for "$ep" "$q"; done | xargs -P 16 -n 1 curl -s -o /dev/null --max-time 120
-    walls+=("$(( ($(date +%s%N) - s) / 1000000 ))")
-  done
-  put "dash_${vname}_wall_ms" "$(printf '%s\n' "${walls[@]}" | median)"
+  put "q_${vname}_sum_cold_ms" "$total_cold"
+  put "q_${vname}_sum_warm_ms" "$total"
 done
 
 # ---------------------------------------------------------------- ingest
@@ -223,6 +237,40 @@ psqlc -c "SELECT c.relname, pg_size_pretty(pg_total_relation_size(c.oid)) AS siz
 put image_mb "$(docker image inspect "$(docker inspect -f '{{.Image}}' "$(cid plausible)")" -f '{{.Size}}' | awk '{ printf "%d", $1 / 1048576 }')"
 
 (IFS=,; echo "{${json[*]}}") | python3 -m json.tool > "$OUT/$LABEL.json"
+
+if [ -n "${BENCH_PROFILE:-}" ]; then
+  echo "=== [$LABEL] profile of ingestion (tprof call_time, 5s under load)"
+  docker run --rm --network host -v "$HERE:/bench" grafana/k6:1.4.2 run --quiet \
+    -e BASE="$BASE" -e DOMAIN="$DOMAIN" -e VUS=16 -e SECS=25 /bench/ingest.js > /dev/null 2>&1 &
+  sleep 8
+  rpc '
+    :tprof.start(%{type: :call_time})
+    :tprof.set_pattern(:_, :_, :_)
+    :tprof.enable_trace(:all)
+    Process.sleep(5000)
+    :tprof.disable_trace(:all)
+    {:call_time, rows} = :tprof.collect()
+    :tprof.stop()
+    by_fun =
+      for {mod, fun, arity, per_pid} <- rows, reduce: %{} do
+        acc ->
+          t = Enum.reduce(per_pid, 0, fn {_pid, _count, time}, s -> s + time end)
+          c = Enum.reduce(per_pid, 0, fn {_pid, count, _time}, s -> s + count end)
+          Map.update(acc, {mod, fun, arity}, {c, t}, fn {c0, t0} -> {c0 + c, t0 + t} end)
+      end
+    total = by_fun |> Map.values() |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+    IO.puts("total traced time #{div(total, 1000)} ms")
+    by_mod =
+      Enum.reduce(by_fun, %{}, fn {{m, _, _}, {_, t}}, acc -> Map.update(acc, m, t, &(&1 + t)) end)
+    IO.puts("--- top modules (own time)")
+    by_mod |> Enum.sort_by(&(-elem(&1, 1))) |> Enum.take(40)
+    |> Enum.each(fn {m, t} -> IO.puts("#{Float.round(t * 100 / total, 1)}%  #{inspect(m)}") end)
+    IO.puts("--- top functions (own time)")
+    by_fun |> Enum.sort_by(fn {_, {_, t}} -> -t end) |> Enum.take(50)
+    |> Enum.each(fn {{m, f, a}, {c, t}} -> IO.puts("#{Float.round(t * 100 / total, 1)}%  #{inspect(m)}.#{f}/#{a}  calls=#{c}") end)
+  ' || true
+  wait || true
+fi
 dc logs --tail 30 plausible
 dc stop
 echo "=== [$LABEL] done"

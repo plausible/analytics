@@ -52,6 +52,7 @@ defmodule Plausible.Purge do
     end)
 
     Plausible.Sites.clear_stats_start_date!(site)
+    Plausible.Stats.SharedQuery.invalidate_site(site.id)
 
     :ok
   end
@@ -75,6 +76,7 @@ defmodule Plausible.Purge do
     end)
 
     Plausible.Sites.clear_stats_start_date!(site)
+    Plausible.Stats.SharedQuery.invalidate_site(site.id)
 
     :ok
   end
@@ -90,11 +92,15 @@ defmodule Plausible.Purge do
   end
 
   def reset!(site) do
+    site =
+      site
+      |> Ecto.Changeset.change(
+        native_stats_start_at: NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second),
+        stats_start_date: nil
+      )
+      |> Plausible.Repo.update!()
+
+    Plausible.Stats.SharedQuery.invalidate_site(site.id)
     site
-    |> Ecto.Changeset.change(
-      native_stats_start_at: NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second),
-      stats_start_date: nil
-    )
-    |> Plausible.Repo.update!()
   end
 end

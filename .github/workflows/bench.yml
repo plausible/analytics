@@ -17,7 +17,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   bench:
@@ -68,7 +68,7 @@ jobs:
         run: bench/run.sh baseline compose.baseline.yml
 
       - name: Candidate (this commit)
-        run: bench/run.sh candidate compose.candidate.yml
+        run: BENCH_PROFILE=1 bench/run.sh candidate compose.candidate.yml
 
       - name: Compare
         if: always()

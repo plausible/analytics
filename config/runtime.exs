@@ -628,6 +628,17 @@ config :plausible, Plausible.HelpScout,
   signature_key: help_scout_signature_key,
   vault_key: help_scout_vault_key
 
+# Stats query results shared between concurrent identical queries and kept for
+# a short while (see Plausible.Stats.SharedQuery). Ranges that end in the past
+# stop changing, so they are kept longer. Tests see fresh results only.
+stats_cache_default = fn ms -> if config_env() in [:test, :ce_test], do: 0, else: ms end
+
+config :plausible, Plausible.Stats.SharedQuery,
+  live_ttl:
+    get_int_from_path_or_env(config_dir, "STATS_CACHE_LIVE_TTL_MS", stats_cache_default.(10_000)),
+  past_ttl:
+    get_int_from_path_or_env(config_dir, "STATS_CACHE_PAST_TTL_MS", stats_cache_default.(600_000))
+
 config :plausible, :imported,
   max_buffer_size: get_int_from_path_or_env(config_dir, "IMPORTED_MAX_BUFFER_SIZE", 10_000)
 

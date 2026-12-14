@@ -15,4 +15,16 @@
 -kernel inet_dist_listen_max 9200
 <% end %>
 
-+Mdai max
+## Idle schedulers sleep instead of spinning: much less CPU when idle or
+## lightly loaded, which is the normal state of a self-hosted instance.
++sbwt none
++sbwtdcpu none
++sbwtdio none
+
+## Memory: best-fit allocation in smaller carriers, so freed memory goes back
+## to the OS instead of staying reserved after load peaks.
++MBas aobf
++MBlmbcs 512
++MBsmbcs 256
++MHas aobf
++MHlmbcs 512

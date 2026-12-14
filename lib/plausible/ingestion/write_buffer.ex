@@ -70,9 +70,17 @@ defmodule Plausible.Ingestion.WriteBuffer do
 
   @impl true
   def handle_info(:tick, state) do
+    flushed? = state.buffer != []
     state = do_flush(state)
     timer = Process.send_after(self(), :tick, state.flush_interval_ms)
-    {:noreply, %{state | timer: timer}}
+
+    # A flushed batch leaves a large heap behind; hibernating shrinks it to
+    # what the (now empty) state needs until the next batch arrives.
+    if flushed? and state.buffer == [] do
+      {:noreply, %{state | timer: timer}, :hibernate}
+    else
+      {:noreply, %{state | timer: timer}}
+    end
   end
 
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}

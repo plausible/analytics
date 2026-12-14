@@ -192,6 +192,9 @@ defmodule Plausible.Application do
             ]
           )
         end,
+        {Registry, keys: :duplicate, name: Plausible.Stats.SharedQuery.Registry},
+        Plausible.Stats.SharedQuery,
+        Plausible.LocationDB,
         Plausible.Ingestion.Counters,
         Plausible.Session.Salts,
         Supervisor.child_spec(Plausible.Event.WriteBuffer, id: Plausible.Event.WriteBuffer),
@@ -217,10 +220,23 @@ defmodule Plausible.Application do
     Plausible.Ingestion.Persistor.TelemetryHandler.install()
 
     setup_geolocation()
-    Location.load_all()
+    Plausible.LocationDB.load()
     Plausible.Geo.await_loader()
 
-    Supervisor.start_link(List.flatten(children), opts)
+    with {:ok, pid} <- Supervisor.start_link(List.flatten(children), opts) do
+      collect_startup_garbage()
+      {:ok, pid}
+    end
+  end
+
+  # Loading the user agent, referrer and time zone databases leaves large
+  # heaps behind in long-lived processes that rarely collect again on their
+  # own. One full sweep shortly after boot returns that memory.
+  defp collect_startup_garbage do
+    Task.start(fn ->
+      Process.sleep(:timer.seconds(30))
+      Enum.each(Process.list(), &:erlang.garbage_collect/1)
+    end)
   end
 
   def config_change(changed, _new, removed) do
