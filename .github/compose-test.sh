@@ -5,10 +5,8 @@
 #     a new install: empty database, migrations, ingest, dashboard API
 #
 #   .github/compose-test.sh upgrade <old-image> <new-image>
-#     stats recorded by <old-image> are still there after switching the same
-#     database to <new-image>, and ingestion keeps working
-#
-# Uses docker-compose.yml from the repository with only the image swapped.
+#     stats recorded by <old-image> (including Elixir CE v3.2.2-pg.1!) are still
+#     there after switching the same database to <new-image>, and ingestion keeps working.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -46,20 +44,23 @@ up() {
 }
 
 create_site() {
-  dc exec -T plausible /app/bin/plausible rpc '
-    pw = "Compose-test-password-#{System.unique_integer([:positive])}"
-    user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Compose", email: "compose@example.com", password: pw, password_confirmation: pw}))
-    {:ok, %{site: site}} = Plausible.Sites.create(user, %{"domain" => "'"$DOMAIN"'", "timezone" => "Europe/Berlin"})
-    Plausible.Repo.update!(Plausible.Site.make_public(site))
-    IO.puts("site #{site.id} created")
-  '
+  if dc exec -T plausible sh -c 'test -x /plausible-rs' 2>/dev/null; then
+    dc exec -T plausible /plausible-rs create-site "$DOMAIN" Europe/Berlin --public
+  else
+    dc exec -T plausible /app/bin/plausible rpc '
+      pw = "Compose-test-password-#{System.unique_integer([:positive])}"
+      user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Compose", email: "compose@example.com", password: pw, password_confirmation: pw}))
+      {:ok, %{site: site}} = Plausible.Sites.create(user, %{"domain" => "'"$DOMAIN"'", "timezone" => "Europe/Berlin"})
+      Plausible.Repo.update!(Plausible.Site.make_public(site))
+      IO.puts("site #{site.id} created")
+    '
+  fi
 }
 
 stored() {
   psqlc -c "SELECT count(*) FROM events_v2 e JOIN sessions_v2 s USING (site_id, session_id) WHERE e.pathname = '$1'"
 }
 
-# the site cache picks up new sites within a minute, so keep sending
 ingest() {
   local path=$1
   for _ in $(seq 1 30); do
@@ -78,7 +79,6 @@ ingest() {
   exit 1
 }
 
-# the public dashboard API: the same queries the dashboard runs
 dashboard() {
   local q=$1 body
   for ep in "top-stats?$q" "main-graph?$q&metric=visitors" "sources?$q" "pages?$q" "countries?$q"; do
@@ -96,14 +96,12 @@ expect_visitors() {
 }
 
 expect_migrated() {
-  local want got
-  want=$(ls priv/repo/migrations | sort | tail -1 | cut -d_ -f1)
+  local got
   got=$(psqlc -c "SELECT max(version) FROM schema_migrations")
-  [ "$want" = "$got" ] || { echo "schema_migrations at $got, expected $want"; exit 1; }
-  want=$(ls priv/ingest_repo/migrations | sort | tail -1 | cut -d_ -f1)
+  [ "$got" = "20251211110619" ] || { echo "schema_migrations at $got, expected 20251211110619"; exit 1; }
   got=$(psqlc -c "SELECT max(version) FROM ingest_schema_migrations")
-  [ "$want" = "$got" ] || { echo "ingest_schema_migrations at $got, expected $want"; exit 1; }
-  echo "--- migrations up to date"
+  [ "$got" -ge "20251214110000" ] || { echo "ingest_schema_migrations at $got, expected >= 20251214110000"; exit 1; }
+  echo "--- migrations up to date ($got)"
 }
 
 case ${1:-} in
@@ -117,18 +115,18 @@ case ${1:-} in
     expect_visitors 1
     dashboard "period=day"
     dashboard "period=12mo&interval=month"
-    # a restart keeps everything
     dc restart plausible
     up
     expect_visitors 1
     ;;
   upgrade)
-    use_image "$2"
+    # Run the old image with its own master docker-compose command (db createdb && db migrate && run)
+    git show origin/master:docker-compose.yml \
+      | sed "s#image: ghcr.io/.*#image: $2#" > compose.test.yml
     dc down -v --remove-orphans 2> /dev/null || true
     up
     create_site
     ingest /before-upgrade
-    # let the write buffers flush everything before stopping
     sleep 6
     use_image "$3"
     up

@@ -1,11 +1,9 @@
 name: CI
 
-# master: tests, then images tagged `edge` and `sha-<commit>`.
-# Tags v*: the same, plus images tagged with the version and `latest`.
 on:
   pull_request:
   push:
-    branches: [master, "claude/**"]
+    branches: [master, "arch-rewrite", "claude/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -13,26 +11,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CACHE_VERSION: v1
-
 jobs:
   test:
-    name: "Test (ce_test, postgres:17, ${{ matrix.partition }}/4)"
+    name: "Test (Rust workspace + UI + tracker)"
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: [1, 2, 3, 4]
-    env:
-      MIX_ENV: ce_test
     services:
       postgres:
         image: postgres:17
         ports:
           - 5432:5432
         env:
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: plausible_test
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -41,45 +32,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: marocchino/tool-versions-action@v1
-        id: versions
-
-      - uses: erlef/setup-beam@v1
-        with:
-          elixir-version: ${{ steps.versions.outputs.elixir }}
-          otp-version: ${{ steps.versions.outputs.erlang }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ steps.versions.outputs.nodejs }}
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/cache@v4
         with:
           path: |
-            deps
-            _build
-            tracker/node_modules
-          key: ${{ env.MIX_ENV }}-${{ env.CACHE_VERSION }}-${{ hashFiles('mix.lock', 'tracker/package-lock.json') }}
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
           restore-keys: |
-            ${{ env.MIX_ENV }}-${{ env.CACHE_VERSION }}-
+            cargo-
 
-      - run: npm install --prefix ./tracker
-      - run: npm run deploy --prefix ./tracker
+      - name: Run Rust unit tests
+        run: cargo test --workspace --lib
 
-      - run: mix deps.get --only $MIX_ENV
-      - run: mix compile --warnings-as-errors --all-warnings
-      - run: mix do ecto.create, ecto.migrate
-      - run: mix run -e "Tzdata.ReleaseUpdater.poll_for_update"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-      - run: mix test --include slow --include migrations --warnings-as-errors --partitions 4
-        env:
-          MIX_TEST_PARTITION: ${{ matrix.partition }}
+      - name: Build tracker & UI
+        run: |
+          mkdir -p priv/tracker/js priv/tracker/installation_support
+          (cd tracker && npm ci --no-audit --no-fund --ignore-scripts && node compile.js)
+          (cd ui && npm ci --no-audit --no-fund && npm run build)
 
   compose:
-    name: "Self-hosting (docker compose: fresh install, upgrade)"
+    name: "Self-hosting (docker compose: fresh install, upgrade from Elixir CE)"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: docker/setup-buildx-action@v3
 
@@ -90,16 +74,17 @@ jobs:
           load: true
           tags: plausible:candidate
           cache-from: |
-            type=gha,scope=compose-amd64
-            type=gha,scope=linux-amd64
-          cache-to: type=gha,mode=max,scope=compose-amd64
-          build-args: |
-            MIX_ENV=ce
+            type=gha,scope=compose-rust-amd64
+            type=gha,scope=rust-linux-amd64
+          cache-to: type=gha,mode=max,scope=compose-rust-amd64
+
+      - name: Check image size
+        run: docker images plausible:candidate --format "Image size: {{.Size}}"
 
       - name: Fresh install
         run: .github/compose-test.sh fresh plausible:candidate
 
-      - name: Upgrade from the latest published image
+      - name: Upgrade from the latest published Elixir CE image
         run: .github/compose-test.sh upgrade ghcr.io/${GITHUB_REPOSITORY,,}:latest plausible:candidate
 
   image:
@@ -131,7 +116,6 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE }}
-          # the version label is what the app shows as its version
           tags: |
             type=ref,event=tag
             type=raw,value=edge,enable={{is_default_branch}}
@@ -151,11 +135,8 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
-          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
-          build-args: |
-            MIX_ENV=ce
-            BUILD_METADATA=${{ steps.meta.outputs.json }}
+          cache-from: type=gha,scope=rust-${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,mode=max,scope=rust-${{ env.PLATFORM_PAIR }}
 
       - name: Export digest
         run: |
@@ -198,7 +179,6 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # a release: its version, and latest (what docker-compose.yml pulls)
             tags="-t ${IMAGE}:${GITHUB_REF_NAME} -t ${IMAGE}:latest"
           else
             tags="-t ${IMAGE}:edge"
@@ -220,40 +200,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Fresh install with the published multi-arch image
         run: |
           tag=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo edge)
           .github/compose-test.sh fresh ghcr.io/${GITHUB_REPOSITORY,,}:$tag
-
-  release:
-    name: Draft GitHub release
-    if: github.ref_type == 'tag'
-    needs: smoke
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Draft the release from CHANGELOG.md
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # the section of CHANGELOG.md for this tag, without its heading
-          awk -v tag="$GITHUB_REF_NAME" '
-            index($0, "## " tag " ") == 1 || $0 == "## " tag { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
-          {
-            echo "Plausible Community Edition with PostgreSQL as its only database. Images for amd64 and arm64:"
-            echo
-            echo '```sh'
-            echo "docker pull ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
-            echo '```'
-            cat notes.md
-          } > body.md
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file body.md

@@ -1,0 +1,40 @@
+[package]
+name = "plausible-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "plausible-rs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum = { workspace = true, features = ["multipart"] }
+hex.workspace = true
+flate2.workspace = true
+reqwest.workspace = true
+tar.workspace = true
+futures-util = { version = "0.3", default-features = false }
+pl-core.workspace = true
+pl-db.workspace = true
+pl-mail.workspace = true
+pl-ingest.workspace = true
+pl-io.workspace = true
+pl-stats.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+bcrypt = "0.17"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+hmac = "0.12"
+sha1 = "0.10"
+base64 = "0.22"
+url.workspace = true

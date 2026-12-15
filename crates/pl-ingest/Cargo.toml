@@ -1,0 +1,22 @@
+[package]
+name = "pl-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pl-core.workspace = true
+pl-db.workspace = true
+psl = "2"
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+siphasher = "1"
+time.workspace = true
+tracing.workspace = true
+url.workspace = true
+fancy-regex = "0.20"
+flate2.workspace = true
+aho-corasick = "1"
+regex-syntax = "0.8"
+regex-lite = "0.1"

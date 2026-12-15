@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Oxide Analytics</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+  // Set the theme before first paint so dark mode never flashes white.
+  (function () { try { var t = localStorage.getItem('pl-theme') || 'system';
+    var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    if (d) document.documentElement.classList.add('dark'); } catch (e) {} })();
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

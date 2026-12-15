@@ -36,7 +36,10 @@ mem_mb() {
     echo $(( (cur - inact) / 1048576 ))'
 }
 beam_rss_mb() {
-  docker exec "$(cid plausible)" sh -c 'pid=$(pidof beam.smp); echo $(( $(grep VmRSS /proc/$pid/status | tr -s " " | cut -d" " -f2) / 1024 ))'
+  docker exec "$(cid plausible)" sh -c 'pid=$(pidof beam.smp || pidof plausible-rs || echo 1); echo $(( $(grep VmRSS /proc/$pid/status | tr -s " " | cut -d" " -f2) / 1024 ))'
+}
+is_rust_app() {
+  docker exec "$(cid plausible)" sh -c 'test -x /plausible-rs' 2>/dev/null
 }
 
 json=()
@@ -54,14 +57,18 @@ echo "=== [$LABEL] ready after ~$((i * 2))s"
 site_id=$(psqlc -tAc "SELECT id FROM sites WHERE domain = '$DOMAIN'" | tr -d '[:space:]')
 if [ -z "$site_id" ]; then
   echo "=== creating site and seeding $SESSIONS sessions over $DAYS days"
-  rpc '
-    pw = "Bench-password-123456"
-    user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Bench", email: "bench@example.com", password: pw, password_confirmation: pw}))
-    {:ok, %{site: site}} = Plausible.Sites.create(user, %{"domain" => "'"$DOMAIN"'", "timezone" => "Europe/Berlin"})
-    {:ok, _} = Plausible.Goals.create(site, %{"event_name" => "Signup"})
-    {:ok, _} = Plausible.Goals.create(site, %{"page_path" => "/pricing"})
-    IO.puts("site #{site.id}")
-  '
+  if is_rust_app; then
+    dc exec -T plausible /plausible-rs create-site "$DOMAIN" Europe/Berlin --public --bench-goals
+  else
+    rpc '
+      pw = "Bench-password-123456"
+      user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Bench", email: "bench@example.com", password: pw, password_confirmation: pw}))
+      {:ok, %{site: site}} = Plausible.Sites.create(user, %{"domain" => "'"$DOMAIN"'", "timezone" => "Europe/Berlin"})
+      {:ok, _} = Plausible.Goals.create(site, %{"event_name" => "Signup"})
+      {:ok, _} = Plausible.Goals.create(site, %{"page_path" => "/pricing"})
+      IO.puts("site #{site.id}")
+    '
+  fi
   site_id=$(psqlc -tAc "SELECT id FROM sites WHERE domain = '$DOMAIN'" | tr -d '[:space:]')
   start=$(date +%s)
   dc exec -T postgres psql -U plausible -d plausible -v site_id="$site_id" -v sessions="$SESSIONS" \
@@ -90,6 +97,16 @@ put idle_pg_mem_mb "$(mem_mb postgres)"
 put idle_app_cpu_pct "$(awk "BEGIN { printf \"%.2f\", ($a1 - $a0) / 600000 }")"
 put idle_pg_cpu_pct "$(awk "BEGIN { printf \"%.2f\", ($p1 - $p0) / 600000 }")"
 
+if is_rust_app; then
+  echo "--- Native process memory breakdown"
+  docker exec "$(cid plausible)" sh -c '
+    pid=$(pidof plausible-rs || echo 1)
+    grep -E "^(VmPeak|VmSize|VmHWM|VmRSS|RssAnon|RssFile|RssShmem|Threads):" /proc/$pid/status || true
+    cat /proc/$pid/smaps_rollup 2>/dev/null || true
+    echo "--- cgroup memory.stat ---"
+    grep -E "^(anon|file|inactive_file|active_file|slab|kernel) " /sys/fs/cgroup/memory.stat || true
+  ' || true
+else
 echo "--- BEAM memory breakdown"
 rpc '
   m = :erlang.memory()
@@ -111,6 +128,7 @@ rpc '
   end)
   IO.puts("applications: " <> Enum.map_join(Application.started_applications(), " ", &elem(&1, 0)))
 ' || true
+fi
 
 fi
 
@@ -159,7 +177,11 @@ if [ -n "${BENCH_CAPTURE_SQL:-}" ]; then capture_sql; fi
 if [ -n "${BENCH_ONLY_CAPTURE:-}" ]; then dc stop; exit 0; fi
 
 clear_cache() {
-  rpc 'if :ets.whereis(Plausible.Stats.SharedQuery) != :undefined, do: :ets.delete_all_objects(Plausible.Stats.SharedQuery)' >/dev/null 2>&1 || true
+  if is_rust_app; then
+    dc exec -T plausible /plausible-rs clear-cache >/dev/null 2>&1 || true
+  else
+    rpc 'if :ets.whereis(Plausible.Stats.SharedQuery) != :undefined, do: :ets.delete_all_objects(Plausible.Stats.SharedQuery)' >/dev/null 2>&1 || true
+  fi
 }
 parallel_load() {
   local q=$1 s
@@ -238,7 +260,7 @@ put image_mb "$(docker image inspect "$(docker inspect -f '{{.Image}}' "$(cid pl
 
 (IFS=,; echo "{${json[*]}}") | python3 -m json.tool > "$OUT/$LABEL.json"
 
-if [ -n "${BENCH_PROFILE:-}" ]; then
+if [ -n "${BENCH_PROFILE:-}" ] && ! is_rust_app; then
   echo "=== [$LABEL] profile of ingestion (tprof call_time, 5s under load)"
   docker run --rm --network host -v "$HERE:/bench" grafana/k6:1.4.2 run --quiet \
     -e BASE="$BASE" -e DOMAIN="$DOMAIN" -e VUS=16 -e SECS=25 /bench/ingest.js > /dev/null 2>&1 &

@@ -8,7 +8,7 @@ name: Bench
 
 on:
   push:
-    branches: ["claude/**"]
+    branches: ["arch-rewrite", "claude/**"]
   workflow_dispatch:
     inputs:
       sessions:
@@ -40,11 +40,10 @@ jobs:
           load: true
           tags: plausible:candidate
           cache-from: |
-            type=gha,scope=bench-amd64
-            type=gha,scope=linux-amd64
-          cache-to: type=gha,mode=max,scope=bench-amd64
-          build-args: |
-            MIX_ENV=ce
+            type=gha,scope=bench-rust-amd64
+            type=gha,scope=compose-rust-amd64
+            type=gha,scope=rust-linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-rust-amd64
 
       - name: Pull baseline image
         run: docker pull ghcr.io/${GITHUB_REPOSITORY,,}:latest
@@ -100,11 +99,10 @@ jobs:
           load: true
           tags: plausible:candidate
           cache-from: |
-            type=gha,scope=bench-amd64
-            type=gha,scope=linux-amd64
-          cache-to: type=gha,mode=max,scope=bench-amd64
-          build-args: |
-            MIX_ENV=ce
+            type=gha,scope=bench-rust-amd64
+            type=gha,scope=compose-rust-amd64
+            type=gha,scope=rust-linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-rust-amd64
       - run: |
           cat > .env <<ENV
           BASE_URL=http://localhost:8000
@@ -129,11 +127,10 @@ jobs:
           load: true
           tags: plausible:candidate
           cache-from: |
-            type=gha,scope=bench-amd64
-            type=gha,scope=linux-amd64
-          cache-to: type=gha,mode=max,scope=bench-amd64
-          build-args: |
-            MIX_ENV=ce
+            type=gha,scope=bench-rust-amd64
+            type=gha,scope=compose-rust-amd64
+            type=gha,scope=rust-linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-rust-amd64
       - run: docker pull grafana/k6:1.4.2
       - run: |
           mkdir -p bench/results
@@ -166,11 +163,10 @@ jobs:
           load: true
           tags: plausible:candidate
           cache-from: |
-            type=gha,scope=bench-amd64
-            type=gha,scope=linux-amd64
-          cache-to: type=gha,mode=max,scope=bench-amd64
-          build-args: |
-            MIX_ENV=ce
+            type=gha,scope=bench-rust-amd64
+            type=gha,scope=compose-rust-amd64
+            type=gha,scope=rust-linux-amd64
+          cache-to: type=gha,mode=max,scope=bench-rust-amd64
       - run: docker pull grafana/k6:1.4.2
       - run: |
           cat > .env <<ENV

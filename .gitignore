@@ -99,3 +99,10 @@ plausible-report.xml
 plausible_db*
 
 .claude
+
+/target/
+/ui/node_modules/
+/ui/dist/
+/tracker/node_modules/
+/bench/results/
+

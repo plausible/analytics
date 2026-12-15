@@ -1,0 +1,29 @@
+[package]
+name = "pl-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "plausible-io"
+path = "src/bin/plausible-io.rs"
+
+[dependencies]
+anyhow.workspace = true
+pl-db.workspace = true
+pl-ingest.workspace = true
+pl-mail.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+futures-util = { version = "0.3", default-features = false }
+crc32fast = "1"
+flate2.workspace = true
+base64 = "0.22"
+
+[dev-dependencies]
