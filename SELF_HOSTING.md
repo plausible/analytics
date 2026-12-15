@@ -113,12 +113,13 @@ The app has a few settings of its own (upstream's apply too):
 On a 4 vCPU server with a year of a mid-sized site (2 million visits, 11 million events), measured
 with `bench/` in CI:
 
-- Ingestion: about 3,600 events per second.
+- Ingestion: about 3,600 to 4,400 events per second.
 - Memory: about 150 MB for the app when idle.
 - Dashboard for the last 30 days: under 2 seconds on first load, then about 40 ms.
-- Dashboard for the last 12 months: the first load after a restart takes 15 to 25 seconds, because
-  Postgres counts unique visitors over every row of the year. Later loads come from the cache
-  and are refreshed in the background. ClickHouse is much faster at this; if 12 month dashboards
+- Dashboard for the last 12 months: the first load after a restart takes about 30 seconds until
+  every panel is filled (each panel takes 1 to 8 seconds, and they share the CPU), because Postgres
+  counts unique visitors over every row of the year. Later loads take about 35 ms: they come from
+  the cache, which refreshes in the background. ClickHouse is much faster at this; if 12 month dashboards
   of a site of this size matter more than running a single database, use upstream CE.
 
 Smaller sites are proportionally faster.
