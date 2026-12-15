@@ -19,6 +19,7 @@ defmodule Plausible.Auth.User do
                :name,
                :email_verified,
                :previous_email,
+               :pending_email,
                :totp_enabled,
                :last_team_identifier,
                :sso_integration,
@@ -38,6 +39,7 @@ defmodule Plausible.Auth.User do
     field :theme, Ecto.Enum, values: [:system, :light, :dark]
     field :email_verified, :boolean
     field :previous_email, :string
+    field :pending_email, :string
 
     # Field for purely informational purposes in CRM context
     field :notes, :string
