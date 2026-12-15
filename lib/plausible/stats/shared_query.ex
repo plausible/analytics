@@ -13,9 +13,18 @@ defmodule Plausible.Stats.SharedQuery do
   change, for longer (`:past_ttl`). Deleting or importing stats for a site
   drops that site's entries (`invalidate_site/1`). Both TTLs are 0 in tests,
   which leaves only the sharing of concurrent executions.
+
+  Queries over more than a day can take seconds on Postgres when nothing is
+  cached (e.g. a 12 month dashboard on a busy site). For those, an expired
+  result is still served for `:stale_ttl` more milliseconds while one
+  background run refreshes it ("stale while revalidate"), so only the very
+  first load of such a dashboard waits for the database. Ranges of a day or
+  less, and realtime, are always computed fresh after their TTL.
   """
 
   use GenServer
+
+  require Logger
 
   alias Plausible.ClickhouseRepo
 
@@ -55,6 +64,8 @@ defmodule Plausible.Stats.SharedQuery do
   def invalidate_site(site_id) do
     if :ets.whereis(@table) != :undefined do
       :ets.match_delete(@table, {{site_id, :_}, :done, :_, :_})
+      # a refresh that is still running must not bring the old data back
+      :ets.match_delete(@table, {{:refresh, {site_id, :_}}, :refreshing, :_, :_})
     end
 
     :ok
@@ -66,43 +77,48 @@ defmodule Plausible.Stats.SharedQuery do
     else
       {sql, params} = Ecto.Adapters.SQL.to_sql(:all, ClickhouseRepo, ecto_query)
       key = {site_id, :crypto.hash(:sha256, :erlang.term_to_binary({sql, params}))}
-      fetch(key, ttl_ms(stats_query), fun)
+      {ttl, stale_ttl} = ttl_ms(stats_query)
+      fetch(key, ttl, fun, stale_ttl)
     end
   end
 
   @doc false
   # exposed for tests
-  def fetch(key, ttl, fun) do
+  def fetch(key, ttl, fun, stale_ttl \\ 0) do
     now = System.monotonic_time(:millisecond)
 
     case :ets.lookup(@table, key) do
-      [{^key, :done, result, expires_at}] when expires_at > now ->
+      [{^key, :done, result, {expires_at, _}}] when expires_at > now ->
+        result
+
+      [{^key, :done, result, {_, stale_until}}] when stale_until > now ->
+        refresh_in_background(key, ttl, stale_ttl, fun)
         result
 
       [{^key, :running, pid, _}] when pid == self() ->
         fun.()
 
       [{^key, :running, pid, _}] ->
-        await(key, pid, ttl, fun)
+        await(key, pid, ttl, stale_ttl, fun)
 
       _ ->
         if :ets.insert_new(@table, {key, :running, self(), nil}) do
-          execute(key, ttl, fun)
+          execute(key, ttl, stale_ttl, fun)
         else
           # an expired result, or someone else just started it
           case :ets.lookup(@table, key) do
             [{^key, :running, pid, _}] when pid != self() ->
-              await(key, pid, ttl, fun)
+              await(key, pid, ttl, stale_ttl, fun)
 
             _ ->
               :ets.delete(@table, key)
-              fetch(key, ttl, fun)
+              fetch(key, ttl, fun, stale_ttl)
           end
         end
     end
   end
 
-  defp execute(key, ttl, fun) do
+  defp execute(key, ttl, stale_ttl, fun) do
     result =
       try do
         fun.()
@@ -116,7 +132,7 @@ defmodule Plausible.Stats.SharedQuery do
       end
 
     if ttl > 0 and small?(result) do
-      :ets.insert(@table, {key, :done, result, System.monotonic_time(:millisecond) + ttl})
+      :ets.insert(@table, done_entry(key, result, ttl, stale_ttl))
     else
       :ets.delete(@table, key)
     end
@@ -125,7 +141,40 @@ defmodule Plausible.Stats.SharedQuery do
     result
   end
 
-  defp await(key, pid, ttl, fun) do
+  defp done_entry(key, result, ttl, stale_ttl) do
+    expires_at = System.monotonic_time(:millisecond) + ttl
+    {key, :done, result, {expires_at, expires_at + stale_ttl}}
+  end
+
+  # One background run per key; the stale result stays in place meanwhile and
+  # is replaced only by a successful run that was not invalidated.
+  defp refresh_in_background(key, ttl, stale_ttl, fun) do
+    marker = {:refresh, key}
+
+    if :ets.insert_new(@table, {marker, :refreshing, nil, nil}) do
+      Task.start(fn ->
+        try do
+          result = fun.()
+
+          if small?(result) and :ets.take(@table, marker) != [] do
+            :ets.insert(@table, done_entry(key, result, ttl, stale_ttl))
+          end
+        catch
+          kind, reason ->
+            Logger.warning(
+              "Background refresh of a stats query failed: " <>
+                Exception.format_banner(kind, reason)
+            )
+        after
+          :ets.delete(@table, marker)
+        end
+      end)
+    end
+
+    :ok
+  end
+
+  defp await(key, pid, ttl, stale_ttl, fun) do
     {:ok, _} = Registry.register(@registry, key, nil)
     ref = Process.monitor(pid)
 
@@ -161,7 +210,7 @@ defmodule Plausible.Stats.SharedQuery do
         # the runner went away without a result (e.g. its request was
         # cancelled): run it ourselves, or join whoever started it again
         :ets.delete_object(@table, {key, :running, pid, nil})
-        fetch(key, ttl, fun)
+        fetch(key, ttl, fun, stale_ttl)
     end
   end
 
@@ -182,19 +231,27 @@ defmodule Plausible.Stats.SharedQuery do
   defp small?(result) when is_list(result), do: length(result) <= @max_cached_rows
   defp small?(_), do: true
 
-  defp ttl_ms(nil), do: 0
+  defp ttl_ms(nil), do: {0, 0}
 
   defp ttl_ms(%Plausible.Stats.Query{} = query) do
     config = Application.get_env(:plausible, __MODULE__, [])
     live_ttl = Keyword.get(config, :live_ttl, 0)
     past_ttl = Keyword.get(config, :past_ttl, 0)
+    stale_ttl = if longer_than_a_day?(query), do: Keyword.get(config, :stale_ttl, 0), else: 0
 
     cond do
-      realtime?(query) -> 0
-      past?(query) -> past_ttl
-      true -> live_ttl
+      realtime?(query) -> {0, 0}
+      past?(query) -> {past_ttl, if(past_ttl > 0, do: stale_ttl, else: 0)}
+      live_ttl > 0 -> {live_ttl, stale_ttl}
+      true -> {0, 0}
     end
   end
+
+  defp longer_than_a_day?(%{utc_time_range: %{first: first, last: last}}) do
+    DateTime.diff(last, first, :hour) > 25
+  end
+
+  defp longer_than_a_day?(_), do: false
 
   defp realtime?(query) do
     query.input_date_range in [:realtime, :realtime_30m]
@@ -228,7 +285,7 @@ defmodule Plausible.Stats.SharedQuery do
   @impl true
   def handle_info(:sweep, state) do
     now = System.monotonic_time(:millisecond)
-    :ets.select_delete(@table, [{{:_, :done, :_, :"$1"}, [{:<, :"$1", now}], [true]}])
+    :ets.select_delete(@table, [{{:_, :done, :_, {:_, :"$1"}}, [{:<, :"$1", now}], [true]}])
     Process.send_after(self(), :sweep, @sweep_interval)
     {:noreply, state}
   end

@@ -37,14 +37,14 @@ clickhouse-stop: ## Stop and remove the clickhouse container
 
 PG_FLAGS ?= --detach -e POSTGRES_PASSWORD="postgres" -p 5432:5432 --name plausible_db
 
-postgres: ## Start a container with a recent version of postgres
-	docker run $(PG_FLAGS) --volume=plausible_db:/var/lib/postgresql/data postgres:latest
+postgres: ## Start a container with the version of postgres used by docker-compose.yml
+	docker run $(PG_FLAGS) --volume=plausible_db:/var/lib/postgresql/data postgres:17
 
 postgres-client: ## Connect to postgres
 	docker exec -it plausible_db psql -U postgres -d plausible_dev
 
 postgres-prod: ## Start a container with the same version of postgres as the one in prod
-	docker run $(PG_FLAGS) --volume=plausible_db_prod:/var/lib/postgresql/data postgres:15
+	docker run $(PG_FLAGS) --volume=plausible_db_prod:/var/lib/postgresql/data postgres:17
 
 postgres-stop: ## Stop and remove the postgres container
 	docker stop plausible_db && docker rm plausible_db

@@ -4,16 +4,16 @@ We welcome everyone to contribute to Plausible. This document is to help you on 
 
 ## Development setup
 
-The easiest way to get up and running is to [install](https://docs.docker.com/get-docker/) and use Docker for running both Postgres and Clickhouse.
+The easiest way to get up and running is to [install](https://docs.docker.com/get-docker/) and use Docker for running Postgres. (This fork has no ClickHouse: stats live in Postgres too.)
 
 Make sure Docker, Elixir, Erlang and Node.js are all installed on your development machine. The [`.tool-versions`](https://github.com/plausible/analytics/blob/master/.tool-versions) file is available to use with [asdf](https://github.com/asdf-vm/asdf) or similar tools.
 
 ### Start the environment
 
-1. Run both `make postgres` and `make clickhouse`.
+1. Run `make postgres`.
 2. You can set up everything with `make install`, alternatively run each command separately:
     1. Run `mix deps.get`. This will download the required Elixir dependencies.
-    2. Run `mix ecto.create`. This will create the required databases in both Postgres and Clickhouse.
+    2. Run `mix ecto.create`. This will create the required database in Postgres.
     3. Run `mix ecto.migrate` to build the database schema.
     4. Run `mix run priv/repo/seeds.exs` to seed the database. Check the [Seeds](#Seeds) section for more.
     5. Run `npm ci --prefix assets` to install the required client-side dependencies.
@@ -44,9 +44,8 @@ Alternatively, you can manually create a new account:
 ### Stopping Docker containers
 
 1. Stop and remove the Postgres container with `make postgres-stop`.
-2. Stop and remove the Clickhouse container with `make clickhouse-stop`.
 
-Volumes are preserved. You'll find that the Postgres and Clickhouse state are retained when you bring them up again the next time: no need to re-register and so on.
+Volumes are preserved. You'll find that the Postgres state is retained when you bring them up again the next time: no need to re-register and so on.
 
 Note: Since we are deleting the containers, be careful when deleting volumes with `docker volume prune`. You might accidentally delete the database and would have to go through re-registration process.
 

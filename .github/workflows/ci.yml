@@ -1,9 +1,12 @@
 name: CI
 
+# master: tests, then images tagged `edge` and `sha-<commit>`.
+# Tags v*: the same, plus images tagged with the version and `latest`.
 on:
   pull_request:
   push:
     branches: [master, "claude/**"]
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -72,10 +75,37 @@ jobs:
         env:
           MIX_TEST_PARTITION: ${{ matrix.partition }}
 
+  compose:
+    name: "Self-hosting (docker compose: fresh install, upgrade)"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: plausible:candidate
+          cache-from: |
+            type=gha,scope=compose-amd64
+            type=gha,scope=linux-amd64
+          cache-to: type=gha,mode=max,scope=compose-amd64
+          build-args: |
+            MIX_ENV=ce
+
+      - name: Fresh install
+        run: .github/compose-test.sh fresh plausible:candidate
+
+      - name: Upgrade from the latest published image
+        run: .github/compose-test.sh upgrade ghcr.io/${GITHUB_REPOSITORY,,}:latest plausible:candidate
+
   image:
     name: "Image (${{ matrix.platform }})"
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [test, compose]
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +131,10 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE }}
+          # the version label is what the app shows as its version
+          tags: |
+            type=ref,event=tag
+            type=raw,value=edge,enable={{is_default_branch}}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -163,63 +197,63 @@ jobs:
       - name: Create manifest list and push
         working-directory: ${{ runner.temp }}/digests
         run: |
-          docker buildx imagetools create \
-            -t ${IMAGE}:latest \
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # a release: its version, and latest (what docker-compose.yml pulls)
+            tags="-t ${IMAGE}:${GITHUB_REF_NAME} -t ${IMAGE}:latest"
+          else
+            tags="-t ${IMAGE}:edge"
+          fi
+          docker buildx imagetools create $tags \
             -t ${IMAGE}:sha-${GITHUB_SHA::7} \
             $(printf "${IMAGE}@sha256:%s " *)
+          echo "TAG=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo edge)" >> $GITHUB_ENV
 
-      - run: docker buildx imagetools inspect ${IMAGE}:latest
+      - run: docker buildx imagetools inspect ${IMAGE}:${TAG}
 
   smoke:
-    name: Smoke test published image (docker compose)
+    name: "Smoke test published image (${{ matrix.runner }})"
     needs: publish
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start docker compose
+      - name: Fresh install with the published multi-arch image
         run: |
-          cat > .env <<ENV
-          BASE_URL=http://localhost:8000
-          SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')
-          POSTGRES_PASSWORD=$(openssl rand -hex 16)
-          PG_SHARED_BUFFERS=256MB
-          ENV
-          docker compose up -d
+          tag=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo edge)
+          .github/compose-test.sh fresh ghcr.io/${GITHUB_REPOSITORY,,}:$tag
 
-      - name: Wait until the app is ready
+  release:
+    name: Draft GitHub release
+    if: github.ref_type == 'tag'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Draft the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for i in $(seq 1 60); do
-            if curl -fsS http://localhost:8000/api/system/health/ready; then exit 0; fi
-            sleep 5
-          done
-          docker compose logs plausible
-          exit 1
-
-      - name: Ingest an event and read it back
-        run: |
-          docker compose exec -T plausible /app/bin/plausible rpc '
-            pw = "Smoke-test-password-#{System.unique_integer([:positive])}"
-            user = Plausible.Repo.insert!(Plausible.Auth.User.new(%{name: "Smoke", email: "smoke@example.com", password: pw, password_confirmation: pw}))
-            {:ok, _} = Plausible.Sites.create(user, %{"domain" => "smoke.example.com", "timezone" => "UTC"})
-            IO.puts("site created")
-          '
-          # the site cache picks up new sites within a minute, so keep sending
-          for i in $(seq 1 30); do
-            curl -sS -X POST http://localhost:8000/api/event \
-              -H 'Content-Type: application/json' \
-              -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' \
-              -H 'X-Forwarded-For: 8.8.8.8' \
-              -d '{"n":"pageview","u":"https://smoke.example.com/hello","d":"smoke.example.com"}'
-            sleep 5
-            n=$(docker compose exec -T postgres psql -U plausible -d plausible -tAc \
-              "SELECT count(*) FROM events_v2 e JOIN sessions_v2 s USING (site_id, session_id) WHERE e.pathname = '/hello'")
-            echo " stored: $n"
-            if [ "$n" -ge 1 ]; then exit 0; fi
-          done
-          docker compose logs plausible
-          exit 1
-
-      - name: Logs
-        if: always()
-        run: docker compose logs --tail 100
+          # the section of CHANGELOG.md for this tag, without its heading
+          awk -v tag="$GITHUB_REF_NAME" '
+            index($0, "## " tag " ") == 1 || $0 == "## " tag { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          {
+            echo "Plausible Community Edition with PostgreSQL as its only database. Images for amd64 and arm64:"
+            echo
+            echo '```sh'
+            echo "docker pull ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+            echo '```'
+            cat notes.md
+          } > body.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file body.md

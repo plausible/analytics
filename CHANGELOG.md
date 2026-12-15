@@ -2,6 +2,44 @@
 
 All notable changes to this project will be documented in this file.
 
+## v3.2.2-pg.1 - 2026-12-15
+
+The first release of the Postgres-only fork, based on Plausible CE v3.2.2. See
+[SELF_HOSTING.md](https://github.com/dallergy/plausible-rust/blob/master/SELF_HOSTING.md) for
+installing, upgrading and moving over from upstream CE.
+
+### Changed
+
+- Stats (events, sessions, imported data) are stored in PostgreSQL instead of ClickHouse, in
+  monthly partitions written with `COPY`. There is no ClickHouse service, and the `CLICKHOUSE_*`
+  variables are ignored. Postgres 17 is the tested version.
+- `docker-compose.yml` runs only Postgres 17, tuned for analytics, and the app. Images for amd64
+  and arm64 are on `ghcr.io/dallergy/plausible-rust`, tagged per release, `latest` and `edge`.
+- Lower resource use: about 150 MB of app memory when idle (372 MB before), about 1.8 times the
+  ingestion throughput at half the CPU per event.
+- Identical dashboard queries share one execution and their results are cached briefly
+  (`STATS_CACHE_LIVE_TTL_MS`, `STATS_CACHE_PAST_TTL_MS`). Results over more than a day are shown
+  for up to 15 more minutes while they are recomputed in the background (`STATS_CACHE_STALE_TTL_MS`).
+- Dashboard queries may run for 60 seconds (`STATS_QUERY_TIMEOUT_MS`) instead of 15, so long
+  ranges on busy sites load instead of failing.
+- Empty custom property lists are stored as NULL (events table about 11% smaller).
+
+### Fixed
+
+- Deleted shield rules leave the cache at the next full refresh (upstream #6858).
+- `DATABASE_URL` with a Unix socket honours the port and passes other parameters to the server
+  (upstream #5593); `DATABASE_PREPARE=unnamed` for PgBouncer in transaction mode (upstream #5551);
+  a `SECRET_KEY_BASE` shorter than 64 bytes fails at boot with a clear message (upstream #5612).
+- Text fields stay at 16px on iOS, so Safari doesn't zoom on focus (upstream #6235).
+- Tracker: tagged forms whose submit was prevented are not submitted (upstream #4693), a form
+  control named `submit` no longer breaks form tracking (upstream #2851), delayed links honour
+  `target="_top"` and `"_parent"` (upstream #987), and scroll depth is measured at most once per
+  frame (upstream #6764).
+
+### Removed
+
+- Enterprise (`extra/`) features are not ported; this fork builds the Community Edition only.
+
 ## Unreleased
 
 ### Added
