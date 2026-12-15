@@ -574,7 +574,7 @@ defmodule PlausibleWeb.Live.FunnelSettings.Form do
        ) do
     with {:ok, funnel_query} <-
            build_ephemeral_funnel(site, steps, funnel_type: funnel_type, goals: goals),
-         {:ok, funnel} <- Plausible.Stats.funnel(site, funnel_query) do
+         {:ok, funnel} <- Plausible.Stats.funnel(funnel_query) do
       assign(socket, evaluation_result: funnel)
     else
       _ ->

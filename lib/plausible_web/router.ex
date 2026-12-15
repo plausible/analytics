@@ -282,7 +282,7 @@ defmodule PlausibleWeb.Router do
 
     scope "/stats", PlausibleWeb.Api do
       on_ee do
-        get "/:domain/funnels/:id", StatsController, :funnel
+        post "/:domain/query/funnel", StatsController, :funnel
 
         post "/:domain/exploration/next", StatsController, :exploration_next
         post "/:domain/exploration/funnel", StatsController, :exploration_funnel
