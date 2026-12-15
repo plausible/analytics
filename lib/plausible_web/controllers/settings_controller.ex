@@ -9,6 +9,7 @@ defmodule PlausibleWeb.SettingsController do
   require Logger
 
   @api_key_token_salt "new-api-key"
+  @api_key_token_max_age_seconds 3600
 
   plug Plausible.Plugs.AuthorizeTeamAccess,
        [:owner, :admin]
@@ -211,7 +212,10 @@ defmodule PlausibleWeb.SettingsController do
     with %{"name" => name, "type" => _, "key" => key, "key_token" => key_token}
          when is_binary(key) and is_binary(key_token) <- params,
          expected = {current_user.id, current_team.id, Auth.ApiKey.do_hash(key)},
-         {:ok, ^expected} <- Phoenix.Token.verify(conn, @api_key_token_salt, key_token),
+         {:ok, ^expected} <-
+           Phoenix.Token.verify(conn, @api_key_token_salt, key_token,
+             max_age: @api_key_token_max_age_seconds
+           ),
          {:ok, _api_key} <- create_key.(current_user, current_team, name, key) do
       conn
       |> put_flash(:success, "API key created successfully")

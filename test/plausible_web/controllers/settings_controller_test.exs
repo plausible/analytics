@@ -1342,6 +1342,34 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert key.key_hash == Auth.ApiKey.do_hash(params["api_key"]["key"])
     end
 
+    test "does not create an API key from a form older than one hour", %{conn: conn, user: user} do
+      new_site(owner: user)
+      params = api_key_form_params(conn)
+      key = params["api_key"]["key"]
+
+      expired_token =
+        Phoenix.Token.sign(
+          PlausibleWeb.Endpoint,
+          "new-api-key",
+          {user.id, team_of(user).id, Auth.ApiKey.do_hash(key)},
+          signed_at: System.system_time(:second) - 3601
+        )
+
+      conn =
+        post(
+          conn,
+          ~p"/settings/api-keys",
+          put_in(params, ["api_key", "key_token"], expired_token)
+        )
+
+      assert redirected_to(conn, 302) == ~p"/settings/api-keys/new"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "This API key form is no longer valid. Please try again."
+
+      refute Repo.exists?(from key in Auth.ApiKey, where: key.user_id == ^user.id)
+    end
+
     test "can create a Sites API key", %{conn: conn, user: user} do
       user
       |> subscribe_to_enterprise_plan(
