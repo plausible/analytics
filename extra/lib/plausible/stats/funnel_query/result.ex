@@ -42,6 +42,16 @@ defmodule Plausible.Stats.FunnelQuery.Result do
   end
 
   defp query(%FunnelQuery.Runner{site: site, main_query: funnel_query}) do
+    comparison_date_range_kw =
+      if funnel_query.include.compare do
+        [
+          comparison_date_range:
+            date_range(funnel_query.comparison_utc_time_range, funnel_query.timezone)
+        ]
+      else
+        []
+      end
+
     [
       site_id: site.domain,
       funnel: %{
@@ -49,14 +59,8 @@ defmodule Plausible.Stats.FunnelQuery.Result do
         name: funnel_query.funnel.name,
         type: funnel_query.funnel.funnel_type
       },
-      date_range: date_range(funnel_query.utc_time_range, funnel_query.timezone),
-      comparison_date_range:
-        if(funnel_query.include.compare,
-          do: date_range(funnel_query.comparison_utc_time_range, funnel_query.timezone)
-        ),
-      filters: funnel_query.filters
-    ]
-    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+      date_range: date_range(funnel_query.utc_time_range, funnel_query.timezone)
+    ] ++ comparison_date_range_kw ++ [filters: funnel_query.filters]
   end
 
   defp date_range(%DateTimeRange{first: first, last: last}, timezone) do
