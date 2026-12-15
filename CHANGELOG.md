@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## v3.2.2-pg.1 - Unreleased
+## v3.2.2-pg.1 - 2026-12-15
 
 The first release of the Postgres-only fork, based on Plausible CE v3.2.2. See
 [SELF_HOSTING.md](https://github.com/dallergy/plausible-rust/blob/master/SELF_HOSTING.md) for
