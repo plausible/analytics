@@ -79,7 +79,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=compose-rust-amd64
 
       - name: Check image size
-        run: docker images plausible:candidate --format "Image size: {{.Size}}"
+        run: |
+          docker images plausible:candidate --format "Image size: {{.Size}}"
 
       - name: Fresh install
         run: .github/compose-test.sh fresh plausible:candidate
