@@ -637,7 +637,13 @@ config :plausible, Plausible.Stats.SharedQuery,
   live_ttl:
     get_int_from_path_or_env(config_dir, "STATS_CACHE_LIVE_TTL_MS", stats_cache_default.(10_000)),
   past_ttl:
-    get_int_from_path_or_env(config_dir, "STATS_CACHE_PAST_TTL_MS", stats_cache_default.(600_000))
+    get_int_from_path_or_env(config_dir, "STATS_CACHE_PAST_TTL_MS", stats_cache_default.(600_000)),
+  stale_ttl:
+    get_int_from_path_or_env(
+      config_dir,
+      "STATS_CACHE_STALE_TTL_MS",
+      stats_cache_default.(900_000)
+    )
 
 config :plausible, :imported,
   max_buffer_size: get_int_from_path_or_env(config_dir, "IMPORTED_MAX_BUFFER_SIZE", 10_000)
@@ -647,7 +653,10 @@ config :plausible, :imported,
 config :plausible, Plausible.ClickhouseRepo,
   queue_target: 500,
   queue_interval: 2000,
-  pool_size: stats_pool_size
+  pool_size: stats_pool_size,
+  # Postgres takes longer than ClickHouse over long ranges of a busy site,
+  # and a dashboard runs a dozen of them at once
+  timeout: get_int_from_path_or_env(config_dir, "STATS_QUERY_TIMEOUT_MS", 60_000)
 
 config :plausible, Plausible.IngestRepo,
   queue_target: 500,
