@@ -2,7 +2,6 @@ defmodule PlausibleWeb.Router do
   use PlausibleWeb, :router
   use Plausible
   import Phoenix.LiveView.Router
-  import PlausibleWeb.Api.RunOperation, only: :macros
 
   pipeline :browser do
     plug :accepts, ["html"]
@@ -337,11 +336,14 @@ defmodule PlausibleWeb.Router do
     private: %{
       allow_consolidated_views: true
     },
-    assigns: %{api_context: :site} do
+    assigns: %{
+      api_scope: "stats:read:*",
+      api_context: :site
+    } do
     pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
 
-    operation :post, "/query", Plausible.Stats.Operations.QueryStats,
-      assigns: %{permit_super_admins?: true}
+    post "/query", ExternalQueryApiController, :query,
+      assigns: %{tool: Plausible.Stats.Operations.QueryStats.name()}
   end
 
   scope "/api/docs", PlausibleWeb.Api do
@@ -350,7 +352,7 @@ defmodule PlausibleWeb.Router do
     scope [] do
       pipe_through :docs_stats_api
 
-      post "/query", ExternalQueryApiController, :query
+      post "/query", ExternalQueryApiController, :docs_query
     end
   end
 
@@ -361,7 +363,8 @@ defmodule PlausibleWeb.Router do
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        operation :get, "/", Plausible.Sites.Operations.ListSites
+        get "/", ExternalSitesController, :index,
+          assigns: %{tool: Plausible.Sites.Operations.ListSites.name()}
 
         get "/teams", ExternalSitesController, :teams_index
 
@@ -370,7 +373,8 @@ defmodule PlausibleWeb.Router do
           get "/custom-props", ExternalSitesController, :custom_props_index
           get "/guests", ExternalSitesController, :guests_index
 
-          operation :get, "/:site_id", Plausible.Sites.Operations.GetSite
+          get "/:site_id", ExternalSitesController, :get_site,
+            assigns: %{tool: Plausible.Sites.Operations.GetSite.name()}
         end
       end
 

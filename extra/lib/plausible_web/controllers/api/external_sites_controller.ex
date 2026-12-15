@@ -14,6 +14,19 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
 
   @pagination_opts [cursor_fields: [{:id, :desc}], limit: 100, maximum_limit: 1000]
 
+  def index(conn, params) do
+    input = Map.take(params, ["team_id", "after", "before", "limit"])
+
+    # Query strings only carry strings.
+    input =
+      case Integer.parse(input["limit"] || "") do
+        {limit, ""} -> %{input | "limit" => limit}
+        _ -> input
+      end
+
+    H.run_operation(conn, Plausible.Sites.Operations.ListSites, input)
+  end
+
   def guests_index(conn, params) do
     case find_site(conn, [:owner, :admin, :editor, :viewer]) do
       {:ok, site} ->
@@ -143,6 +156,10 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
         |> put_status(400)
         |> json(serialize_errors(changeset))
     end
+  end
+
+  def get_site(conn, params) do
+    H.run_operation(conn, Plausible.Sites.Operations.GetSite, Map.take(params, ["site_id"]))
   end
 
   def delete_site(conn, _params) do

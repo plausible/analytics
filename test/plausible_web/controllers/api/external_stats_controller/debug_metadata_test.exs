@@ -31,9 +31,9 @@ defmodule PlausibleWeb.Api.ExternalController.DebugMetadataTest do
         assert_matches ^strict_map(%{
                          # params are asserted below
                          "params" => %{},
-                         "phoenix_action" => "query_stats",
+                         "phoenix_action" => "query",
                          "phoenix_controller" =>
-                           "Elixir.PlausibleWeb.Api.RunOperation",
+                           "Elixir.PlausibleWeb.Api.ExternalQueryApiController",
                          "request_method" => "POST",
                          "request_path" => "/api/v2/query",
                          "site_domain" => ^site.domain,

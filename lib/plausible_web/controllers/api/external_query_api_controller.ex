@@ -6,10 +6,14 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
 
   alias Plausible.Operation.Context
   alias Plausible.Stats.Operations.QueryStats
+  alias PlausibleWeb.Api.Helpers, as: H
 
-  # Serves the docs, after `AuthorizeSiteAccess`. The Stats API serves
-  # `QueryStats` through `PlausibleWeb.Api.RunOperation`.
   def query(conn, params) do
+    H.run_operation(conn, QueryStats, params, permit_super_admins?: true)
+  end
+
+  # `AuthorizeSiteAccess` authorizes the docs' requests.
+  def docs_query(conn, params) do
     context = %Context{
       site: conn.assigns.site,
       now: conn.private[:now],
