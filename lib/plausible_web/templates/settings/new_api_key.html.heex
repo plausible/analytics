@@ -4,6 +4,7 @@
   <div x-data="{ submitDisabled: false }">
     <.form :let={f} for={@changeset} action={~p"/settings/api-keys"}>
       <.input type="text" field={f[:name]} label="Name" placeholder="Development" />
+      <input type="hidden" name="api_key[key_token]" value={@key_token} />
 
       <input :if={ce?()} type="hidden" name={f[:type].name} value={f[:type].value} />
 

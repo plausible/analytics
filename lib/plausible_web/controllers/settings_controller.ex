@@ -8,6 +8,9 @@ defmodule PlausibleWeb.SettingsController do
 
   require Logger
 
+  @api_key_token_salt "new-api-key"
+  @api_key_token_max_age_seconds 3600
+
   plug Plausible.Plugs.AuthorizeTeamAccess,
        [:owner, :admin]
        when action in [:update_team_name]
@@ -172,46 +175,71 @@ defmodule PlausibleWeb.SettingsController do
   end
 
   def new_api_key(conn, _params) do
+    current_user = conn.assigns.current_user
     current_team = conn.assigns[:current_team]
 
     sites_api_enabled? =
       Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
 
     changeset = Auth.ApiKey.changeset(%Auth.ApiKey{type: "stats_api"}, current_team, %{})
+    key = Ecto.Changeset.get_change(changeset, :key)
 
-    render(conn, "new_api_key.html", changeset: changeset, sites_api_enabled?: sites_api_enabled?)
+    key_token =
+      Phoenix.Token.sign(
+        conn,
+        @api_key_token_salt,
+        {current_user.id, current_team.id, Auth.ApiKey.do_hash(key)}
+      )
+
+    render(conn, "new_api_key.html",
+      changeset: changeset,
+      key_token: key_token,
+      sites_api_enabled?: sites_api_enabled?
+    )
   end
 
-  def create_api_key(conn, %{"api_key" => %{"name" => name, "key" => key, "type" => type}}) do
+  def create_api_key(conn, %{"api_key" => %{} = params}) do
     current_user = conn.assigns.current_user
     current_team = conn.assigns.current_team
 
-    sites_api_enabled? =
-      Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
-
-    api_key_fn =
-      if type == "sites_api" do
+    create_key =
+      if params["type"] == "sites_api" do
         &Auth.create_sites_api_key/4
       else
         &Auth.create_stats_api_key/4
       end
 
-    case api_key_fn.(current_user, current_team, name, key) do
-      {:ok, _api_key} ->
-        conn
-        |> put_flash(:success, "API key created successfully")
-        |> redirect(to: ~p"/settings/api-keys#api-keys")
-
+    with %{"name" => name, "type" => _, "key" => key, "key_token" => key_token}
+         when is_binary(key) and is_binary(key_token) <- params,
+         expected = {current_user.id, current_team.id, Auth.ApiKey.do_hash(key)},
+         {:ok, ^expected} <-
+           Phoenix.Token.verify(conn, @api_key_token_salt, key_token,
+             max_age: @api_key_token_max_age_seconds
+           ),
+         {:ok, _api_key} <- create_key.(current_user, current_team, name, key) do
+      conn
+      |> put_flash(:success, "API key created successfully")
+      |> redirect(to: ~p"/settings/api-keys#api-keys")
+    else
       {:error, :upgrade_required} ->
         conn
         |> put_flash(:error, "Your current subscription plan does not include Sites API access")
         |> redirect(to: ~p"/settings/api-keys/new")
 
-      {:error, changeset} ->
+      {:error, %Ecto.Changeset{} = changeset} ->
+        sites_api_enabled? =
+          Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
+
         render(conn, "new_api_key.html",
-          changeset: Ecto.Changeset.put_change(changeset, :type, type),
+          changeset: Ecto.Changeset.put_change(changeset, :type, params["type"]),
+          key_token: params["key_token"],
           sites_api_enabled?: sites_api_enabled?
         )
+
+      _ ->
+        conn
+        |> put_flash(:error, "This API key form is no longer valid. Please try again.")
+        |> redirect(to: ~p"/settings/api-keys/new")
     end
   end
 
