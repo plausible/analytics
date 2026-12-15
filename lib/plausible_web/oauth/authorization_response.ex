@@ -16,7 +16,11 @@ defmodule PlausibleWeb.OAuth.AuthorizationResponse do
   """
   @spec redirect_url(String.t(), keyword()) :: String.t()
   def redirect_url(redirect_uri, params) do
-    query = params |> Enum.reject(fn {_k, v} -> is_nil(v) end) |> URI.encode_query()
+    query =
+      (params ++ [iss: Plausible.OAuth.issuer()])
+      |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+      |> URI.encode_query()
+
     uri = URI.parse(redirect_uri)
 
     merged =

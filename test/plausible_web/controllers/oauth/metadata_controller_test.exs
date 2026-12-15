@@ -3,7 +3,7 @@ defmodule PlausibleWeb.OAuth.MetadataControllerTest do
 
   describe "GET /.well-known/oauth-authorization-server" do
     test "advertises the endpoints, grants and CIMD support", %{conn: conn} do
-      issuer = PlausibleWeb.Endpoint.url()
+      issuer = Plausible.OAuth.issuer()
 
       resp = conn |> get("/.well-known/oauth-authorization-server") |> json_response(200)
 
@@ -15,14 +15,15 @@ defmodule PlausibleWeb.OAuth.MetadataControllerTest do
                        "grant_types_supported" => ["authorization_code", "refresh_token"],
                        "code_challenge_methods_supported" => ["S256"],
                        "token_endpoint_auth_methods_supported" => ["none"],
-                       "client_id_metadata_document_supported" => true
+                       "client_id_metadata_document_supported" => true,
+                       "authorization_response_iss_parameter_supported" => true
                      }) = resp
     end
   end
 
   describe "GET /.well-known/oauth-protected-resource/mcp" do
     test "names /mcp as the resource and points at the authorization server", %{conn: conn} do
-      issuer = PlausibleWeb.Endpoint.url()
+      issuer = Plausible.OAuth.issuer()
 
       resp = conn |> get("/.well-known/oauth-protected-resource/mcp") |> json_response(200)
 

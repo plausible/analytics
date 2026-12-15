@@ -132,7 +132,8 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert_matches ^strict_map(%{
                      "error" => "unsupported_response_type",
-                     "state" => "xyz-state"
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
                    }) = URI.decode_query(qs)
   end
 
@@ -153,8 +154,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_request", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_request",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "rejects the plain PKCE method", %{
@@ -174,8 +178,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_request", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_request",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "shows the confirm redirect page with an error when resource is omitted", %{
@@ -195,8 +202,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_target", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_target",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "shows the confirm redirect page with an error when resource is blank", %{
@@ -216,8 +226,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_target", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_target",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "shows the confirm redirect page with invalid_target for an unknown resource", %{
@@ -237,8 +250,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_target", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_target",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "shows the confirm redirect page with an error for an unsupported scope", %{
@@ -258,8 +274,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "invalid_scope", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "invalid_scope",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
   end
 
   test "rate-limits the user, doesn't do a client metadata fetch when over limit", %{
@@ -464,7 +483,8 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert_matches ^strict_map(%{
                      "code" => ^any(:string, &(&1 != "")),
-                     "state" => "xyz-state"
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
                    }) = decoded_qs
 
     assert_matches %{
@@ -504,8 +524,11 @@ defmodule PlausibleWeb.OAuth.AuthorizeControllerTest do
 
     assert base == valid_params["redirect_uri"]
 
-    assert_matches ^strict_map(%{"error" => "access_denied", "state" => "xyz-state"}) =
-                     URI.decode_query(qs)
+    assert_matches ^strict_map(%{
+                     "error" => "access_denied",
+                     "state" => "xyz-state",
+                     "iss" => ^Plausible.OAuth.issuer()
+                   }) = URI.decode_query(qs)
 
     assert text_of_element(html, "[data-test-id=redirect-target-hint]") ==
              valid_params["redirect_uri"] <> "?…"
