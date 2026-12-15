@@ -329,7 +329,13 @@ defmodule Plausible.Auth.SSOTest do
         domain: domain,
         sso_domain: sso_domain
       } do
-        user = new_user(email: "jane@" <> domain, name: "Jane Sculley")
+        user =
+          new_user(
+            email: "jane@" <> domain,
+            name: "Jane Sculley",
+            pending_email: "jane.new@example.com"
+          )
+
         add_member(team, user: user, role: :editor)
 
         # guest membership on a site on another team should not affect provisioning
@@ -350,6 +356,7 @@ defmodule Plausible.Auth.SSOTest do
         assert sso_user.sso_domain_id == sso_domain.id
         assert sso_user.email_verified
         assert sso_user.last_sso_login
+        refute Repo.reload!(sso_user).pending_email
 
         assert audited_entry("sso_user_provisioned", team_id: team.id, entity_id: "#{user.id}")
       end

@@ -432,6 +432,7 @@ defmodule Plausible.Auth.SSO do
       user
       |> change()
       |> put_change(:type, :sso)
+      |> put_change(:pending_email, nil)
       |> put_change(:name, identity.name)
       |> put_change(:sso_identity_id, identity.id)
       |> put_change(:last_sso_login, NaiveDateTime.utc_now(:second))

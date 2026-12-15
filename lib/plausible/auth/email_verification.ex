@@ -68,6 +68,13 @@ defmodule Plausible.Auth.EmailVerification do
     end
   end
 
+  @spec consume_code(Auth.User.t(), String.t()) :: :ok | {:error, :incorrect | :expired}
+  def consume_code(user, code) do
+    with {:ok, verification} <- get_verification(user, code) do
+      use_once(verification)
+    end
+  end
+
   defp get_verification(user, code) do
     verification = Repo.get_by(EmailActivationCode, user_id: user.id, code: code)
 
@@ -87,5 +94,18 @@ defmodule Plausible.Auth.EmailVerification do
   def expired?(verification) do
     expiration_time = NaiveDateTime.shift(NaiveDateTime.utc_now(), hour: -1 * @expiration_hours)
     NaiveDateTime.before?(verification.issued_at, expiration_time)
+  end
+
+  defp use_once(verification) do
+    case Repo.delete_all(from(c in EmailActivationCode, where: c.id == ^verification.id)) do
+      {1, _} -> :ok
+      {0, _} -> {:error, :incorrect}
+    end
+  end
+
+  @spec revoke_code(Auth.User.t()) :: :ok
+  def revoke_code(user) do
+    Repo.delete_all(from(c in EmailActivationCode, where: c.user_id == ^user.id))
+    :ok
   end
 end

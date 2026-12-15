@@ -25,7 +25,14 @@ defmodule PlausibleWeb.SettingsController do
             ]
 
   plug Plausible.Plugs.RestrictUserType,
-       [deny: :sso] when action in [:update_name, :update_email, :update_password]
+       [deny: :sso]
+       when action in [
+              :update_name,
+              :update_email,
+              :update_password,
+              :confirm_email_change,
+              :cancel_email_change
+            ]
 
   def index(conn, _params) do
     redirect(conn, to: ~p"/settings/preferences")
@@ -429,6 +436,40 @@ defmodule PlausibleWeb.SettingsController do
     end
   end
 
+  def confirm_email_change(conn, %{"code" => code}) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_ip, conn),
+         :ok <- Auth.rate_limit(:activation_user, user),
+         {:ok, _user} <- Auth.EmailChange.confirm(user, code) do
+      handle_email_updated(conn)
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many attempts. Please wait a few minutes before trying again."
+        )
+
+      {:error, :incorrect} ->
+        render_security(conn, email_change_error: "That code didn't work. Please try again.")
+
+      {:error, :expired} ->
+        render_security(conn,
+          email_change_error: "The code has expired. Cancel the change and request it again."
+        )
+
+      {:error, %Ecto.Changeset{errors: [email: _]}} ->
+        render_security(conn, email_change_error: "This email address is already taken.")
+    end
+  end
+
+  def cancel_email_change(conn, _params) do
+    Auth.EmailChange.cancel(conn.assigns.current_user)
+
+    conn
+    |> put_flash(:success, "Email change cancelled")
+    |> redirect(to: ~p"/settings/security")
+  end
+
   def update_password(conn, %{"user" => params}) do
     user = conn.assigns.current_user
     user_session = conn.assigns.current_user_session
@@ -476,6 +517,7 @@ defmodule PlausibleWeb.SettingsController do
       totp_enabled?: Auth.TOTP.enabled?(conn.assigns.current_user),
       user_sessions: user_sessions,
       email_changeset: email_changeset,
+      email_change_error: Keyword.get(opts, :email_change_error),
       password_changeset: password_changeset,
       layout: {PlausibleWeb.LayoutView, :settings},
       connect_live_socket: true

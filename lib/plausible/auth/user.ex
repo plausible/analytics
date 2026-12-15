@@ -136,6 +136,16 @@ defmodule Plausible.Auth.User do
     end
   end
 
+  def confirm_email_change_changeset(user) do
+    user
+    |> change(email: user.pending_email, previous_email: user.email, pending_email: nil)
+    |> unique_constraint(:email)
+  end
+
+  def cancel_email_change_changeset(user) do
+    change(user, pending_email: nil)
+  end
+
   def changeset(user, attrs \\ %{}) do
     user
     |> cast(attrs, [:email, :name, :email_verified, :theme, :notes])

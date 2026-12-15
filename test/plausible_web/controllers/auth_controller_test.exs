@@ -825,6 +825,16 @@ defmodule PlausibleWeb.AuthControllerTest do
       assert_email_delivered_with(subject: "Plausible password reset")
     end
 
+    test "password reset goes to the current address, not the pending one", %{conn: conn} do
+      mock_captcha_success()
+      user = insert(:user, pending_email: "pending@example.com")
+      conn = post(conn, "/password/request-reset", %{email: user.email})
+
+      assert html_response(conn, 200) =~ "Check your email"
+      assert_delivered_email_matches(%{to: [{_, recipient}], subject: "Plausible password reset"})
+      assert recipient == user.email
+    end
+
     test "renders captcha errors in case of captcha input verification failure", %{conn: conn} do
       mock_captcha_failure()
       user = insert(:user)
