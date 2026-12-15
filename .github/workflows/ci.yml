@@ -225,3 +225,35 @@ jobs:
         run: |
           tag=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo edge)
           .github/compose-test.sh fresh ghcr.io/${GITHUB_REPOSITORY,,}:$tag
+
+  release:
+    name: Draft GitHub release
+    if: github.ref_type == 'tag'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Draft the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # the section of CHANGELOG.md for this tag, without its heading
+          awk -v tag="$GITHUB_REF_NAME" '
+            index($0, "## " tag " ") == 1 || $0 == "## " tag { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          {
+            echo "Plausible Community Edition with PostgreSQL as its only database. Images for amd64 and arm64:"
+            echo
+            echo '```sh'
+            echo "docker pull ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+            echo '```'
+            cat notes.md
+          } > body.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file body.md
