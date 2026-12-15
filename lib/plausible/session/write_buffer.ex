@@ -14,6 +14,7 @@ defmodule Plausible.Session.WriteBuffer do
   alias Plausible.ClickhouseSessionV2
 
   @table "sessions_v2_raw"
+  @meta [:"entry_meta.key", :"entry_meta.value"]
   @staging "sessions_v2_staging"
 
   @fields ClickhouseSessionV2.__schema__(:fields)
@@ -115,6 +116,9 @@ defmodule Plausible.Session.WriteBuffer do
 
   defp column_value(session, field) do
     case Map.get(session, field) do
+      # Sessions without entry props store NULL instead of an empty array; the
+      # sessions_v2 view reads NULL back as `{}`.
+      empty when field in @meta and empty in [nil, []] -> nil
       nil -> Map.get(@defaults, field, "")
       value when field in @uint64 -> Plausible.Ecto.UInt64.to_signed(value)
       value -> value

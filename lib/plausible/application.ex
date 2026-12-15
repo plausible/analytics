@@ -52,6 +52,12 @@ defmodule Plausible.Application do
           n_lock_partitions: 1,
           ets_options: [read_concurrency: true, write_concurrency: true]
         ),
+        Plausible.Cache.Adapter.child_spec(:referrer_sources, :cache_referrer_sources,
+          ttl_check_interval: :timer.minutes(5),
+          global_ttl: :timer.minutes(60),
+          n_lock_partitions: 1,
+          ets_options: [read_concurrency: true, write_concurrency: true]
+        ),
         Plausible.Cache.Adapter.child_specs(:sessions, :cache_sessions,
           ttl_check_interval: :timer.seconds(10),
           global_ttl: :timer.minutes(30),
@@ -192,6 +198,9 @@ defmodule Plausible.Application do
             ]
           )
         end,
+        {Registry, keys: :duplicate, name: Plausible.Stats.SharedQuery.Registry},
+        Plausible.Stats.SharedQuery,
+        Plausible.LocationDB,
         Plausible.Ingestion.Counters,
         Plausible.Session.Salts,
         Supervisor.child_spec(Plausible.Event.WriteBuffer, id: Plausible.Event.WriteBuffer),
@@ -217,10 +226,23 @@ defmodule Plausible.Application do
     Plausible.Ingestion.Persistor.TelemetryHandler.install()
 
     setup_geolocation()
-    Location.load_all()
+    Plausible.LocationDB.load()
     Plausible.Geo.await_loader()
 
-    Supervisor.start_link(List.flatten(children), opts)
+    with {:ok, pid} <- Supervisor.start_link(List.flatten(children), opts) do
+      collect_startup_garbage()
+      {:ok, pid}
+    end
+  end
+
+  # Loading the user agent, referrer and time zone databases leaves large
+  # heaps behind in long-lived processes that rarely collect again on their
+  # own. One full sweep shortly after boot returns that memory.
+  defp collect_startup_garbage do
+    Task.start(fn ->
+      Process.sleep(:timer.seconds(30))
+      Enum.each(Process.list(), &:erlang.garbage_collect/1)
+    end)
   end
 
   def config_change(changed, _new, removed) do
@@ -367,10 +389,14 @@ defmodule Plausible.Application do
   end
 
   defp setup_opentelemetry() do
-    OpentelemetryPhoenix.setup()
-    OpentelemetryEcto.setup([:plausible, :repo])
-    OpentelemetryEcto.setup([:plausible, :clickhouse_repo])
-    OpentelemetryOban.setup()
+    # Without an exporter (the default) the spans would only be dropped, but
+    # building them still costs CPU on every request and query.
+    if Application.get_env(:opentelemetry, :traces_exporter, :none) != :none do
+      OpentelemetryPhoenix.setup()
+      OpentelemetryEcto.setup([:plausible, :repo])
+      OpentelemetryEcto.setup([:plausible, :clickhouse_repo])
+      OpentelemetryOban.setup()
+    end
   end
 
   defp setup_geolocation do

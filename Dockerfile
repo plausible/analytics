@@ -80,6 +80,10 @@ RUN mkdir -p /var/lib/plausible && chmod ugo+rw -R /var/lib/plausible
 USER 999
 WORKDIR /app
 ENV LISTEN_IP=0.0.0.0
+# Load modules when first used instead of all at boot: roughly halves the
+# memory taken by code, and only a few hundred of the thousands of modules
+# are ever used by a self-hosted instance.
+ENV RELEASE_MODE=interactive
 ENTRYPOINT ["/entrypoint.sh"]
 EXPOSE 8000
 ENV DEFAULT_DATA_DIR=/var/lib/plausible

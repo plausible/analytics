@@ -80,6 +80,18 @@ defmodule Plausible.Ingestion.Source do
   end
 
   def parse(ref) do
+    # RefInspector copies its whole database out of ETS on every call, which
+    # was a quarter of all ingestion CPU time. The source only depends on the
+    # referrer's host and path, so results are cached by those.
+    key = ref |> String.trim() |> String.split(["?", "#"], parts: 2) |> hd()
+
+    case Plausible.Cache.Adapter.get(:referrer_sources, key, fn -> parse_uncached(ref) end) do
+      nil -> parse_uncached(ref)
+      source -> source
+    end
+  end
+
+  defp parse_uncached(ref) do
     case RefInspector.parse(ref).source do
       :unknown ->
         uri = URI.parse(String.trim(ref))

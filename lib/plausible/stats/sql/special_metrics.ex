@@ -51,16 +51,17 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
         pagination: nil
       )
 
+    total = total_visitors_value(site, total_query, query.include_imported)
+
     q
-    |> join_total_visitors(site, total_query, query.include_imported)
-    |> select_merge_as([e, ..., t], %{
-      total_visitors: t.total_visitors,
+    |> select_merge_as([e], %{
+      total_visitors: fragment("?::bigint", ^total),
       percentage:
         fragment(
-          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 2)::float8 ELSE NULL END",
-          t.total_visitors,
+          "CASE WHEN ?::bigint > 0 THEN round((?)::numeric / ?::bigint * 100, 2)::float8 ELSE NULL END",
+          ^total,
           e.visitors,
-          t.total_visitors
+          ^total
         )
     })
   end
@@ -80,16 +81,17 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
         pagination: nil
       )
 
+    total = total_visitors_value(site, total_query, query.include_imported)
+
     q
-    |> join_total_visitors(site, total_query, query.include_imported)
-    |> select_merge_as([e, ..., t], %{
-      total_visitors: t.total_visitors,
+    |> select_merge_as([e], %{
+      total_visitors: fragment("?::bigint", ^total),
       conversion_rate:
         fragment(
-          "CASE WHEN ? > 0 THEN round((?)::numeric / ? * 100, 2)::float8 ELSE 0 END",
-          t.total_visitors,
+          "CASE WHEN ?::bigint > 0 THEN round((?)::numeric / ?::bigint * 100, 2)::float8 ELSE 0 END",
+          ^total,
           e.visitors,
-          t.total_visitors
+          ^total
         )
     })
   end
@@ -261,24 +263,26 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
   # a different data set, making the metric inaccurate. This is why we're using an
   # explicit `include_imported` argument here.
   #
-  # The total is cross joined (one row) so the derived metric can refer to it.
-  defp join_total_visitors(q, site, query, include_imported)
-
-  defp join_total_visitors(q, site, query, true = _include_imported) do
+  # The total is the same for every panel of a dashboard (and every row of a
+  # breakdown), so it runs as its own query, shared between the concurrent
+  # requests of a dashboard load (see `Plausible.Stats.SharedQuery`), and goes
+  # into the main query as a parameter.
+  defp total_visitors_value(site, query, include_imported) do
     total_q =
-      from(n in subquery(total_visitors(query)),
-        cross_join: i in subquery(Plausible.Stats.Imported.total_imported_visitors(site, query)),
-        select: %{
-          total_visitors:
-            fragment("COALESCE(?, 0) + COALESCE(?, 0)", n.total_visitors, i.total_visitors)
-        }
-      )
+      if include_imported do
+        from(n in subquery(total_visitors(query)),
+          cross_join: i in subquery(Plausible.Stats.Imported.total_imported_visitors(site, query)),
+          select: fragment("COALESCE(?, 0) + COALESCE(?, 0)", n.total_visitors, i.total_visitors)
+        )
+      else
+        from(n in subquery(total_visitors(query)), select: n.total_visitors)
+      end
 
-    join(q, :cross, [], t in subquery(total_q))
-  end
-
-  defp join_total_visitors(q, _site, query, false = _include_imported) do
-    join(q, :cross, [], t in subquery(total_visitors(query)))
+    case Plausible.Stats.SharedQuery.one(total_q, site.id, query) do
+      nil -> 0
+      %Decimal{} = total -> Decimal.to_integer(total)
+      total when is_integer(total) -> total
+    end
   end
 
   @doc """

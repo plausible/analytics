@@ -253,6 +253,7 @@ defmodule Plausible.Imported.GoogleAnalytics4 do
   defp new_from_report(site_id, import_id, "imported_locations", row) do
     country_code = row.dimensions |> Map.fetch!("countryId") |> default_if_missing("")
     city_name = row.dimensions |> Map.fetch!("city") |> default_if_missing("")
+    :ok = Plausible.LocationDB.ensure_city_names()
     city_data = Location.get_city(city_name, country_code)
 
     %{

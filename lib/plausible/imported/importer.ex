@@ -254,6 +254,8 @@ defmodule Plausible.Imported.Importer do
       |> SiteImport.complete_changeset(extra_data)
       |> Repo.update!()
 
+    Plausible.Stats.SharedQuery.invalidate_site(site_import.site_id)
+
     :ok = on_success_fun.(site_import, extra_data)
 
     site_import

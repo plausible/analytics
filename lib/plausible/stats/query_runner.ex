@@ -110,7 +110,7 @@ defmodule Plausible.Stats.QueryRunner do
   defp execute_query(query, site) do
     query
     |> SQL.QueryBuilder.build(site)
-    |> ClickhouseRepo.all(query: query)
+    |> Plausible.Stats.SharedQuery.all(site.id, query, query: query)
   end
 
   defp build_from_ch(ch_results, query) do

@@ -8,19 +8,16 @@ defmodule Plausible.Stats.Base do
     events_q = query_events(query)
 
     if TableDecider.events_join_sessions?(query) do
+      # A semi-join (`IN`) rather than a join on the grouped session ids:
+      # Postgres can then hash the sessions once for all parallel workers.
       sessions_q =
         from(
           s in query_sessions(query),
-          select: %{session_id: s.session_id},
-          where: s.sign == 1,
-          group_by: s.session_id
+          select: s.session_id,
+          where: s.sign == 1
         )
 
-      from(
-        e in events_q,
-        join: sq in subquery(sessions_q),
-        on: e.session_id == sq.session_id
-      )
+      from(e in events_q, where: e.session_id in subquery(sessions_q))
     else
       events_q
     end
