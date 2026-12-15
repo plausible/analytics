@@ -20,7 +20,7 @@ defmodule Plausible.Stats.Operations.QueryStats do
 
   # `Query.parse_and_build/3` validates against the schema itself.
   @impl Plausible.Operation
-  def validate_input(_input), do: :ok
+  def validate_input(_input, _interface), do: :ok
 
   @impl Plausible.Operation
   def call(context, input) do

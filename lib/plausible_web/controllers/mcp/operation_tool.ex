@@ -23,7 +23,8 @@ defmodule PlausibleWeb.MCP.OperationTool do
         name: @operation.name(),
         title: Keyword.fetch!(opts, :title),
         description: Keyword.fetch!(opts, :description),
-        inputSchema: Plausible.Stats.JSONSchema.Utils.to_draft_2020_12(@operation.input_schema()),
+        inputSchema:
+          Plausible.Stats.JSONSchema.Utils.to_draft_2020_12(@operation.mcp_input_schema()),
         annotations: %{readOnlyHint: true}
       }
 
@@ -79,6 +80,7 @@ defmodule PlausibleWeb.MCP.OperationTool do
       team_role: conn.assigns[:team_role],
       guest_role: conn.assigns[:guest_role],
       now: conn.private[:now],
+      interface: :mcp,
       debug_metadata: if(conn.assigns[:site], do: debug_metadata(conn), else: %{})
     }
   end

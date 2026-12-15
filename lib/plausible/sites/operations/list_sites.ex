@@ -22,6 +22,16 @@ defmodule Plausible.Sites.Operations.ListSites do
         limit: %{type: "integer", minimum: 1, maximum: 1000}
       },
       additionalProperties: false
+    },
+    # OAuth grants are scoped to a team, so MCP takes no `team_id`.
+    mcp_input_schema: %{
+      type: "object",
+      properties: %{
+        after: %{type: "string", description: "Cursor for the next page."},
+        before: %{type: "string", description: "Cursor for the previous page."},
+        limit: %{type: "integer", minimum: 1, maximum: 1000}
+      },
+      additionalProperties: false
     }
 
   @pagination_opts [cursor_fields: [{:id, :desc}], limit: 100, maximum_limit: 1000]

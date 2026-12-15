@@ -8,11 +8,12 @@ defmodule Plausible.Operation do
         scope: Scopes.sites_read(),
         site_scoped?: true,
         roles: [team: Membership.roles!([:owner, :admin]), guest: [:editor]],
-        input_schema: %{type: "object", properties: %{...}}
+        input_schema: %{type: "object", properties: %{...}},
+        mcp_input_schema: %{type: "object", properties: %{...}}
 
   `scope` is the `Plausible.Auth.Scopes` scope that API keys and OAuth grants
   need. `roles` lists the team roles and, for guests, the guest roles on the site
-  that may run the operation.
+  that may run the operation. `mcp_input_schema` defaults to `input_schema`.
   """
 
   alias Plausible.Operation.Context
@@ -25,7 +26,8 @@ defmodule Plausible.Operation do
   @callback site_scoped?() :: boolean()
   @callback roles() :: roles()
   @callback input_schema() :: map()
-  @callback validate_input(map()) :: :ok | {:error, error()}
+  @callback mcp_input_schema() :: map()
+  @callback validate_input(map(), Context.interface()) :: :ok | {:error, error()}
   @callback call(Context.t(), input :: map()) :: {:ok, term()} | {:error, term()}
 
   defmacro __using__(opts) do
@@ -37,7 +39,9 @@ defmodule Plausible.Operation do
       @site_scoped? Keyword.fetch!(opts, :site_scoped?)
       @roles Keyword.fetch!(opts, :roles)
       @input_schema Keyword.fetch!(opts, :input_schema)
+      @mcp_input_schema Keyword.get(opts, :mcp_input_schema, @input_schema)
       @resolved_input_schema Plausible.Operation.resolve_schema(@input_schema)
+      @resolved_mcp_input_schema Plausible.Operation.resolve_schema(@mcp_input_schema)
 
       @impl Plausible.Operation
       def name, do: @name
@@ -55,10 +59,16 @@ defmodule Plausible.Operation do
       def input_schema, do: @input_schema
 
       @impl Plausible.Operation
-      def validate_input(input),
+      def mcp_input_schema, do: @mcp_input_schema
+
+      @impl Plausible.Operation
+      def validate_input(input, :rest),
         do: Plausible.Operation.validate_input(@resolved_input_schema, input)
 
-      defoverridable validate_input: 1
+      def validate_input(input, :mcp),
+        do: Plausible.Operation.validate_input(@resolved_mcp_input_schema, input)
+
+      defoverridable validate_input: 2
     end
   end
 
@@ -68,7 +78,7 @@ defmodule Plausible.Operation do
   """
   @spec run(module(), Context.t(), map()) :: {:ok, term()} | {:error, error() | term()}
   def run(operation, %Context{} = context, input) do
-    with :ok <- operation.validate_input(input),
+    with :ok <- operation.validate_input(input, context.interface),
          :ok <- authorize(operation, context) do
       operation.call(context, input)
     end

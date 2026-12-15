@@ -490,10 +490,6 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                      "inputSchema" => %{
                        "type" => "object",
                        "properties" => %{
-                         "team_id" => %{
-                           "type" => "string",
-                           "description" => "For API keys without a team."
-                         },
                          "after" => %{
                            "type" => "string",
                            "description" => "Cursor for the next page."
@@ -627,6 +623,51 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
 
       assert resp["result"]["content"] == [
                %{"type" => "text", "text" => "Tool arguments must be an object"}
+             ]
+    end
+
+    test "paginates with the after cursor", %{conn: conn, user: user, token: t} do
+      first = new_site(owner: user)
+      second = new_site(owner: user)
+
+      call = fn arguments ->
+        conn
+        |> put_req_header("authorization", "Bearer " <> t)
+        |> put_req_header("mcp-protocol-version", @version)
+        |> put_req_header("mcp-method", "tools/call")
+        |> put_req_header("mcp-name", "list_sites")
+        |> post("/mcp", put_in(@list_sites_request, ["params", "arguments"], arguments))
+        |> json_response(200)
+        |> decode_text_content()
+        |> get_in(["result", "content", Access.at(0), "text"])
+      end
+
+      page1 = call.(%{"limit" => 1})
+      assert page1["sites"] == [%{"domain" => second.domain, "timezone" => second.timezone}]
+      assert is_binary(page1["meta"]["after"])
+
+      page2 = call.(%{"limit" => 1, "after" => page1["meta"]["after"]})
+      assert page2["sites"] == [%{"domain" => first.domain, "timezone" => first.timezone}]
+      assert page2["meta"]["after"] == nil
+    end
+
+    test "rejects team_id, which only REST accepts", %{conn: conn, token: t} do
+      resp =
+        conn
+        |> put_req_header("authorization", "Bearer " <> t)
+        |> put_req_header("mcp-protocol-version", @version)
+        |> put_req_header("mcp-method", "tools/call")
+        |> put_req_header("mcp-name", "list_sites")
+        |> post("/mcp", put_in(@list_sites_request, ["params", "arguments"], %{"team_id" => "x"}))
+        |> json_response(200)
+
+      assert resp["result"]["isError"] == true
+
+      assert resp["result"]["content"] == [
+               %{
+                 "type" => "text",
+                 "text" => "#/team_id: Schema does not allow additional properties."
+               }
              ]
     end
 
