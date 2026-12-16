@@ -26,14 +26,16 @@ defmodule Plausible.Stats.Query.ResultTest do
     end
   end
 
-  test "parse_and_build!/2 raises on schema validation error", %{site: site} do
+  test "parse_and_build!/2 raises on query error", %{site: site} do
     assert_raise RuntimeError,
-                 ~s/Failed to build query: "#: Required properties metrics, date_range were not present."/,
+                 ~s/Failed to build query: "Metric `conversion_rate` can only be queried with event:goal filters or dimensions."/,
                  fn ->
                    Query.parse_and_build!(
                      site,
                      %{
-                       "site_id" => site.domain
+                       "site_id" => site.domain,
+                       "metrics" => ["conversion_rate"],
+                       "date_range" => "all"
                      }
                    )
                  end
