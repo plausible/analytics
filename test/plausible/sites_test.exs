@@ -357,6 +357,46 @@ defmodule Plausible.SitesTest do
     end
   end
 
+  describe "get_for_team/3" do
+    test "gets the team's site by its current or previous domain" do
+      user = new_user()
+      site = new_site(owner: user, domain_changed_from: "old.example.com")
+
+      assert Sites.get_for_team(team_of(user), site.domain).id == site.id
+      assert Sites.get_for_team(team_of(user), "old.example.com").id == site.id
+    end
+
+    test "prefers the site that has the domain now" do
+      user = new_user()
+      new_site(owner: user, domain: "new.example.com", domain_changed_from: "example.com")
+      current = new_site(owner: user, domain: "example.com")
+
+      assert Sites.get_for_team(team_of(user), "example.com").id == current.id
+    end
+
+    test "does not get a site of another team" do
+      user = new_user()
+      new_site(owner: user)
+
+      refute Sites.get_for_team(team_of(user), new_site().domain)
+    end
+
+    on_ee do
+      test "leaves out consolidated views, unless asked" do
+        user = new_user()
+        new_site(owner: user)
+        new_site(owner: user)
+        consolidated_view = new_consolidated_view(team_of(user))
+
+        refute Sites.get_for_team(team_of(user), consolidated_view.domain)
+
+        assert Sites.get_for_team(team_of(user), consolidated_view.domain,
+                 include_consolidated?: true
+               ).id == consolidated_view.id
+      end
+    end
+  end
+
   describe "get_with_team_and_roles/3" do
     test "gets the site by its domain, with its team, subscription and the user's role" do
       user = new_user()

@@ -103,7 +103,7 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp resolve_access(%{assigns: %{access: access}} = conn) do
-    with {:ok, access} <- Access.put_team(access),
+    with {:ok, access} <- Access.resolve_credential_team(access),
          :ok <- Access.require_team_role(access, OAuth.roles_with_oauth()),
          :ok <- OAuth.touch_grant(access.credential) do
       {:ok, assign(conn, :access, access)}

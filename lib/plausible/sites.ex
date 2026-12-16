@@ -306,12 +306,27 @@ defmodule Plausible.Sites do
   end
 
   @doc """
-  Gets a site by its current or previous `domain`, preferring the site that
-  has the domain now, with its team and the team's subscription. Also returns
-  the user's role in that team and their guest role on the site, each `nil`
-  when they have none.
+  Matches the current or previous `domain`, preferring the current one.
+  """
+  @spec get_for_team(Teams.Team.t(), String.t(), include_consolidated?: boolean()) ::
+          Site.t() | nil
+  def get_for_team(team, domain, opts \\ []) do
+    sites = if Keyword.get(opts, :include_consolidated?, false), do: Site, else: Site.regular()
 
-  Consolidated views are left out, unless `include_consolidated?: true`.
+    query =
+      from(s in sites,
+        where: s.team_id == ^team.id,
+        where: s.domain == ^domain or s.domain_changed_from == ^domain,
+        order_by: [desc: s.domain == ^domain],
+        limit: 1
+      )
+
+    Repo.one(query)
+  end
+
+  @doc """
+  Matches the current or previous `domain`, preferring the current one.
+  Returns the user's team role and guest role on the site, `nil` if none.
   """
   @spec get_with_team_and_roles(String.t(), Auth.User.t(), include_consolidated?: boolean()) ::
           {Site.t(), Teams.Membership.role() | nil, :viewer | :editor | nil} | nil

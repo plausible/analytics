@@ -4,11 +4,8 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   Modeled on `PlausibleWeb.Plugs.AuthorizePublicAPI`.
 
-  Checks that the token belongs to a live grant for `resource`, and assigns
-  `:access`, a `Plausible.Auth.Access` started with the grant's user, scopes
-  and team. It does not load the team. That's for
-  `Plausible.Auth.Access.put_team/2`. The grant is marked as used only once
-  that passes too.
+  Assigns `:access`, a `Plausible.Auth.Access` for the grant. The team is
+  resolved later.
 
   A failure answers `401` with a
   [`WWW-Authenticate` header](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon)

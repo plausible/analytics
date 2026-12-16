@@ -44,9 +44,7 @@ defmodule Plausible.Teams do
   end
 
   @doc """
-  Gets a team by id or identifier, with its subscription, and the user's role
-  in it. The role is `nil` when the user is not a member. A malformed
-  identifier finds nothing.
+  The role is `nil` when the user is not a member.
   """
   @spec get_with_subscription_and_role(pos_integer() | String.t() | nil, Auth.User.t()) ::
           {Teams.Team.t(), Teams.Membership.role() | nil} | nil
