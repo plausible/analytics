@@ -4,9 +4,10 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   Modeled on `PlausibleWeb.Plugs.AuthorizePublicAPI`.
 
-  Assigns `:access`, a `Plausible.Auth.Access` built from the grant. The
-  grant fixes the team, so one query loads the user, the team with its
-  subscription, and the user's role.
+  Checks that the token belongs to a live grant for `resource`, and assigns
+  `:current_credential` (the grant) and `:current_user`. It does not look at
+  the grant's team. That's for `Plausible.Auth.Access.resolve/3`. The grant
+  is marked as used only once that passes too.
 
   A failure answers `401` with a
   [`WWW-Authenticate` header](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon)
@@ -16,7 +17,6 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   import Plug.Conn
 
-  alias Plausible.Auth.Access
   alias Plausible.OAuth
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.Api.Helpers, as: H
@@ -28,16 +28,12 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
     resource = Keyword.fetch!(opts, :resource)
 
     with {:ok, raw_token} <- get_bearer_token(conn),
-         {:ok, grant, role} <- OAuth.find_access_token(raw_token, resource),
-         Plausible.OpenTelemetry.add_credential_attributes(grant),
-         :ok <- OAuth.touch_grant(grant) do
-      assign(conn, :access, %Access{
-        credential: grant,
-        user: grant.user,
-        team: grant.team,
-        team_role: role,
-        scopes: grant.scopes
-      })
+         {:ok, grant} <- OAuth.find_access_token(raw_token, resource) do
+      Plausible.OpenTelemetry.add_credential_attributes(grant)
+
+      conn
+      |> assign(:current_credential, grant)
+      |> assign(:current_user, grant.user)
     else
       {:error, :missing_token} ->
         Plausible.OpenTelemetry.add_error_attribute(:missing_api_key)
@@ -47,15 +43,21 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
         |> H.unauthorized("unauthorized")
 
       {:error, :invalid_token} ->
-        Plausible.OpenTelemetry.add_error_attribute(:invalid_api_key)
-
-        conn
-        |> put_resp_header(
-          "www-authenticate",
-          challenge(resource) <> ~s(, error="invalid_token")
-        )
-        |> H.unauthorized("invalid_token")
+        invalid_token(conn, resource)
     end
+  end
+
+  @doc """
+  Halts with `401 invalid_token`. Also used when the grant's user can no
+  longer act in its team.
+  """
+  @spec invalid_token(Plug.Conn.t(), ProtectedResources.t()) :: Plug.Conn.t()
+  def invalid_token(conn, resource) do
+    Plausible.OpenTelemetry.add_error_attribute(:invalid_api_key)
+
+    conn
+    |> put_resp_header("www-authenticate", challenge(resource) <> ~s(, error="invalid_token"))
+    |> H.unauthorized("invalid_token")
   end
 
   defp get_bearer_token(conn) do

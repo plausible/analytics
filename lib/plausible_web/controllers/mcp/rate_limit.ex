@@ -7,13 +7,13 @@ defmodule PlausibleWeb.MCP.RateLimit do
   and billable API requests share one hourly quota.
   """
 
-  alias Plausible.OAuth.Grant
+  alias Plausible.Auth.Access
   alias PlausibleWeb.Api.RateLimit, as: ApiRateLimit
   alias PlausibleWeb.MCP.{Protocol, Response}
   alias PlausibleWeb.MCP.Message.Request
 
   # A tool error lets the model tell the user why the call failed.
-  def check(%Grant{team: team} = grant, %Request{method: "tools/call", id: id}) do
+  def check(%Access{credential: grant, team: team}, %Request{method: "tools/call", id: id}) do
     case ApiRateLimit.check_burst_and_hourly(grant, team) do
       :ok ->
         :ok
@@ -29,7 +29,7 @@ defmodule PlausibleWeb.MCP.RateLimit do
     end
   end
 
-  def check(%Grant{team: team} = grant, _request_or_notification) do
+  def check(%Access{credential: grant, team: team}, _request_or_notification) do
     case ApiRateLimit.check_burst(grant, team) do
       :ok ->
         :ok

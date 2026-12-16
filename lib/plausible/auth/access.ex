@@ -3,9 +3,9 @@ defmodule Plausible.Auth.Access do
   What a request's credential resolved to: the user, the team they act in,
   their role there, the granted scopes and, once resolved, the site.
 
-  It's built once per request, so operations check it instead of querying
-  the same rows again. The team comes with its subscription preloaded, and
-  the site shares that team.
+  It's built once per request from an authenticated credential and user, so
+  operations check it instead of querying the same rows again. The team comes
+  with its subscription preloaded, and the site shares that team.
 
   The `require_*` checks don't depend on the interface. They return a reason
   and each interface decides how to report it.
@@ -26,6 +26,39 @@ defmodule Plausible.Auth.Access do
 
   @enforce_keys [:credential, :user, :team, :team_role, :scopes]
   defstruct [:credential, :user, :team, :team_role, :scopes, site: nil]
+
+  @doc """
+  Builds access for `user` acting in the team with `team_id`, loading the
+  team with its subscription and the user's role in it.
+  """
+  @spec resolve(struct(), Plausible.Auth.User.t(), pos_integer()) ::
+          {:ok, t()} | {:error, :not_a_member}
+  def resolve(credential, user, team_id) do
+    query =
+      from(t in Teams.Team,
+        inner_join: tm in assoc(t, :team_memberships),
+        on: tm.user_id == ^user.id,
+        left_join: s in assoc(t, :subscription),
+        where: t.id == ^team_id,
+        preload: [subscription: s],
+        select: {t, tm.role}
+      )
+
+    case Repo.one(query) do
+      {team, role} ->
+        {:ok,
+         %__MODULE__{
+           credential: credential,
+           user: user,
+           team: team,
+           team_role: role,
+           scopes: credential.scopes
+         }}
+
+      nil ->
+        {:error, :not_a_member}
+    end
+  end
 
   @doc """
   Finds the team's site by domain and puts it on `access`, with `site.team`

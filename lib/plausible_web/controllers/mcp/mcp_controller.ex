@@ -8,6 +8,8 @@ defmodule PlausibleWeb.MCP.MCPController do
   use Plausible
   use PlausibleWeb, :controller
 
+  alias Plausible.Auth.Access
+  alias Plausible.OAuth
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.MCP.{Message, Protocol, RateLimit, Response, Tools}
   alias PlausibleWeb.MCP.Message.{Notification, Request}
@@ -87,14 +89,31 @@ defmodule PlausibleWeb.MCP.MCPController do
     do: {:ok, conn}
 
   defp authorize_and_rate_limit(conn, message) do
+    with {:ok, conn} <- authenticate(conn),
+         {:ok, conn} <- resolve_access(conn) do
+      check_rate_limit(conn, message)
+    end
+  end
+
+  defp authenticate(conn) do
     case AuthorizeOAuthAPI.call(conn, resource: @resource) do
       %Plug.Conn{halted: true} = conn -> {:halted, conn}
-      conn -> check_rate_limit(conn, message)
+      conn -> {:ok, conn}
+    end
+  end
+
+  defp resolve_access(%{assigns: %{current_credential: grant, current_user: user}} = conn) do
+    with {:ok, access} <- Access.resolve(grant, user, grant.team_id),
+         :ok <- Access.require_team_role(access, OAuth.roles_with_oauth()),
+         :ok <- OAuth.touch_grant(grant) do
+      {:ok, assign(conn, :access, access)}
+    else
+      {:error, _} -> {:halted, AuthorizeOAuthAPI.invalid_token(conn, @resource)}
     end
   end
 
   defp check_rate_limit(conn, message) do
-    with :ok <- RateLimit.check(conn.assigns.access.credential, message) do
+    with :ok <- RateLimit.check(conn.assigns.access, message) do
       {:ok, conn}
     end
   end

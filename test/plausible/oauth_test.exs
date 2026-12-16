@@ -256,7 +256,7 @@ defmodule Plausible.OAuthTest do
                })
 
       # Verify that the token works for the correct resource.
-      assert {:ok, _grant, _role} = OAuth.find_access_token(access_token, mcp())
+      assert {:ok, _grant} = OAuth.find_access_token(access_token, mcp())
     end
 
     test "rejects an expired token", %{user: user, team: team} do
@@ -306,13 +306,13 @@ defmodule Plausible.OAuthTest do
                        scope: "sites:read:*"
                      }) = response
 
-      assert {:ok, token, _role} = OAuth.find_access_token(response.access_token, mcp())
+      assert {:ok, token} = OAuth.find_access_token(response.access_token, mcp())
 
       resource = resource()
 
       assert_matches %Grant{
                        user: %{id: ^user.id},
-                       team: %{id: ^team.id},
+                       team_id: ^team.id,
                        scopes: ["sites:read:*"],
                        resource: ^resource
                      } = token
@@ -341,37 +341,6 @@ defmodule Plausible.OAuthTest do
                        access_token_hash: ^Token.hash(response.access_token),
                        access_token_hint: ^String.slice(response.access_token, -4, 4)
                      } = stored
-    end
-
-    test "an access token stops resolving once the user leaves the team" do
-      owner = new_user()
-      {:ok, team} = Plausible.Teams.get_or_create(owner)
-      member = add_member(team, role: :editor)
-
-      {_grant, access_token} = issue_grant(member, team)
-      assert {:ok, _, _role} = OAuth.find_access_token(access_token, mcp())
-
-      Plausible.Teams.Membership
-      |> Repo.get_by!(team_id: team.id, user_id: member.id)
-      |> Repo.delete!()
-
-      assert {:error, :invalid_token} = OAuth.find_access_token(access_token, mcp())
-    end
-
-    test "an access token stops resolving once the user is demoted to guest" do
-      owner = new_user()
-      {:ok, team} = Plausible.Teams.get_or_create(owner)
-      member = add_member(team, role: :editor)
-
-      {_grant, access_token} = issue_grant(member, team)
-      assert {:ok, _, :editor} = OAuth.find_access_token(access_token, mcp())
-
-      Plausible.Teams.Membership
-      |> Repo.get_by!(team_id: team.id, user_id: member.id)
-      |> Ecto.Changeset.change(role: :guest)
-      |> Repo.update!()
-
-      assert {:error, :invalid_token} = OAuth.find_access_token(access_token, mcp())
     end
   end
 
@@ -424,7 +393,7 @@ defmodule Plausible.OAuthTest do
       assert {:error, :invalid_token} = OAuth.find_access_token(access_token, mcp())
 
       assert_matches %Grant{revoked_at: nil} = Plausible.Repo.get!(Grant, kept.id)
-      assert {:ok, _, _role} = OAuth.find_access_token(kept_token, mcp())
+      assert {:ok, _} = OAuth.find_access_token(kept_token, mcp())
     end
 
     test "a member leaving revokes the grants they held against the team" do
@@ -447,7 +416,7 @@ defmodule Plausible.OAuthTest do
       assert revoked_at
 
       assert_matches %Grant{revoked_at: nil} = Plausible.Repo.get!(Grant, kept.id)
-      assert {:ok, _, _role} = OAuth.find_access_token(kept_token, mcp())
+      assert {:ok, _} = OAuth.find_access_token(kept_token, mcp())
     end
   end
 
@@ -459,7 +428,7 @@ defmodule Plausible.OAuthTest do
 
     test "rejects a revoked grant", %{user: user, team: team} do
       response_a = issue_tokens(user, team)
-      {:ok, grant, _role} = OAuth.find_access_token(response_a.access_token, mcp())
+      {:ok, grant} = OAuth.find_access_token(response_a.access_token, mcp())
 
       :ok = OAuth.revoke_grant(grant)
 
@@ -507,7 +476,7 @@ defmodule Plausible.OAuthTest do
     test "accepts valid refresh token, rotates access and refresh token, invalidates old access token",
          %{user: user, team: team} do
       response_a = issue_tokens(user, team)
-      assert {:ok, initial_grant, _role} = OAuth.find_access_token(response_a.access_token, mcp())
+      assert {:ok, initial_grant} = OAuth.find_access_token(response_a.access_token, mcp())
       # make it about to expire
       initial_grant =
         initial_grant
@@ -534,7 +503,7 @@ defmodule Plausible.OAuthTest do
       refute response_b.refresh_token == response_a.refresh_token
 
       assert {:error, :invalid_token} = OAuth.find_access_token(response_a.access_token, mcp())
-      assert {:ok, grant, _role} = OAuth.find_access_token(response_b.access_token, mcp())
+      assert {:ok, grant} = OAuth.find_access_token(response_b.access_token, mcp())
 
       assert_matches %Grant{
                        user_id: ^user.id,
@@ -594,12 +563,12 @@ defmodule Plausible.OAuthTest do
 
       # client presents refresh token A, it's accepted, but the client loses the response
       {:ok, response_b} = OAuth.refresh_token(response_a.refresh_token, %{})
-      {:ok, grant_b, _role} = OAuth.find_access_token(response_b.access_token, mcp())
+      {:ok, grant_b} = OAuth.find_access_token(response_b.access_token, mcp())
       assert {:error, :invalid_token} = OAuth.find_access_token(response_a.access_token, mcp())
 
       # client presents refresh token A again, it's accepted
       assert {:ok, response_c} = OAuth.refresh_token(response_a.refresh_token, %{})
-      assert {:ok, grant_c, _role} = OAuth.find_access_token(response_c.access_token, mcp())
+      assert {:ok, grant_c} = OAuth.find_access_token(response_c.access_token, mcp())
       assert {:error, :invalid_token} = OAuth.find_access_token(response_b.access_token, mcp())
 
       # a refresh during the grace period doesn't move rotated at
@@ -612,7 +581,7 @@ defmodule Plausible.OAuthTest do
 
       # refresh token A is not on file any more, so this is not considered a refresh token replay scenario, the grant is not revoked
       assert {:error, :invalid_grant} = OAuth.refresh_token(response_a.refresh_token, %{})
-      assert {:ok, _grant, _role} = OAuth.find_access_token(response_c.access_token, mcp())
+      assert {:ok, _grant} = OAuth.find_access_token(response_c.access_token, mcp())
     end
 
     test "replay outside grace: the previous refresh token on file is rejected and the whole grant is invalidated (to protect the user from an attacker taking over the grant with a logged / leaked refresh token)",
@@ -624,7 +593,7 @@ defmodule Plausible.OAuthTest do
 
       # attacker or client presents refresh token A, it's accepted
       {:ok, response_b} = OAuth.refresh_token(response_a.refresh_token, %{})
-      {:ok, grant_b, _role} = OAuth.find_access_token(response_b.access_token, mcp())
+      {:ok, grant_b} = OAuth.find_access_token(response_b.access_token, mcp())
       assert {:error, :invalid_token} = OAuth.find_access_token(response_a.access_token, mcp())
 
       grant_b
@@ -887,7 +856,7 @@ defmodule Plausible.OAuthTest do
 
   defp issue_grant(user, team, overrides \\ %{}) do
     response = issue_tokens(user, team, overrides)
-    {:ok, grant, _role} = OAuth.find_access_token(response.access_token, mcp())
+    {:ok, grant} = OAuth.find_access_token(response.access_token, mcp())
 
     {grant, response.access_token}
   end

@@ -14,6 +14,33 @@ defmodule Plausible.Auth.AccessTest do
     {:ok, access: access, site: site}
   end
 
+  describe "resolve/3" do
+    test "loads the team with its subscription and the user's current role" do
+      owner = new_user()
+      site = new_site(owner: owner)
+      team = team_of(owner)
+      viewer = add_member(team, role: :viewer)
+      credential = %{scopes: ["a"]}
+
+      assert {:ok, %Access{} = access} = Access.resolve(credential, viewer, team.id)
+      assert access.team.id == team.id
+      refute match?(%Ecto.Association.NotLoaded{}, access.team.subscription)
+      assert access.team_role == :viewer
+      assert access.user == viewer
+      assert access.credential == credential
+      assert access.scopes == ["a"]
+      assert access.site == nil
+
+      assert {:ok, access} = Access.put_site(access, site.domain)
+      assert access.site.team == access.team
+    end
+
+    test "refuses a user who is not a member of the team" do
+      team = new_site().team
+      assert Access.resolve(%{scopes: []}, new_user(), team.id) == {:error, :not_a_member}
+    end
+  end
+
   describe "put_site/2" do
     test "puts the team's site, sharing the loaded team", %{access: access, site: site} do
       assert {:ok, %Access{site: found}} = Access.put_site(access, site.domain)
