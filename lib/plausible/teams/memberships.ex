@@ -221,27 +221,6 @@ defmodule Plausible.Teams.Memberships do
     :ok
   end
 
-  @doc """
-  Gets the user's membership in the team, with the team and its subscription
-  loaded in the same query.
-  """
-  @spec get_with_team_and_subscription(pos_integer(), Auth.User.t()) ::
-          {:ok, Teams.Membership.t()} | {:error, :not_a_member}
-  def get_with_team_and_subscription(team_id, %Auth.User{} = user) do
-    query =
-      from(tm in Teams.Membership,
-        inner_join: t in assoc(tm, :team),
-        left_join: s in assoc(t, :subscription),
-        where: tm.team_id == ^team_id and tm.user_id == ^user.id,
-        preload: [team: {t, subscription: s}]
-      )
-
-    case Repo.one(query) do
-      %Teams.Membership{} = membership -> {:ok, membership}
-      nil -> {:error, :not_a_member}
-    end
-  end
-
   def get_team_membership(team, %Auth.User{} = user) do
     get_team_membership(team, user.id)
   end

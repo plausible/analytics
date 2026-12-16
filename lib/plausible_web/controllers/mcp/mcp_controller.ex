@@ -102,10 +102,10 @@ defmodule PlausibleWeb.MCP.MCPController do
     end
   end
 
-  defp resolve_access(%{assigns: %{current_credential: grant, current_user: user}} = conn) do
-    with {:ok, access} <- Access.resolve(grant, user, grant.team_id),
+  defp resolve_access(%{assigns: %{access: access}} = conn) do
+    with {:ok, access} <- Access.put_team(access),
          :ok <- Access.require_team_role(access, OAuth.roles_with_oauth()),
-         :ok <- OAuth.touch_grant(grant) do
+         :ok <- OAuth.touch_grant(access.credential) do
       {:ok, assign(conn, :access, access)}
     else
       {:error, _} -> {:halted, AuthorizeOAuthAPI.invalid_token(conn, @resource)}

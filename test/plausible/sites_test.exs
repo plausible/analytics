@@ -357,13 +357,23 @@ defmodule Plausible.SitesTest do
     end
   end
 
-  describe "get_for_team/2" do
-    test "gets the team's site by its domain" do
+  describe "get_with_team_and_roles/3" do
+    test "gets the site by its domain, with its team, subscription and the user's role" do
       user = new_user()
       site = new_site(owner: user)
 
-      assert %{id: id} = Sites.get_for_team(team_of(user), site.domain)
-      assert id == site.id
+      assert {found, :owner, nil} = Sites.get_with_team_and_roles(site.domain, user)
+      assert found.id == site.id
+      assert found.team.id == site.team_id
+      refute match?(%Ecto.Association.NotLoaded{}, found.team.subscription)
+    end
+
+    test "gets the site by its previous domain" do
+      user = new_user()
+      site = new_site(owner: user, domain_changed_from: "old.example.com")
+
+      assert {found, :owner, nil} = Sites.get_with_team_and_roles("old.example.com", user)
+      assert found.id == site.id
     end
 
     test "prefers the site that has the domain now over one that had it before" do
@@ -371,37 +381,52 @@ defmodule Plausible.SitesTest do
       new_site(owner: user, domain: "new.example.com", domain_changed_from: "example.com")
       current = new_site(owner: user, domain: "example.com")
 
-      assert %{id: id} = Sites.get_for_team(team_of(user), "example.com")
-      assert id == current.id
+      assert {found, _, _} = Sites.get_with_team_and_roles("example.com", user)
+      assert found.id == current.id
     end
 
-    test "does not get a site of another team" do
+    test "gets the guest role on the site" do
       user = new_user()
-      new_site(owner: user)
+      site = new_site()
+      add_guest(site, user: user, role: :editor)
 
-      {:ok, other_team} = new_user() |> Plausible.Teams.get_or_create()
-      add_member(other_team, user: user, role: :viewer)
-      other = new_site(team: other_team)
-
-      refute Sites.get_for_team(team_of(user), other.domain)
+      assert {_, :guest, :editor} = Sites.get_with_team_and_roles(site.domain, user)
     end
 
-    test "gets the team's site by its previous domain" do
+    test "does not get a guest role on another site of the same team" do
       user = new_user()
-      site = new_site(owner: user, domain_changed_from: "old.example.com")
+      site = new_site()
+      add_guest(site, user: user, role: :editor)
+      other = new_site(team: site.team)
 
-      assert %{id: id} = Sites.get_for_team(team_of(user), "old.example.com")
-      assert id == site.id
+      assert {_, :guest, nil} = Sites.get_with_team_and_roles(other.domain, user)
+    end
+
+    test "gets a site the user has no role on, without roles" do
+      site = new_site()
+      assert {found, nil, nil} = Sites.get_with_team_and_roles(site.domain, new_user())
+      assert found.id == site.id
+    end
+
+    test "gets nothing for an unknown domain" do
+      refute Sites.get_with_team_and_roles("unknown.example.com", new_user())
     end
 
     on_ee do
-      test "does not get a consolidated view" do
+      test "leaves out consolidated views, unless asked" do
         user = new_user()
         new_site(owner: user)
         new_site(owner: user)
         consolidated_view = new_consolidated_view(team_of(user))
 
-        refute Sites.get_for_team(team_of(user), consolidated_view.domain)
+        refute Sites.get_with_team_and_roles(consolidated_view.domain, user)
+
+        assert {found, :owner, nil} =
+                 Sites.get_with_team_and_roles(consolidated_view.domain, user,
+                   include_consolidated?: true
+                 )
+
+        assert found.id == consolidated_view.id
       end
     end
   end

@@ -5,9 +5,10 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
   Modeled on `PlausibleWeb.Plugs.AuthorizePublicAPI`.
 
   Checks that the token belongs to a live grant for `resource`, and assigns
-  `:current_credential` (the grant) and `:current_user`. It does not look at
-  the grant's team. That's for `Plausible.Auth.Access.resolve/3`. The grant
-  is marked as used only once that passes too.
+  `:access`, a `Plausible.Auth.Access` started with the grant's user, scopes
+  and team. It does not load the team. That's for
+  `Plausible.Auth.Access.put_team/2`. The grant is marked as used only once
+  that passes too.
 
   A failure answers `401` with a
   [`WWW-Authenticate` header](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon)
@@ -17,6 +18,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   import Plug.Conn
 
+  alias Plausible.Auth.Access
   alias Plausible.OAuth
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.Api.Helpers, as: H
@@ -31,9 +33,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
          {:ok, grant} <- OAuth.find_access_token(raw_token, resource) do
       Plausible.OpenTelemetry.add_credential_attributes(grant)
 
-      conn
-      |> assign(:current_credential, grant)
-      |> assign(:current_user, grant.user)
+      assign(conn, :access, Access.new(grant, grant.user, grant.scopes, grant.team_id))
     else
       {:error, :missing_token} ->
         Plausible.OpenTelemetry.add_error_attribute(:missing_api_key)

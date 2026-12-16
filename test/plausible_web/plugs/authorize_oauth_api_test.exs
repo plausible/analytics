@@ -1,6 +1,7 @@
 defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
   use PlausibleWeb.ConnCase, async: true
 
+  alias Plausible.Auth.Access
   alias Plausible.OAuth
   alias Plausible.OAuth.{Grant, ProtectedResources, Token}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
@@ -9,17 +10,20 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
 
   setup [:create_user, :create_team]
 
-  test "assigns the credential and its user", %{user: user, team: team} do
+  test "starts access with the grant, its user, scopes and team", %{user: user, team: team} do
     access_token = Token.generate(:access).raw
     grant = insert(:oauth_grant, user: user, team: team, access_token: access_token)
 
     conn = authorize(bypassed_conn(), access_token)
 
     refute conn.halted
-    assert conn.assigns.current_user.id == user.id
-    assert %Grant{} = conn.assigns.current_credential
-    assert conn.assigns.current_credential.id == grant.id
-    refute Map.has_key?(conn.assigns, :access)
+    assert %Access{} = access = conn.assigns.access
+    assert access.user.id == user.id
+    assert %Grant{} = access.credential
+    assert access.credential.id == grant.id
+    assert access.scopes == ProtectedResources.mcp().scopes_supported
+    assert access.credential_team_id == team.id
+    assert access.team == nil
   end
 
   test "does not record the grant as used", %{user: user, team: team} do

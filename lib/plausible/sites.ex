@@ -306,17 +306,31 @@ defmodule Plausible.Sites do
   end
 
   @doc """
-  Gets the site of `team` by its current or previous `domain`, preferring the
-  site that has the domain now. Consolidated views are left out.
+  Gets a site by its current or previous `domain`, preferring the site that
+  has the domain now, with its team and the team's subscription. Also returns
+  the user's role in that team and their guest role on the site, each `nil`
+  when they have none.
+
+  Consolidated views are left out, unless `include_consolidated?: true`.
   """
-  @spec get_for_team(Teams.Team.t(), String.t()) :: Site.t() | nil
-  def get_for_team(team, domain) do
+  @spec get_with_team_and_roles(String.t(), Auth.User.t(), include_consolidated?: boolean()) ::
+          {Site.t(), Teams.Membership.role() | nil, :viewer | :editor | nil} | nil
+  def get_with_team_and_roles(domain, %Auth.User{} = user, opts \\ []) do
+    sites = if Keyword.get(opts, :include_consolidated?, false), do: Site, else: Site.regular()
+
     query =
-      from(s in Site.regular(),
-        where: s.team_id == ^team.id,
+      from(s in sites,
+        inner_join: t in assoc(s, :team),
+        left_join: sub in assoc(t, :subscription),
+        left_join: tm in Teams.Membership,
+        on: tm.team_id == t.id and tm.user_id == ^user.id,
+        left_join: gm in assoc(tm, :guest_memberships),
+        on: gm.site_id == s.id,
         where: s.domain == ^domain or s.domain_changed_from == ^domain,
         order_by: [desc: s.domain == ^domain],
-        limit: 1
+        limit: 1,
+        preload: [team: {t, subscription: sub}],
+        select: {s, tm.role, gm.role}
       )
 
     Repo.one(query)
