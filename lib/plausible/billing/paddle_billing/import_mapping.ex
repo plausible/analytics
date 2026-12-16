@@ -171,9 +171,19 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
         ["Rows in the export", length(rows)],
         ["Valid", Enum.count(rows, & &1.valid?)],
         ["Invalid overall", length(invalid)]
-        | Enum.map(count_by(rows, & &1.error, reject: nil), fn [error, count] ->
-            ["Invalid: #{inspect(error)}", count]
-          end)
+        | Enum.map(
+            count_by(
+              rows,
+              fn
+                {error, _} -> error
+                error -> error
+              end,
+              reject: nil
+            ),
+            fn [error, count] ->
+              ["Invalid: #{inspect(error)}", count]
+            end
+          )
       ]),
       section(
         "Invalid entries",
