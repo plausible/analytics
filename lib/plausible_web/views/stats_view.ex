@@ -47,7 +47,7 @@ defmodule PlausibleWeb.StatsView do
   def stats_container_class(conn) do
     cond do
       conn.assigns[:embedded] && conn.params["width"] == "manual" -> "px-6"
-      conn.assigns[:embedded] -> "max-w-screen-xl mx-auto px-6"
+      conn.assigns[:embedded] -> "w-full max-w-screen-xl mx-auto px-6"
       !conn.assigns[:embedded] -> "container print:max-w-full"
     end
   end

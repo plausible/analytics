@@ -54,6 +54,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
 - Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
