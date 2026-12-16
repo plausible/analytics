@@ -125,6 +125,9 @@ defmodule Plausible.Auth.Access do
     if Teams.locked?(team), do: {:error, :team_locked}, else: :ok
   end
 
+  @spec require_feature(t(), module()) :: :ok | {:error, :upgrade_required}
+  def require_feature(%__MODULE__{team: team}, feature), do: feature.check_availability(team)
+
   @spec require_site(t()) :: :ok | {:error, :site_not_found}
   def require_site(%__MODULE__{site: %Site{}}), do: :ok
   def require_site(%__MODULE__{}), do: {:error, :site_not_found}

@@ -14,6 +14,7 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
 
   alias Plausible.ApiRequestLog
   alias Plausible.Auth
+  alias Plausible.Auth.Access
 
   def init(opts), do: opts
 
@@ -21,10 +22,18 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
     register_before_send(conn, &record/1)
   end
 
-  defp record(%{assigns: %{current_credential: credential}} = conn) do
+  defp record(%{assigns: %{access: %Access{credential: credential, site: site}}} = conn),
+    do: record(conn, credential, site)
+
+  defp record(%{assigns: %{current_credential: credential}} = conn),
+    do: record(conn, credential, conn.assigns[:site])
+
+  defp record(conn), do: conn
+
+  defp record(conn, credential, site) do
     ApiRequestLog.record(%{
-      team_id: team_id(conn, credential),
-      site_id: site_id(conn),
+      team_id: team_id(credential, site),
+      site_id: site && site.id,
       credential: credential,
       interface: :rest,
       operation: operation(conn),
@@ -38,14 +47,9 @@ defmodule PlausibleWeb.Plugs.RecordApiRequest do
     conn
   end
 
-  defp record(conn), do: conn
-
-  defp team_id(_conn, %{team_id: team_id}) when is_integer(team_id), do: team_id
-  defp team_id(%{assigns: %{site: site}}, _credential), do: site.team_id
-  defp team_id(_conn, _credential), do: nil
-
-  defp site_id(%{assigns: %{site: site}}), do: site.id
-  defp site_id(_conn), do: nil
+  defp team_id(%{team_id: team_id}, _site) when is_integer(team_id), do: team_id
+  defp team_id(_credential, %{team_id: team_id}), do: team_id
+  defp team_id(_credential, nil), do: nil
 
   defp operation(conn) do
     %{route: route} =
