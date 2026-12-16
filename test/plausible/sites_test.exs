@@ -357,16 +357,25 @@ defmodule Plausible.SitesTest do
     end
   end
 
-  describe "get_for_team_member/3" do
+  describe "get_for_team/2" do
     test "gets the team's site by its domain" do
       user = new_user()
       site = new_site(owner: user)
 
-      assert %{id: id} = Sites.get_for_team_member(user, team_of(user), site.domain)
+      assert %{id: id} = Sites.get_for_team(team_of(user), site.domain)
       assert id == site.id
     end
 
-    test "does not get a site of another team the user is a member of" do
+    test "prefers the site that has the domain now over one that had it before" do
+      user = new_user()
+      new_site(owner: user, domain: "new.example.com", domain_changed_from: "example.com")
+      current = new_site(owner: user, domain: "example.com")
+
+      assert %{id: id} = Sites.get_for_team(team_of(user), "example.com")
+      assert id == current.id
+    end
+
+    test "does not get a site of another team" do
       user = new_user()
       new_site(owner: user)
 
@@ -374,14 +383,26 @@ defmodule Plausible.SitesTest do
       add_member(other_team, user: user, role: :viewer)
       other = new_site(team: other_team)
 
-      refute Sites.get_for_team_member(user, team_of(user), other.domain)
+      refute Sites.get_for_team(team_of(user), other.domain)
     end
 
-    test "does not match a previous domain" do
+    test "gets the team's site by its previous domain" do
       user = new_user()
-      new_site(owner: user, domain_changed_from: "old.example.com")
+      site = new_site(owner: user, domain_changed_from: "old.example.com")
 
-      refute Sites.get_for_team_member(user, team_of(user), "old.example.com")
+      assert %{id: id} = Sites.get_for_team(team_of(user), "old.example.com")
+      assert id == site.id
+    end
+
+    on_ee do
+      test "does not get a consolidated view" do
+        user = new_user()
+        new_site(owner: user)
+        new_site(owner: user)
+        consolidated_view = new_consolidated_view(team_of(user))
+
+        refute Sites.get_for_team(team_of(user), consolidated_view.domain)
+      end
     end
   end
 

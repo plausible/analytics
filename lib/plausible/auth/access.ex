@@ -11,9 +11,7 @@ defmodule Plausible.Auth.Access do
   and each interface decides how to report it.
   """
 
-  use Plausible.Repo
-
-  alias Plausible.{Site, Teams}
+  alias Plausible.{Site, Sites, Teams}
 
   @type t :: %__MODULE__{
           credential: struct(),
@@ -34,29 +32,15 @@ defmodule Plausible.Auth.Access do
   @spec resolve(struct(), Plausible.Auth.User.t(), pos_integer()) ::
           {:ok, t()} | {:error, :not_a_member}
   def resolve(credential, user, team_id) do
-    query =
-      from(t in Teams.Team,
-        inner_join: tm in assoc(t, :team_memberships),
-        on: tm.user_id == ^user.id,
-        left_join: s in assoc(t, :subscription),
-        where: t.id == ^team_id,
-        preload: [subscription: s],
-        select: {t, tm.role}
-      )
-
-    case Repo.one(query) do
-      {team, role} ->
-        {:ok,
-         %__MODULE__{
-           credential: credential,
-           user: user,
-           team: team,
-           team_role: role,
-           scopes: credential.scopes
-         }}
-
-      nil ->
-        {:error, :not_a_member}
+    with {:ok, membership} <- Teams.Memberships.get_with_team_and_subscription(team_id, user) do
+      {:ok,
+       %__MODULE__{
+         credential: credential,
+         user: user,
+         team: membership.team,
+         team_role: membership.role,
+         scopes: credential.scopes
+       }}
     end
   end
 
@@ -71,9 +55,7 @@ defmodule Plausible.Auth.Access do
   def put_site(%__MODULE__{team_role: :guest}, _domain), do: {:error, :site_not_found}
 
   def put_site(%__MODULE__{team: team} = access, domain) when is_binary(domain) do
-    query = from(s in Site.regular(), where: s.team_id == ^team.id and s.domain == ^domain)
-
-    case Repo.one(query) do
+    case Sites.get_for_team(team, domain) do
       %Site{} = site -> {:ok, %{access | site: %{site | team: team}}}
       nil -> {:error, :site_not_found}
     end

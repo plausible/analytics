@@ -306,15 +306,20 @@ defmodule Plausible.Sites do
   end
 
   @doc """
-  Gets the site of `team` with the current `domain`, if `user` can access it as
-  a member of that team. Unlike `get_for_user/3`, does not match a previous domain.
+  Gets the site of `team` by its current or previous `domain`, preferring the
+  site that has the domain now. Consolidated views are left out.
   """
-  @spec get_for_team_member(Auth.User.t(), Teams.Team.t(), String.t()) :: Site.t() | nil
-  def get_for_team_member(user, team, domain) do
-    user
-    |> for_user_query(team)
-    |> where([site: s], s.domain == ^domain)
-    |> Repo.one()
+  @spec get_for_team(Teams.Team.t(), String.t()) :: Site.t() | nil
+  def get_for_team(team, domain) do
+    query =
+      from(s in Site.regular(),
+        where: s.team_id == ^team.id,
+        where: s.domain == ^domain or s.domain_changed_from == ^domain,
+        order_by: [desc: s.domain == ^domain],
+        limit: 1
+      )
+
+    Repo.one(query)
   end
 
   def create(user, params, team \\ nil) do

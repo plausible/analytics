@@ -48,15 +48,24 @@ defmodule Plausible.Auth.AccessTest do
       assert found.team == access.team
     end
 
+    test "finds the team's site by its previous domain", %{access: access} do
+      site = new_site(owner: access.user, domain_changed_from: "old.example.com")
+
+      assert {:ok, %Access{site: found}} = Access.put_site(access, "old.example.com")
+      assert found.id == site.id
+    end
+
     test "does not find another team's site", %{access: access} do
       other = new_site()
       assert Access.put_site(access, other.domain) == {:error, :site_not_found}
     end
 
-    test "does not find a consolidated view", %{access: access} do
-      new_site(owner: access.user)
-      cv = new_consolidated_view(access.team)
-      assert Access.put_site(access, cv.domain) == {:error, :site_not_found}
+    on_ee do
+      test "does not find a consolidated view", %{access: access} do
+        new_site(owner: access.user)
+        cv = new_consolidated_view(access.team)
+        assert Access.put_site(access, cv.domain) == {:error, :site_not_found}
+      end
     end
 
     test "does not resolve sites for guests", %{access: access, site: site} do
