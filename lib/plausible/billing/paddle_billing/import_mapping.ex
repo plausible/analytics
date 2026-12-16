@@ -71,8 +71,8 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     File.write!(Path.join(output_dir, "audit.md"), audit(rows))
   end
 
-  @spec validate(Path.t(), Path.t()) :: :ok
-  def validate(input_path, output_dir) do
+  @spec validate(Path.t(), Path.t(), Keyword.t()) :: :ok
+  def validate(input_path, output_dir, opts \\ []) do
     [header | value_rows] =
       input_path
       |> File.stream!()
@@ -83,7 +83,7 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
 
     File.mkdir_p!(output_dir)
 
-    File.write!(Path.join(output_dir, "validation.md"), validate(rows))
+    File.write!(Path.join(output_dir, "validation.md"), validate_rows(rows, opts))
   end
 
   defp column_indexes(header) do
@@ -151,16 +151,20 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     end
   end
 
-  defp validate(rows) do
+  defp validate_rows(rows, opts) do
+    ignore_count? = Keyword.get(opts, :ignore_count?, false)
+
     subscriber_counts =
-      from(
-        s in PaddleClassic.Subscription,
-        where: s.status in [:active, :past_due, :paused],
-        group_by: s.paddle_plan_id,
-        select: {s.paddle_plan_id, count(s.id)}
-      )
-      |> Repo.all()
-      |> Map.new()
+      if not ignore_count? do
+        from(
+          s in PaddleClassic.Subscription,
+          where: s.status in [:active, :past_due, :paused],
+          group_by: s.paddle_plan_id,
+          select: {s.paddle_plan_id, count(s.id)}
+        )
+        |> Repo.all()
+        |> Map.new()
+      end
 
     rows = Enum.map(rows, &validate_row(&1, subscriber_counts))
     invalid = Enum.reject(rows, & &1.valid?)
@@ -268,6 +272,8 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
   defp check_billing_cycle(billing_cycle, _, _) do
     {:unknown_billing_cycle, billing_cycle}
   end
+
+  defp check_subscribers_count(_plan_id, _reported_subscribers_count, nil), do: :ok
 
   defp check_subscribers_count(plan_id, reported_subscribers_count, subscriber_counts) do
     found_count = subscriber_counts[plan_id] || 0
