@@ -8,7 +8,7 @@ defmodule PlausibleWeb.MCP.Tool do
   tool. `PlausibleWeb.MCP.Tools` checks it before it calls `call/2`.
 
   A tool with `site_scoped?: true` takes a `site_id` argument. It runs only
-  when the caller's team has that site, with the site in `conn.assigns.site`.
+  when the caller's team has that site, with the site in `conn.assigns.access.site`.
   """
 
   @callback definition() :: %{

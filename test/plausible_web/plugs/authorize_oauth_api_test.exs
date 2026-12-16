@@ -1,6 +1,7 @@
 defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
   use PlausibleWeb.ConnCase, async: true
 
+  alias Plausible.Auth.Access
   alias Plausible.OAuth
   alias Plausible.OAuth.{Grant, ProtectedResources, Token}
   alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
@@ -9,19 +10,25 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
 
   setup [:create_user, :create_team]
 
-  test "assigns the user, team, role, granted scopes and credential", %{user: user, team: team} do
+  test "assigns access with the user, team, role, granted scopes and credential", %{
+    user: user,
+    team: team
+  } do
     access_token = Token.generate(:access).raw
     grant = insert(:oauth_grant, user: user, team: team, access_token: access_token)
 
     conn = authorize(bypassed_conn(), access_token)
 
     refute conn.halted
-    assert conn.assigns.current_user.id == user.id
-    assert conn.assigns.current_team.id == team.id
-    assert conn.assigns.current_team_role == :owner
-    assert conn.assigns.oauth_scopes == ProtectedResources.mcp().scopes_supported
-    assert %Grant{} = conn.assigns.current_credential
-    assert conn.assigns.current_credential.id == grant.id
+    assert %Access{} = access = conn.assigns.access
+    assert access.user.id == user.id
+    assert access.team.id == team.id
+    assert %Ecto.Association.NotLoaded{} != access.team.subscription
+    assert access.team_role == :owner
+    assert access.scopes == ProtectedResources.mcp().scopes_supported
+    assert %Grant{} = access.credential
+    assert access.credential.id == grant.id
+    assert access.site == nil
   end
 
   describe "recording when the grant was last used" do
@@ -100,7 +107,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPITest do
     |> Ecto.Changeset.change(role: :viewer)
     |> Plausible.Repo.update!()
 
-    assert authorize(bypassed_conn(), access_token).assigns.current_team_role == :viewer
+    assert authorize(bypassed_conn(), access_token).assigns.access.team_role == :viewer
   end
 
   test "halts once the user is demoted to a role that cannot hold a grant", %{

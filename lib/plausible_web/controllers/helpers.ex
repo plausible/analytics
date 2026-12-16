@@ -23,17 +23,35 @@ defmodule PlausibleWeb.ControllerHelpers do
   defp error_layout,
     do: Application.get_env(:plausible, PlausibleWeb.Endpoint)[:render_errors][:layout]
 
+  def debug_metadata(%{assigns: %{access: %Plausible.Auth.Access{} = access}} = conn) do
+    conn
+    |> request_metadata()
+    |> Map.merge(%{
+      site_id: access.site.id,
+      site_domain: access.site.domain,
+      user_id: access.user.id,
+      team_id: access.team.id
+    })
+  end
+
   def debug_metadata(conn) do
+    conn
+    |> request_metadata()
+    |> Map.merge(%{
+      site_id: conn.assigns.site.id,
+      site_domain: conn.assigns.site.domain,
+      user_id: get_user_id(conn, conn.assigns),
+      team_id: get_team_id(conn, conn.assigns)
+    })
+  end
+
+  defp request_metadata(conn) do
     %{
       request_method: conn.method,
       request_path: conn.request_path,
       params: conn.params,
       phoenix_controller: conn.private.phoenix_controller |> to_string(),
-      phoenix_action: conn.private.phoenix_action |> to_string(),
-      site_id: conn.assigns.site.id,
-      site_domain: conn.assigns.site.domain,
-      user_id: get_user_id(conn, conn.assigns),
-      team_id: get_team_id(conn, conn.assigns)
+      phoenix_action: conn.private.phoenix_action |> to_string()
     }
   end
 

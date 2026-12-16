@@ -94,13 +94,13 @@ defmodule PlausibleWeb.MCP.MCPController do
   end
 
   defp check_rate_limit(conn, message) do
-    with :ok <- RateLimit.check(conn.assigns.current_credential, message) do
+    with :ok <- RateLimit.check(conn.assigns.access.credential, message) do
       {:ok, conn}
     end
   end
 
   on_ee do
-    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do
+    defp record_request(%{assigns: %{access: %{credential: grant}}} = conn, message, response) do
       Plausible.ApiRequestLog.record(%{
         team_id: grant.team_id,
         site_id: site_id(conn),
@@ -117,7 +117,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
     defp record_request(_conn, _message, _response), do: :ok
 
-    defp site_id(%{assigns: %{site: site}}), do: site.id
+    defp site_id(%{assigns: %{access: %{site: %{id: id}}}}), do: id
     defp site_id(_conn), do: nil
   else
     defp record_request(_conn, _message, _response), do: :ok

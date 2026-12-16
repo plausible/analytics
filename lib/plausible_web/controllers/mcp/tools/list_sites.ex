@@ -29,9 +29,11 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
 
   @impl true
   def call(conn, _arguments) do
+    %{user: user, team: team} = conn.assigns.access
+
     sites =
-      conn.assigns.current_user
-      |> Plausible.Sites.list_for_team_member(conn.assigns.current_team)
+      user
+      |> Plausible.Sites.list_for_team_member(team)
       |> Enum.map(&Map.take(&1, [:domain, :timezone]))
 
     {:ok, %{sites: sites}}

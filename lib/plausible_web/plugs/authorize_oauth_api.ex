@@ -4,12 +4,9 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   Modeled on `PlausibleWeb.Plugs.AuthorizePublicAPI`.
 
-  Assigns
-  - `:current_user`,
-  - `:current_team`
-  - `:current_team_role`
-  - `:oauth_scopes`
-  - `:current_credential`
+  Assigns `:access`, a `Plausible.Auth.Access` built from the grant. The
+  grant fixes the team, so one query loads the user, the team with its
+  subscription, and the user's role.
 
   A failure answers `401` with a
   [`WWW-Authenticate` header](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#name-the-www-authenticate-respon)
@@ -19,6 +16,7 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
 
   import Plug.Conn
 
+  alias Plausible.Auth.Access
   alias Plausible.OAuth
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.Api.Helpers, as: H
@@ -33,12 +31,13 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
          {:ok, grant, role} <- OAuth.find_access_token(raw_token, resource),
          Plausible.OpenTelemetry.add_credential_attributes(grant),
          :ok <- OAuth.touch_grant(grant) do
-      conn
-      |> assign(:current_user, grant.user)
-      |> assign(:current_team, grant.team)
-      |> assign(:current_team_role, role)
-      |> assign(:oauth_scopes, grant.scopes)
-      |> assign(:current_credential, grant)
+      assign(conn, :access, %Access{
+        credential: grant,
+        user: grant.user,
+        team: grant.team,
+        team_role: role,
+        scopes: grant.scopes
+      })
     else
       {:error, :missing_token} ->
         Plausible.OpenTelemetry.add_error_attribute(:missing_api_key)
