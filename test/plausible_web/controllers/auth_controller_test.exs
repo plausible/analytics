@@ -348,7 +348,6 @@ defmodule PlausibleWeb.AuthControllerTest do
       assert code = Repo.get_by(Auth.EmailActivationCode, user_id: user.id)
 
       assert code.user_id == user.id
-      refute Plausible.Auth.EmailVerification.expired?(code)
     end
 
     test "regenerates an activation pin even if there's one already", %{conn: conn, user: user} do

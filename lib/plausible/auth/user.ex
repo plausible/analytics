@@ -150,6 +150,10 @@ defmodule Plausible.Auth.User do
     |> delete_change(:email)
   end
 
+  def verify_email_changeset(user) do
+    change(user, email_verified: true)
+  end
+
   def confirm_email_change_changeset(user) do
     user
     |> change(email: user.pending_email, previous_email: user.email, pending_email: nil)
