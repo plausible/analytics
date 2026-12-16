@@ -100,7 +100,7 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
   end
 
   defp map_validation_rows(header, rows) do
-    Enum.map(rows, &Enum.into(&1, %{}, fn values -> Enum.zip(header, values) end))
+    Enum.map(rows, &Map.new(Enum.zip(header, &1)))
   end
 
   defp map_rows(rows) do
@@ -166,7 +166,13 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
         |> Map.new()
       end
 
-    rows = Enum.map(rows, &validate_row(&1, subscriber_counts))
+    enterprise_plans =
+      from(e in EnterprisePlan)
+      |> Repo.all()
+      |> Enum.flat_map(fn e -> [{e.paddle_plan_id, e}, {e.billing_product_id, e}] end)
+      |> Map.new()
+
+    rows = Enum.map(rows, &validate_row(&1, enterprise_plans, subscriber_counts))
     invalid = Enum.reject(rows, & &1.valid?)
 
     [
@@ -179,8 +185,8 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
             count_by(
               rows,
               fn
-                {error, _} -> error
-                error -> error
+                %{error: {error, _}} -> error
+                %{error: error} -> error
               end,
               reject: nil
             ),
@@ -189,12 +195,21 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
             end
           )
       ]),
+      "\n\n",
       section(
         "Invalid entries",
-        ["Classic plan ID", "Billing product ID", "Billing cycle", "Subscribers", "Error"],
+        [
+          "Classic plan name",
+          "Classic plan ID",
+          "Billing product ID",
+          "Billing cycle",
+          "Subscribers",
+          "Error"
+        ],
         invalid
         |> Enum.map(fn %{data: data, error: error} ->
           [
+            data["classic_product_name"],
             data["classic_product_id"],
             data["billing_product_id"],
             data["billing_cycle"],
@@ -206,7 +221,7 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     ]
   end
 
-  defp validate_row(row, subscriber_counts) do
+  defp validate_row(row, enterprise_plans, subscriber_counts) do
     classic_product_id = Map.fetch!(row, "classic_product_id")
     billing_cycle = Map.fetch!(row, "billing_cycle")
     billing_product_id = Map.fetch!(row, "billing_product_id")
@@ -214,9 +229,12 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
 
     error =
       with {:classic_plan, classic_plan} when is_map(classic_plan) <-
-             {:classic_plan, Plans.find(classic_product_id)},
+             {:classic_plan,
+              Plans.find(classic_product_id) || enterprise_plans[classic_product_id]},
            {:billing_product, billing_product} when is_map(billing_product) <-
-             {:billing_product, Plans.find_by_billing_product(billing_product_id)},
+             {:billing_product,
+              Plans.find_by_billing_product(billing_product_id) ||
+                enterprise_plans[billing_product_id]},
            {:plans_match, :ok} <-
              {:plans_match,
               check_plans_match(billing_cycle, classic_product_id, classic_plan, billing_product)},
@@ -253,11 +271,15 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     :ok
   end
 
+  defp check_billing_cycle("year x 1", %{billing_interval: :yearly}, _classic_plan_id) do
+    :ok
+  end
+
   defp check_billing_cycle("year x 1", %{monthly_product_id: classic_plan_id}, classic_plan_id) do
     :monthly_instead_of_yearly
   end
 
-  defp check_billing_cycle("year x 1", %{monthly_product_id: classic_plan_id}, classic_plan_id) do
+  defp check_billing_cycle("year x 1", %{billing_interval: :monthly}, _classic_plan_id) do
     :monthly_instead_of_yearly
   end
 
@@ -265,7 +287,15 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     :ok
   end
 
+  defp check_billing_cycle("month x 1", %{billing_interval: :monthly}, _classic_plan_id) do
+    :ok
+  end
+
   defp check_billing_cycle("month x 1", %{yearly_product_id: classic_plan_id}, classic_plan_id) do
+    :yearly_instead_of_monthly
+  end
+
+  defp check_billing_cycle("month x 1", %{billing_interval: :yearly}, _classic_plan_id) do
     :yearly_instead_of_monthly
   end
 
