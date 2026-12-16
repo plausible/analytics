@@ -300,7 +300,7 @@ defmodule PlausibleWeb.AuthControllerTest do
   end
 
   describe "GET /activate" do
-    setup [:create_user, :log_in]
+    setup [:create_user, :log_in, :unverify_user]
 
     test "if user does not have a code: prompts user to request activation code", %{conn: conn} do
       conn = get(conn, "/activate")
@@ -327,7 +327,7 @@ defmodule PlausibleWeb.AuthControllerTest do
     end
 
     test "passes team identifier in form data", %{conn: conn, user: user} do
-      Auth.EmailVerification.issue_code(user)
+      Auth.EmailVerification.issue_code(user, for: :signup)
 
       team_identifier = Ecto.UUID.generate()
 
@@ -340,7 +340,7 @@ defmodule PlausibleWeb.AuthControllerTest do
   end
 
   describe "POST /activate/request-code" do
-    setup [:create_user, :log_in]
+    setup [:create_user, :log_in, :unverify_user]
 
     test "generates an activation pin for user account", %{conn: conn, user: user} do
       post(conn, "/activate/request-code")
@@ -357,7 +357,8 @@ defmodule PlausibleWeb.AuthControllerTest do
         |> NaiveDateTime.shift(minute: -5)
         |> NaiveDateTime.truncate(:second)
 
-      {:ok, verification} = Auth.EmailVerification.issue_code(user, five_minutes_ago)
+      {:ok, verification} =
+        Auth.EmailVerification.issue_code(user, for: :signup, now: five_minutes_ago)
 
       post(conn, "/activate/request-code")
 
@@ -393,8 +394,30 @@ defmodule PlausibleWeb.AuthControllerTest do
     end
   end
 
-  describe "POST /activate" do
+  describe "POST /activate/request-code - verified user" do
     setup [:create_user, :log_in]
+
+    test "sends no code and redirects to /sites", %{conn: conn, user: user} do
+      conn = post(conn, "/activate/request-code")
+
+      assert redirected_to(conn, 302) == "/sites"
+      refute Repo.get_by(Auth.EmailActivationCode, user_id: user.id)
+      assert_no_emails_delivered()
+    end
+  end
+
+  describe "POST /activate - verified user" do
+    setup [:create_user, :log_in]
+
+    test "redirects to /sites", %{conn: conn} do
+      conn = post(conn, "/activate", %{code: "1234"})
+
+      assert redirected_to(conn, 302) == "/sites"
+    end
+  end
+
+  describe "POST /activate" do
+    setup [:create_user, :log_in, :unverify_user]
 
     test "with wrong pin - reloads the form with error", %{conn: conn} do
       conn = post(conn, "/activate", %{code: "1234"})
@@ -409,7 +432,8 @@ defmodule PlausibleWeb.AuthControllerTest do
         |> NaiveDateTime.shift(day: -1)
         |> NaiveDateTime.truncate(:second)
 
-      {:ok, verification} = Auth.EmailVerification.issue_code(user, one_day_ago)
+      {:ok, verification} =
+        Auth.EmailVerification.issue_code(user, for: :signup, now: one_day_ago)
 
       conn = post(conn, "/activate", %{code: verification.code})
 
@@ -455,7 +479,7 @@ defmodule PlausibleWeb.AuthControllerTest do
 
       Repo.update!(Auth.User.changeset(user, %{email_verified: false}))
 
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
 
       conn = post(conn, "/activate", %{code: code, team_identifier: ""})
 
@@ -473,7 +497,7 @@ defmodule PlausibleWeb.AuthControllerTest do
 
       Repo.update!(Auth.User.changeset(user, %{email_verified: false}))
 
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
 
       conn = post(conn, "/activate", %{code: code, team_identifier: team.identifier})
 
@@ -494,7 +518,7 @@ defmodule PlausibleWeb.AuthControllerTest do
 
       Repo.update!(Auth.User.changeset(user, %{email_verified: false}))
 
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
 
       conn = post(conn, "/activate", %{code: code, team_identifier: team.identifier})
 
@@ -2143,6 +2167,10 @@ defmodule PlausibleWeb.AuthControllerTest do
       assert response.resp_cookies["session_2fa"].max_age == 0
       assert html_response(response, 429) =~ "Too many login attempts"
     end
+  end
+
+  defp unverify_user(%{user: user}) do
+    {:ok, user: Repo.update!(Ecto.Changeset.change(user, email_verified: false))}
   end
 
   defp login_with_cookie(conn, email, password) do

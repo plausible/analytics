@@ -51,6 +51,7 @@ All notable changes to this project will be documented in this file.
 - Replaced the options menu on site cards with individual Settings and Pin/Unpin buttons that appear on hover
 - "Last used" times for login sessions, SSO sessions and Plugins API tokens now account for how often they are recorded, e.g. "Less than 10 minutes ago" or "About 5 hours ago"
 - My Personal Sites always shows in the team switcher, and teams are sorted by name
+- Changing your email keeps the current email until you confirm the new one with a code
 
 ### Fixed
 

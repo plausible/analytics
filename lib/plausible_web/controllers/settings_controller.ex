@@ -394,15 +394,22 @@ defmodule PlausibleWeb.SettingsController do
     user = conn.assigns.current_user
 
     with :ok <- Auth.rate_limit(:email_change_user, user),
-         changes = Auth.User.email_changeset(user, params),
-         {:ok, user} <- Repo.update(changes) do
-      if user.email_verified do
-        handle_email_updated(conn)
-      else
-        Auth.EmailVerification.issue_code(user)
-        redirect(conn, to: ~p"/activate")
+         {:ok, outcome, user} <-
+           Auth.EmailChange.request(user, params["email"], params["password"]) do
+      case outcome do
+        :pending -> redirect(conn, to: ~p"/settings/security")
+        :changed -> handle_email_updated(conn, user.email)
       end
     else
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{params["email"]}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
+
       {:error, %Ecto.Changeset{} = changeset} ->
         render_security(conn, email_changeset: changeset)
 
@@ -441,8 +448,8 @@ defmodule PlausibleWeb.SettingsController do
 
     with :ok <- Auth.rate_limit(:activation_ip, conn),
          :ok <- Auth.rate_limit(:activation_user, user),
-         {:ok, _user} <- Auth.EmailChange.confirm(user, code) do
-      handle_email_updated(conn)
+         {:ok, user} <- Auth.EmailChange.confirm(user, code) do
+      handle_email_updated(conn, user.email)
     else
       {:error, {:rate_limit, _}} ->
         render_security(conn,
@@ -463,10 +470,11 @@ defmodule PlausibleWeb.SettingsController do
   end
 
   def cancel_email_change(conn, _params) do
-    Auth.EmailChange.cancel(conn.assigns.current_user)
+    user = conn.assigns.current_user
+    Auth.EmailChange.cancel(user)
 
     conn
-    |> put_flash(:success, "Email change cancelled")
+    |> put_flash(:success, "Email change cancelled. Your email is still #{user.email}.")
     |> redirect(to: ~p"/settings/security")
   end
 
@@ -566,9 +574,9 @@ defmodule PlausibleWeb.SettingsController do
     end
   end
 
-  defp handle_email_updated(conn) do
+  defp handle_email_updated(conn, email) do
     conn
-    |> put_flash(:success, "Email updated")
+    |> put_flash(:success, "Email changed to #{email}")
     |> redirect(to: ~p"/settings/security#update-email")
   end
 end

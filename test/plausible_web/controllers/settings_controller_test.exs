@@ -1073,31 +1073,56 @@ defmodule PlausibleWeb.SettingsControllerTest do
   describe "POST /security/email" do
     setup [:create_user, :log_in]
 
-    test "updates email and forces reverification", %{conn: conn, user: user} do
+    test "keeps the current email until the code sent to the latest requested address is entered",
+         %{conn: conn, user: user} do
       password = "very-long-very-secret-123"
 
       user
       |> Auth.User.set_password(password)
       |> Repo.update!()
 
-      assert user.email_verified
+      new_email = "new" <> user.email
 
-      conn =
-        post(conn, ~p"/settings/security/email", %{
-          "user" => %{"email" => "new" <> user.email, "password" => password}
-        })
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => "typo" <> user.email, "password" => password}
+      })
 
-      assert redirected_to(conn, 302) == ~p"/activate"
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => new_email, "password" => password}
+      })
 
-      updated_user = Repo.reload!(user)
+      page = security_page(conn)
+      assert page =~ "Signed in as #{user.email}"
+      assert page =~ "Enter the code we sent to #{new_email}."
 
-      assert updated_user.email == "new" <> user.email
-      assert updated_user.previous_email == user.email
-      refute updated_user.email_verified
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}], subject: subject})
+      assert subject =~ code
 
-      assert_delivered_email_matches(%{to: [{_, user_email}], subject: subject})
-      assert user_email == updated_user.email
-      assert subject =~ "is your Plausible email verification code"
+      response =
+        post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Signed in as #{new_email}"
+      refute page =~ "Enter the code we sent to"
+    end
+
+    test "an unverified user cannot request a change", %{user: user} do
+      password = "very-long-very-secret-123"
+
+      user =
+        user
+        |> Auth.User.set_password(password)
+        |> Ecto.Changeset.change(email_verified: false)
+        |> Repo.update!()
+
+      assert {:error, :not_verified} =
+               Auth.EmailChange.request(user, "new" <> user.email, password)
+
+      assert Repo.reload!(user).pending_email == nil
+      assert_no_emails_delivered()
     end
 
     test "renders an error on third change attempt (allows 2 per hour)", %{conn: conn, user: user} do
@@ -1275,30 +1300,46 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     setup %{user: user} do
       new_email = "new" <> user.email
-      user |> Ecto.Changeset.change(pending_email: new_email) |> Repo.update!()
+      user = user |> Ecto.Changeset.change(pending_email: new_email) |> Repo.update!()
 
-      {:ok, new_email: new_email}
+      {:ok, user: user, new_email: new_email}
     end
 
-    test "asks for the code sent to the new address", %{conn: conn, new_email: new_email} do
-      page = security_page(conn)
-
-      assert page =~ "Enter the code we sent to #{new_email}."
-      refute page =~ "Change email"
-    end
-
-    test "the correct code makes the new address the account email", %{
+    test "a code requested on /activate does not replace the change code", %{
       conn: conn,
       user: user,
       new_email: new_email
     } do
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/activate/request-code")
+      assert_no_emails_delivered()
+
+      conn = post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert redirected_to(conn, 302) == ~p"/settings/security#update-email"
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "submitting the change code on /activate keeps it valid", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      assert conn |> post(~p"/activate", %{"code" => code}) |> redirected_to(302) == ~p"/sites"
 
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
 
-      page = security_page(conn)
-      assert page =~ "Signed in as #{new_email}"
-      refute page =~ "Enter the code we sent to"
+    test "an unverified user cannot confirm the change", %{user: user} do
+      user = user |> Ecto.Changeset.change(email_verified: false) |> Repo.update!()
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
+
+      assert {:error, :incorrect} = Auth.EmailChange.confirm(user, code)
+      assert Repo.reload!(user).email == user.email
     end
 
     test "a wrong code shows an error and keeps the change pending", %{
@@ -1306,7 +1347,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       user: user,
       new_email: new_email
     } do
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
       wrong_code = Integer.to_string(rem(String.to_integer(code) + 1, 10_000))
 
       page =
@@ -1325,7 +1366,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
       user: user
     } do
       one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, one_day_ago)
+
+      {:ok, %{code: code}} =
+        Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
 
       page =
         conn
@@ -1342,7 +1385,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       user: user,
       new_email: new_email
     } do
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
       insert(:user, email: new_email)
 
       page =
@@ -1356,7 +1399,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
     end
 
     test "too many wrong codes block the correct one", %{conn: conn, user: user} do
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
 
       for _ <- 1..10 do
         post(conn, ~p"/settings/security/email-change/confirm", %{"code" => "0000"})
@@ -1372,11 +1415,22 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert page =~ "Signed in as #{user.email}"
     end
 
-    test "a cancelled change cannot be confirmed", %{conn: conn, user: user} do
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+    test "a cancelled change cannot be confirmed", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
 
-      post(conn, ~p"/settings/security/email-change/cancel")
-      assert security_page(conn) =~ "Change email"
+      response = post(conn, ~p"/settings/security/email-change/cancel")
+
+      flash = Phoenix.Flash.get(response.assigns.flash, :success)
+      assert flash =~ user.email
+      refute flash =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Change email"
+      refute page =~ "Enter the code we sent to"
 
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
       assert security_page(conn) =~ "Signed in as #{user.email}"
@@ -1384,7 +1438,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     test "a confirm with an outdated user after a cancel changes nothing", %{user: user} do
       user_in_flight = Repo.reload!(user)
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
 
       Auth.EmailChange.cancel(user_in_flight)
 
@@ -1400,8 +1454,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
       setup [:create_user, :create_site, :create_team, :setup_sso, :provision_sso_user, :log_in]
 
       test "cannot confirm or cancel", %{conn: conn, user: user} do
-        user |> Ecto.Changeset.change(pending_email: "new" <> user.email) |> Repo.update!()
-        {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user)
+        user =
+          user |> Ecto.Changeset.change(pending_email: "new" <> user.email) |> Repo.update!()
+
+        {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
 
         for {path, params} <- [
               {~p"/settings/security/email-change/confirm", %{"code" => code}},

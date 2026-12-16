@@ -3,6 +3,8 @@ defmodule Plausible.Auth.EmailVerification do
   API for verifying emails.
   """
 
+  use Plausible
+
   import Ecto.Query, only: [from: 2]
 
   alias Plausible.Auth
@@ -13,14 +15,30 @@ defmodule Plausible.Auth.EmailVerification do
 
   @expiration_hours 4
 
+  @spec enabled?() :: boolean()
+  def enabled?() do
+    ee?() or
+      Keyword.fetch!(Application.get_env(:plausible, :selfhost), :enable_email_verification)
+  end
+
   @spec any?(Auth.User.t()) :: boolean()
   def any?(user) do
     Repo.exists?(from(v in EmailActivationCode, where: v.user_id == ^user.id))
   end
 
-  @spec issue_code(Auth.User.t(), NaiveDateTime.t()) ::
-          {:ok, EmailActivationCode.t()} | {:error, :hard_bounce | :unknown_error}
-  def issue_code(user, now \\ NaiveDateTime.utc_now()) do
+  @spec issue_code(Auth.User.t(), for: :signup | :email_change, now: NaiveDateTime.t()) ::
+          {:ok, EmailActivationCode.t()}
+          | {:error, :already_verified | :unknown_error | :suppressed}
+  def issue_code(user, opts) do
+    now = Keyword.get(opts, :now, NaiveDateTime.utc_now())
+    issue_code(user, Keyword.fetch!(opts, :for), now)
+  end
+
+  defp issue_code(%{email_verified: true}, :signup, _now), do: {:error, :already_verified}
+  defp issue_code(user, :signup, now), do: send_code(user, user.email, now)
+  defp issue_code(user, :email_change, now), do: send_code(user, user.pending_email, now)
+
+  defp send_code(user, recipient, now) do
     now = NaiveDateTime.truncate(now, :second)
 
     verification =
@@ -37,7 +55,8 @@ defmodule Plausible.Auth.EmailVerification do
         returning: true
       )
 
-    email_template = PlausibleWeb.Email.activation_email(user, verification.code)
+    email_template =
+      PlausibleWeb.Email.activation_email(user, recipient, verification.code)
 
     case Plausible.Mailer.send(email_template) do
       :ok ->
@@ -53,7 +72,9 @@ defmodule Plausible.Auth.EmailVerification do
   end
 
   @spec verify_code(Auth.User.t(), String.t() | non_neg_integer()) ::
-          :ok | {:error, :incorrect | :expired}
+          :ok | {:error, :already_verified | :incorrect | :expired}
+  def verify_code(%{email_verified: true}, _code), do: {:error, :already_verified}
+
   def verify_code(user, code) do
     with {:ok, verification} <- get_verification(user, code) do
       Repo.transaction(fn ->
