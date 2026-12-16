@@ -76,6 +76,14 @@ defmodule PlausibleWeb.Email do
     |> render("password_reset_email.html", reset_link: reset_link)
   end
 
+  def email_changed_email(user, old_email) do
+    priority_email()
+    |> to({user.name, old_email})
+    |> tag("email-changed-email")
+    |> subject("Your Plausible email address changed")
+    |> render("email_changed_email.html", user: user, old_email: old_email)
+  end
+
   def two_factor_enabled_email(user) do
     priority_email()
     |> to(user)

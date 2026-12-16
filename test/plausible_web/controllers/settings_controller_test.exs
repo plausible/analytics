@@ -1462,6 +1462,36 @@ defmodule PlausibleWeb.SettingsControllerTest do
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
       assert security_page(conn) =~ "Signed in as #{user.email}"
     end
+
+    test "a confirmed change sends a notice to the old address", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      old_email = user.email
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert_delivered_email_matches(%{
+        to: [{_, ^old_email}],
+        subject: "Your Plausible email address changed",
+        html_body: body
+      })
+
+      assert body =~ new_email
+      assert_no_emails_delivered()
+    end
+
+    test "a cancelled change sends no notice", %{conn: conn, user: user, new_email: new_email} do
+      {:ok, _} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/cancel")
+
+      assert_no_emails_delivered()
+    end
   end
 
   on_ee do

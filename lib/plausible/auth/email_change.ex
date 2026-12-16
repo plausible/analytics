@@ -50,7 +50,8 @@ defmodule Plausible.Auth.EmailChange do
   Completes the pending email change.
 
   `code` is the code that `request/3` sent to the pending email. Makes the
-  pending email the current email and invalidates the code.
+  pending email the current email, invalidates the code and sends a notice
+  to the old email.
 
   Returns the updated user. Returns `{:error, :incorrect}` or
   `{:error, :expired}` for an invalid code, and `{:error, changeset}` if
@@ -69,8 +70,15 @@ defmodule Plausible.Auth.EmailChange do
       |> Repo.transaction()
 
     case result do
-      {:ok, %{user: user}} -> {:ok, user}
-      {:error, _step, reason, _context} -> {:error, reason}
+      {:ok, %{user: updated_user}} ->
+        updated_user
+        |> PlausibleWeb.Email.email_changed_email(user.email)
+        |> Plausible.Mailer.send()
+
+        {:ok, updated_user}
+
+      {:error, _step, reason, _context} ->
+        {:error, reason}
     end
   end
 
