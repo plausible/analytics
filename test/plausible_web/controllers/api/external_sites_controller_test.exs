@@ -33,6 +33,31 @@ defmodule PlausibleWeb.Api.ExternalSitesControllerTest do
       {:ok, api_key: api_key, conn: conn}
     end
 
+    describe "pagination limit" do
+      setup :create_site
+
+      for path <- [
+            "/api/v1/sites",
+            "/api/v1/sites/teams",
+            "/api/v1/sites/goals",
+            "/api/v1/sites/guests"
+          ] do
+        test "GET #{path} accepts a limit up to the maximum", %{conn: conn, site: site} do
+          conn = get(conn, unquote(path), %{"site_id" => site.domain, "limit" => "1000"})
+
+          assert json_response(conn, 200)["meta"]["limit"] == 1000
+        end
+
+        test "GET #{path} refuses a limit over the maximum", %{conn: conn, site: site} do
+          conn = get(conn, unquote(path), %{"site_id" => site.domain, "limit" => "1001"})
+
+          assert json_response(conn, 400) == %{
+                   "error" => "The maximum value of the 'limit' parameter is 1000."
+                 }
+        end
+      end
+    end
+
     describe "GET /api/v1/sites/teams" do
       test "shows empty list when user is not a member of any team", %{conn: conn} do
         conn = get(conn, "/api/v1/sites/teams")

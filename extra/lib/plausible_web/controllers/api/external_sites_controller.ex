@@ -12,7 +12,15 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
   alias Plausible.Teams
   alias PlausibleWeb.Api.Helpers, as: H
 
-  @pagination_opts [cursor_fields: [{:id, :desc}], limit: 100, maximum_limit: 1000]
+  @default_limit 100
+  @maximum_limit 1000
+  @pagination_opts [
+    cursor_fields: [{:id, :desc}],
+    limit: @default_limit,
+    maximum_limit: @maximum_limit
+  ]
+
+  plug :check_maximum_limit when action in [:index, :guests_index, :teams_index, :goals_index]
 
   def index(conn, params) do
     user = conn.assigns.current_user
@@ -32,7 +40,12 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
   def guests_index(conn, params) do
     case find_site(conn, [:owner, :admin, :editor, :viewer]) do
       {:ok, site} ->
-        opts = [cursor_fields: [sort_index: :asc], limit: 100, maximum_limit: 1000]
+        opts = [
+          cursor_fields: [sort_index: :asc],
+          limit: @default_limit,
+          maximum_limit: @maximum_limit
+        ]
+
         page = site |> Sites.list_guests_query() |> paginate(params, opts)
 
         json(conn, %{
@@ -476,6 +489,18 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
         H.bad_request(conn, "Something went wrong: #{inspect(e)}")
     end
   end
+
+  defp check_maximum_limit(%{params: %{"limit" => limit}} = conn, _opts) when is_binary(limit) do
+    case Integer.parse(limit) do
+      {limit, ""} when limit > @maximum_limit ->
+        H.bad_request(conn, "The maximum value of the 'limit' parameter is #{@maximum_limit}.")
+
+      _ ->
+        conn
+    end
+  end
+
+  defp check_maximum_limit(conn, _opts), do: conn
 
   defp pagination_meta(meta) do
     %{
