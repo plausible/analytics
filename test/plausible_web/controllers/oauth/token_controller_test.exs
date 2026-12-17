@@ -139,11 +139,11 @@ defmodule PlausibleWeb.OAuth.TokenControllerTest do
 
     refute resp["refresh_token"] == resp["access_token"]
 
-    assert {:ok, grant, _role} = OAuth.find_access_token(resp["access_token"], resource)
+    assert {:ok, grant} = OAuth.find_access_token(resp["access_token"], resource)
 
     assert_matches %{
                      user: %{id: ^auth_code.user_id},
-                     team: %{id: ^auth_code.team_id},
+                     team_id: ^auth_code.team_id,
                      resource: ^auth_code.resource,
                      refresh_token_hash: ^Token.hash(resp["refresh_token"]),
                      revoked_at: nil
@@ -269,7 +269,7 @@ defmodule PlausibleWeb.OAuth.TokenControllerTest do
 
       refute resp["refresh_token"] == valid_refresh_params["refresh_token"]
 
-      assert {:ok, %{id: grant_id}, _role} =
+      assert {:ok, %{id: grant_id}} =
                OAuth.find_access_token(resp["access_token"], resource)
 
       assert grant_id == grant.id
@@ -325,7 +325,7 @@ defmodule PlausibleWeb.OAuth.TokenControllerTest do
 
       grant_id = grant.id
       assert {:error, :invalid_token} = OAuth.find_access_token(lost_access_token, resource)
-      assert {:ok, %{id: ^grant_id}, _role} = OAuth.find_access_token(access_token, resource)
+      assert {:ok, %{id: ^grant_id}} = OAuth.find_access_token(access_token, resource)
 
       # the original refresh token is not on file any more, so it's refused without revoking the grant
       conn = build_conn() |> post("/login/oauth/token", valid_refresh_params)
@@ -333,7 +333,7 @@ defmodule PlausibleWeb.OAuth.TokenControllerTest do
       assert_matches ^strict_map(%{"error" => "invalid_grant"}) =
                        json_response(conn, 400)
 
-      assert {:ok, _grant, _role} = OAuth.find_access_token(access_token, resource)
+      assert {:ok, _grant} = OAuth.find_access_token(access_token, resource)
     end
 
     test "replay outside grace: the grant is revoked", %{
