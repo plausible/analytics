@@ -489,16 +489,17 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       team = new_site().team
       team_id_prefix = String.slice(team.identifier, 0, 8)
 
-      plan = insert(:enterprise_plan,
-        team: team,
-        monthly_pageview_limit: 200_000,
-        billing_interval: :monthly,
-        site_limit: 50,
-        hourly_api_request_limit: 2000,
-        team_member_limit: 20,
-        features: [Plausible.Billing.Feature.SitesAPI],
-        paddle_plan_id: "123"
-      )
+      plan =
+        insert(:enterprise_plan,
+          team: team,
+          monthly_pageview_limit: 200_000,
+          billing_interval: :monthly,
+          site_limit: 50,
+          hourly_api_request_limit: 2000,
+          team_member_limit: 20,
+          features: [Plausible.Billing.Feature.SitesAPI],
+          paddle_plan_id: "123"
+        )
 
       stub(Plausible.HTTPClient.Mock, :post, fn
         "https://vendors.paddle.com/api/2.0/subscription/plans", _headers, _params ->
