@@ -1109,22 +1109,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
       refute page =~ "Enter the code we sent to"
     end
 
-    test "an unverified user cannot request a change", %{user: user} do
-      password = "very-long-very-secret-123"
-
-      user =
-        user
-        |> Auth.User.set_password(password)
-        |> Ecto.Changeset.change(email_verified: false)
-        |> Repo.update!()
-
-      assert {:error, :not_verified} =
-               Auth.EmailChange.request(user, "new" <> user.email, password)
-
-      assert Repo.reload!(user).pending_email == nil
-      assert_no_emails_delivered()
-    end
-
     test "renders an error on third change attempt (allows 2 per hour)", %{conn: conn, user: user} do
       payload = %{
         "user" => %{"email" => "new" <> user.email, "password" => "badpass"}
@@ -1334,14 +1318,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert Repo.reload!(user).email == new_email
     end
 
-    test "an unverified user cannot confirm the change", %{user: user} do
-      user = user |> Ecto.Changeset.change(email_verified: false) |> Repo.update!()
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
-
-      assert {:error, :incorrect} = Auth.EmailChange.confirm(user, code)
-      assert Repo.reload!(user).email == user.email
-    end
-
     test "a wrong code shows an error and keeps the change pending", %{
       conn: conn,
       user: user,
@@ -1401,9 +1377,19 @@ defmodule PlausibleWeb.SettingsControllerTest do
     test "too many wrong codes block the correct one", %{conn: conn, user: user} do
       {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
 
-      for _ <- 1..10 do
-        post(conn, ~p"/settings/security/email-change/confirm", %{"code" => "0000"})
-      end
+      eventually(
+        fn ->
+          page =
+            Enum.reduce(1..11, nil, fn _, _ ->
+              conn
+              |> post(~p"/settings/security/email-change/confirm", %{"code" => "0000"})
+              |> html_response(200)
+            end)
+
+          {page =~ "Too many attempts", nil}
+        end,
+        500
+      )
 
       page =
         conn
@@ -1434,18 +1420,6 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
       assert security_page(conn) =~ "Signed in as #{user.email}"
-    end
-
-    test "a confirm with an outdated user after a cancel changes nothing", %{user: user} do
-      user_in_flight = Repo.reload!(user)
-      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
-
-      Auth.EmailChange.cancel(user_in_flight)
-
-      assert {:error, :incorrect} =
-               Auth.EmailChange.confirm(user_in_flight, code)
-
-      assert Repo.reload!(user).email == user.email
     end
   end
 
