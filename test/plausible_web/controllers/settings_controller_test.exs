@@ -1352,8 +1352,49 @@ defmodule PlausibleWeb.SettingsControllerTest do
         |> html_response(200)
         |> text()
 
-      assert page =~ "The code has expired. Cancel the change and request it again."
+      assert page =~ "The code has expired. Please request a new one."
       assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "resending sends a new code to the pending email", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
+      Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      response = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(response, 302) == ~p"/settings/security"
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "resending works when the email change limit is used up", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      for _ <- 1..2, do: :ok = Auth.rate_limit(:email_change_user, user)
+
+      post(conn, ~p"/settings/security/email-change/resend")
+
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+    end
+
+    test "resending without a pending change sends nothing", %{conn: conn, user: user} do
+      Auth.EmailChange.cancel(user)
+
+      conn = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(conn, 302) == ~p"/settings/security"
+      assert_no_emails_delivered()
     end
 
     test "keeps the current email when another account took the new one", %{
@@ -1427,7 +1468,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
     describe "pending email change - SSO user" do
       setup [:create_user, :create_site, :create_team, :setup_sso, :provision_sso_user, :log_in]
 
-      test "cannot confirm or cancel", %{conn: conn, user: user} do
+      test "cannot confirm, resend or cancel", %{conn: conn, user: user} do
         user =
           user |> Ecto.Changeset.change(pending_email: "new" <> user.email) |> Repo.update!()
 
@@ -1435,6 +1476,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         for {path, params} <- [
               {~p"/settings/security/email-change/confirm", %{"code" => code}},
+              {~p"/settings/security/email-change/resend", %{}},
               {~p"/settings/security/email-change/cancel", %{}}
             ] do
           assert conn |> post(path, params) |> redirected_to(302) == ~p"/sites"

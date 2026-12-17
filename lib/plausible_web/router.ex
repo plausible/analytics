@@ -543,6 +543,7 @@ defmodule PlausibleWeb.Router do
     post "/security/email/cancel", SettingsController, :cancel_update_email
     post "/security/email", SettingsController, :update_email
     post "/security/email-change/confirm", SettingsController, :confirm_email_change
+    post "/security/email-change/resend", SettingsController, :resend_email_change_code
     post "/security/email-change/cancel", SettingsController, :cancel_email_change
     post "/security/password", SettingsController, :update_password
 

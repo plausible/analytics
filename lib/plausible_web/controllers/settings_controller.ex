@@ -31,6 +31,7 @@ defmodule PlausibleWeb.SettingsController do
               :update_email,
               :update_password,
               :confirm_email_change,
+              :resend_email_change_code,
               :cancel_email_change
             ]
 
@@ -461,11 +462,40 @@ defmodule PlausibleWeb.SettingsController do
 
       {:error, :expired} ->
         render_security(conn,
-          email_change_error: "The code has expired. Cancel the change and request it again."
+          email_change_error: "The code has expired. Please request a new one."
         )
 
       {:error, %Ecto.Changeset{errors: [email: _]}} ->
         render_security(conn, email_change_error: "This email address is already taken.")
+    end
+  end
+
+  def resend_email_change_code(conn, _params) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_request_ip, conn),
+         :ok <- Auth.rate_limit(:activation_request_user, user),
+         :ok <- Auth.EmailChange.resend_code(user) do
+      conn
+      |> put_flash(:success, "We sent a new code to #{user.pending_email}.")
+      |> redirect(to: ~p"/settings/security")
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many code requests. Please wait before requesting another."
+        )
+
+      {:error, :not_pending} ->
+        redirect(conn, to: ~p"/settings/security")
+
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{user.pending_email}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
     end
   end
 

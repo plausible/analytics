@@ -60,23 +60,19 @@
           autofocus={@email_change_error && "autofocus"}
         />
         <.error :if={@email_change_error}>{@email_change_error}</.error>
+        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+          Didn't receive it?
+          <.styled_link href={~p"/settings/security/email-change/resend"} method="post">
+            Resend code
+          </.styled_link>
+          or
+          <.styled_link href={~p"/settings/security/email-change/cancel"} method="post">
+            cancel the change
+          </.styled_link>
+        </p>
       </div>
 
-      <div class="flex items-center gap-x-4">
-        <.button type="submit">Confirm</.button>
-        <.button type="submit" theme="ghost" form="cancel-email-change">
-          Cancel change
-        </.button>
-      </div>
-    </.form>
-
-    <.form
-      :if={@current_user.pending_email}
-      id="cancel-email-change"
-      action={~p"/settings/security/email-change/cancel"}
-      for={@conn}
-      method="post"
-    >
+      <.button type="submit" class="self-start">Confirm</.button>
     </.form>
   </.tile>
 

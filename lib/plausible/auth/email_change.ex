@@ -70,6 +70,20 @@ defmodule Plausible.Auth.EmailChange do
   end
 
   @doc """
+  Sends a new code to the pending email. The new code replaces the old one.
+
+  Returns `{:error, :not_pending}` if the user has no pending email change.
+  """
+  @spec resend_code(Auth.User.t()) :: :ok | {:error, :not_pending | :unknown_error | :suppressed}
+  def resend_code(%{pending_email: nil}), do: {:error, :not_pending}
+
+  def resend_code(user) do
+    with {:ok, _} <- EmailVerification.issue_code(user, for: :email_change) do
+      :ok
+    end
+  end
+
+  @doc """
   Cancels the pending email change.
 
   Removes the pending email and invalidates its code.
