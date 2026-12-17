@@ -913,6 +913,70 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
       end
 
+      test "saves custom plan with Billing fields filled and Paddle Plan ID empty", %{
+        conn: conn,
+        user: user
+      } do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        lv = open_custom_plan(conn, team)
+
+        lv
+        |> element(~s|form#save-plan|)
+        |> render_change(%{
+          "enterprise_plan" => %{
+            "billing_product_id" => "pro_123",
+            "billing_price_id" => "pri_456",
+            "billing_interval" => "yearly",
+            "monthly_pageview_limit" => "20000000",
+            "site_limit" => "1000",
+            "team_member_limit" => "30",
+            "hourly_api_request_limit" => "1000",
+            "features[]" => %{
+              "stats_api" => "false",
+              "outbound_links" => "false",
+              "form_submissions" => "false",
+              "file_downloads" => "false",
+              "funnels" => "false",
+              "props" => "false",
+              "shared_segments" => "false",
+              "revenue_goals" => "false",
+              "site_segments" => "false",
+              "site_annotations" => "false",
+              "shared_links" => "true",
+              "sites_api" => "true",
+              "sso" => "false",
+              "consolidated_view" => "true"
+            }
+          }
+        })
+
+        lv |> element("form#save-plan") |> render_submit()
+        html = render(lv)
+        assert text(html) =~ "Plan saved"
+
+        team_id = team_of(user).id
+
+        assert [
+                 %Plausible.Billing.EnterprisePlan{
+                   billing_interval: :yearly,
+                   features: [
+                     Plausible.Billing.Feature.ConsolidatedView,
+                     Plausible.Billing.Feature.SharedLinks,
+                     Plausible.Billing.Feature.SitesAPI
+                   ],
+                   hourly_api_request_limit: 1000,
+                   monthly_pageview_limit: 20_000_000,
+                   paddle_plan_id: nil,
+                   billing_product_id: "pro_123",
+                   billing_price_id: "pri_456",
+                   site_limit: 1000,
+                   team_id: ^team_id,
+                   team_member_limit: 30
+                 }
+               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+      end
+
       test "handles unlimited team members", %{conn: conn, user: user} do
         user |> subscribe_to_enterprise_plan(team_member_limit: :unlimited)
         lv = open_custom_plan(conn, team_of(user))
