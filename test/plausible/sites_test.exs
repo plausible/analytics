@@ -357,31 +357,43 @@ defmodule Plausible.SitesTest do
     end
   end
 
-  describe "get_for_team_member/3" do
-    test "gets the team's site by its domain" do
+  describe "get_for_team/3" do
+    test "gets the team's site by its current or previous domain" do
       user = new_user()
-      site = new_site(owner: user)
+      site = new_site(owner: user, domain_changed_from: "old.example.com")
 
-      assert %{id: id} = Sites.get_for_team_member(user, team_of(user), site.domain)
-      assert id == site.id
+      assert Sites.get_for_team(team_of(user), site.domain).id == site.id
+      assert Sites.get_for_team(team_of(user), "old.example.com").id == site.id
     end
 
-    test "does not get a site of another team the user is a member of" do
+    test "prefers the site that has the domain now" do
+      user = new_user()
+      new_site(owner: user, domain: "new.example.com", domain_changed_from: "example.com")
+      current = new_site(owner: user, domain: "example.com")
+
+      assert Sites.get_for_team(team_of(user), "example.com").id == current.id
+    end
+
+    test "does not get a site of another team" do
       user = new_user()
       new_site(owner: user)
 
-      {:ok, other_team} = new_user() |> Plausible.Teams.get_or_create()
-      add_member(other_team, user: user, role: :viewer)
-      other = new_site(team: other_team)
-
-      refute Sites.get_for_team_member(user, team_of(user), other.domain)
+      refute Sites.get_for_team(team_of(user), new_site().domain)
     end
 
-    test "does not match a previous domain" do
-      user = new_user()
-      new_site(owner: user, domain_changed_from: "old.example.com")
+    on_ee do
+      test "leaves out consolidated views, unless asked" do
+        user = new_user()
+        new_site(owner: user)
+        new_site(owner: user)
+        consolidated_view = new_consolidated_view(team_of(user))
 
-      refute Sites.get_for_team_member(user, team_of(user), "old.example.com")
+        refute Sites.get_for_team(team_of(user), consolidated_view.domain)
+
+        assert Sites.get_for_team(team_of(user), consolidated_view.domain,
+                 include_consolidated?: true
+               ).id == consolidated_view.id
+      end
     end
   end
 

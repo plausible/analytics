@@ -8,10 +8,12 @@ defmodule PlausibleWeb.MCP.MCPController do
   use Plausible
   use PlausibleWeb, :controller
 
+  alias Plausible.Auth.CredentialContext
+  alias Plausible.OAuth
   alias Plausible.OAuth.ProtectedResources
   alias PlausibleWeb.MCP.{Message, Protocol, RateLimit, Response, Tools}
   alias PlausibleWeb.MCP.Message.{Notification, Request}
-  alias PlausibleWeb.Plugs.AuthorizeOAuthAPI
+  alias PlausibleWeb.Plugs.AuthenticateOAuthToken
 
   require Logger
 
@@ -87,20 +89,42 @@ defmodule PlausibleWeb.MCP.MCPController do
     do: {:ok, conn}
 
   defp authorize_and_rate_limit(conn, message) do
-    case AuthorizeOAuthAPI.call(conn, resource: @resource) do
+    with {:ok, conn} <- authenticate(conn),
+         {:ok, conn} <- resolve_credential_context(conn) do
+      check_rate_limit(conn, message)
+    end
+  end
+
+  defp authenticate(conn) do
+    case AuthenticateOAuthToken.call(conn, resource: @resource) do
       %Plug.Conn{halted: true} = conn -> {:halted, conn}
-      conn -> check_rate_limit(conn, message)
+      conn -> {:ok, conn}
+    end
+  end
+
+  defp resolve_credential_context(%{assigns: %{credential_context: credential_context}} = conn) do
+    with {:ok, credential_context} <-
+           CredentialContext.resolve_credential_team(credential_context),
+         :ok <- CredentialContext.require_team_role(credential_context, OAuth.roles_with_oauth()),
+         :ok <- OAuth.touch_grant(credential_context.credential) do
+      {:ok, assign(conn, :credential_context, credential_context)}
+    else
+      {:error, _} -> {:halted, AuthenticateOAuthToken.invalid_token(conn, @resource)}
     end
   end
 
   defp check_rate_limit(conn, message) do
-    with :ok <- RateLimit.check(conn.assigns.current_credential, message) do
+    with :ok <- RateLimit.check(conn.assigns.credential_context, message) do
       {:ok, conn}
     end
   end
 
   on_ee do
-    defp record_request(%{assigns: %{current_credential: grant}} = conn, message, response) do
+    defp record_request(
+           %{assigns: %{credential_context: %{credential: grant}}} = conn,
+           message,
+           response
+         ) do
       Plausible.ApiRequestLog.record(%{
         team_id: grant.team_id,
         site_id: site_id(conn),
@@ -117,7 +141,7 @@ defmodule PlausibleWeb.MCP.MCPController do
 
     defp record_request(_conn, _message, _response), do: :ok
 
-    defp site_id(%{assigns: %{site: site}}), do: site.id
+    defp site_id(%{assigns: %{credential_context: %{site: %{id: id}}}}), do: id
     defp site_id(_conn), do: nil
   else
     defp record_request(_conn, _message, _response), do: :ok
@@ -176,7 +200,7 @@ defmodule PlausibleWeb.MCP.MCPController do
             %Response{
               status: 403,
               body: %{error: "insufficient_scope"},
-              headers: [{"www-authenticate", AuthorizeOAuthAPI.challenge(@resource, scope)}]
+              headers: [{"www-authenticate", AuthenticateOAuthToken.challenge(@resource, scope)}]
             }
 
           # Re-authorizing cannot fix these errors, so they stay tool errors

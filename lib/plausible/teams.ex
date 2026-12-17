@@ -43,6 +43,44 @@ defmodule Plausible.Teams do
     end
   end
 
+  @doc """
+  The role is `nil` when the user is not a member.
+  """
+  @spec get_with_subscription_and_role(pos_integer() | String.t() | nil, Auth.User.t()) ::
+          {Teams.Team.t(), Teams.Membership.role() | nil} | nil
+  def get_with_subscription_and_role(nil, _user), do: nil
+
+  def get_with_subscription_and_role(team_id, user) when is_integer(team_id) do
+    user
+    |> with_subscription_and_role_query()
+    |> where([team: t], t.id == ^team_id)
+    |> Repo.one()
+  end
+
+  def get_with_subscription_and_role(team_identifier, user) when is_binary(team_identifier) do
+    case Ecto.UUID.cast(team_identifier) do
+      {:ok, uuid} ->
+        user
+        |> with_subscription_and_role_query()
+        |> where([team: t], t.identifier == ^uuid)
+        |> Repo.one()
+
+      :error ->
+        nil
+    end
+  end
+
+  defp with_subscription_and_role_query(%Auth.User{} = user) do
+    from(t in Teams.Team,
+      as: :team,
+      left_join: tm in assoc(t, :team_memberships),
+      on: tm.user_id == ^user.id,
+      left_join: s in assoc(t, :subscription),
+      preload: [subscription: s],
+      select: {t, tm.role}
+    )
+  end
+
   @spec get!(pos_integer() | binary()) :: Teams.Team.t()
   def get!(team_id) when is_integer(team_id) do
     Repo.get!(Teams.Team, team_id)

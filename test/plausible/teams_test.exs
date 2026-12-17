@@ -28,6 +28,48 @@ defmodule Plausible.TeamsTest do
     end
   end
 
+  describe "get_with_subscription_and_role/2" do
+    test "gets the team by id, with its subscription and the user's role" do
+      user = new_user() |> subscribe_to_growth_plan()
+      team = team_of(user)
+
+      assert {found, :owner} = Teams.get_with_subscription_and_role(team.id, user)
+      assert found.id == team.id
+      assert %Plausible.Billing.Subscription{} = found.subscription
+    end
+
+    test "gets the team by identifier" do
+      user = new_user()
+      team = new_site(owner: user).team
+
+      assert {found, :owner} = Teams.get_with_subscription_and_role(team.identifier, user)
+      assert found.id == team.id
+      assert found.subscription == nil
+    end
+
+    test "gets the guest role" do
+      user = new_user()
+      site = new_site()
+      add_guest(site, user: user, role: :viewer)
+
+      assert {_, :guest} = Teams.get_with_subscription_and_role(site.team_id, user)
+    end
+
+    test "gets a team the user is not a member of, without a role" do
+      team = new_site().team
+      assert {found, nil} = Teams.get_with_subscription_and_role(team.id, new_user())
+      assert found.id == team.id
+    end
+
+    test "gets nothing for a nil, malformed or unknown team" do
+      user = new_user()
+      refute Teams.get_with_subscription_and_role(nil, user)
+      refute Teams.get_with_subscription_and_role("not-a-uuid", user)
+      refute Teams.get_with_subscription_and_role(Ecto.UUID.generate(), user)
+      refute Teams.get_with_subscription_and_role(0, user)
+    end
+  end
+
   describe "get_or_create/1" do
     test "creates 'My personal sites' if user is a member of no teams" do
       today = Date.utc_today()

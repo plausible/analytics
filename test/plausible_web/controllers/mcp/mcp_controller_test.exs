@@ -37,7 +37,120 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
 
   setup [:create_user, :create_team]
 
+  describe "recording when the grant was last used" do
+    test "does not set last_used_at on a revoked token", %{user: user, team: team} do
+      token = Token.generate(:access).raw
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: token,
+          revoked_at: NaiveDateTime.utc_now(:second)
+        )
+
+      assert_invalid_token(list_tools(token))
+      assert %{last_used_at: nil} = Plausible.Repo.reload!(grant)
+    end
+
+    test "does not set last_used_at once the user can no longer act in the team", %{
+      user: user,
+      team: team
+    } do
+      token = Token.generate(:access).raw
+      grant = insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      Plausible.Repo.get_by!(Plausible.Teams.Membership, user_id: user.id, team_id: team.id)
+      |> Ecto.Changeset.change(role: :guest)
+      |> Plausible.Repo.update!()
+
+      assert_invalid_token(list_tools(token))
+      assert %{last_used_at: nil} = Plausible.Repo.reload!(grant)
+    end
+
+    test "sets last_used_at on a grant that's never been used before", %{user: user, team: team} do
+      token = Token.generate(:access).raw
+      grant = insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      assert list_tools(token).status == 200
+      assert %{last_used_at: %NaiveDateTime{}} = Plausible.Repo.reload!(grant)
+    end
+
+    test "does not overwrite last_used_at if it's within the last 5 minutes", %{
+      user: user,
+      team: team
+    } do
+      token = Token.generate(:access).raw
+      one_minute_ago = :second |> NaiveDateTime.utc_now() |> NaiveDateTime.add(-1, :minute)
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: token,
+          last_used_at: one_minute_ago
+        )
+
+      assert list_tools(token).status == 200
+      assert_matches %{last_used_at: ^one_minute_ago} = Plausible.Repo.reload!(grant)
+    end
+
+    test "overwrites last_used_at if it's older than 5 minutes", %{user: user, team: team} do
+      token = Token.generate(:access).raw
+      ten_minutes_ago = :second |> NaiveDateTime.utc_now() |> NaiveDateTime.add(-10, :minute)
+
+      grant =
+        insert(:oauth_grant,
+          user: user,
+          team: team,
+          access_token: token,
+          last_used_at: ten_minutes_ago
+        )
+
+      assert list_tools(token).status == 200
+      assert %{last_used_at: last_used_at} = Plausible.Repo.reload!(grant)
+      assert NaiveDateTime.after?(last_used_at, ten_minutes_ago)
+    end
+  end
+
   describe "authentication" do
+    test "401s once the user is demoted to a role that cannot hold a grant, without revoking it",
+         %{user: user, team: team} do
+      token = Token.generate(:access).raw
+      insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      Plausible.Repo.get_by!(Plausible.Teams.Membership, user_id: user.id, team_id: team.id)
+      |> Ecto.Changeset.change(role: :guest)
+      |> Plausible.Repo.update!()
+
+      assert_invalid_token(list_tools(token))
+      assert {:ok, %{revoked_at: nil}} = OAuth.find_access_token(token, ProtectedResources.mcp())
+    end
+
+    test "401s once the user is no longer a member of the team, without revoking it", %{
+      user: user,
+      team: team
+    } do
+      token = Token.generate(:access).raw
+      insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      remove_from_team(user, team)
+
+      assert_invalid_token(list_tools(token))
+      assert {:ok, %{revoked_at: nil}} = OAuth.find_access_token(token, ProtectedResources.mcp())
+    end
+
+    test "acts with the role the user currently holds", %{user: user, team: team} do
+      token = Token.generate(:access).raw
+      insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      Plausible.Repo.get_by!(Plausible.Teams.Membership, user_id: user.id, team_id: team.id)
+      |> Ecto.Changeset.change(role: :viewer)
+      |> Plausible.Repo.update!()
+
+      assert %{"result" => %{"isError" => false}} = call_list_sites(token)
+    end
+
     test "401s without a token, pointing at metadata that actually resolves", %{conn: conn} do
       conn =
         conn
@@ -1555,7 +1668,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                }
              }
 
-      {:ok, grant, _role} = OAuth.find_access_token(access_token, ProtectedResources.mcp())
+      {:ok, grant} = OAuth.find_access_token(access_token, ProtectedResources.mcp())
       OAuth.revoke_grant(grant)
 
       revoked =
@@ -1709,6 +1822,25 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     ms_to_next_hour = :timer.hours(1) - rem(System.system_time(:millisecond), :timer.hours(1))
     if ms_to_next_hour < :timer.seconds(5), do: Process.sleep(ms_to_next_hour + 100)
     :ok
+  end
+
+  defp remove_from_team(user, team) do
+    Plausible.Repo.get_by!(Plausible.Teams.Membership, user_id: user.id, team_id: team.id)
+    |> Plausible.Repo.delete!()
+  end
+
+  defp list_tools(token) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> put_req_header("mcp-protocol-version", @version)
+    |> put_req_header("mcp-method", "tools/list")
+    |> post("/mcp", @tools_list_request)
+  end
+
+  defp assert_invalid_token(conn) do
+    assert json_response(conn, 401) == %{"error" => "invalid_token"}
+    assert [challenge] = get_resp_header(conn, "www-authenticate")
+    assert challenge =~ ~s(error="invalid_token")
   end
 
   defp call_list_sites(token) do
