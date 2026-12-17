@@ -72,7 +72,7 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
   end
 
   @spec validate(Path.t(), Path.t(), Keyword.t()) :: :ok
-  def validate(input_path, output_dir, opts \\ []) do
+  def validate(input_path, output_path, opts \\ []) do
     [header | value_rows] =
       input_path
       |> File.stream!()
@@ -81,9 +81,7 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
 
     rows = map_validation_rows(header, value_rows)
 
-    File.mkdir_p!(output_dir)
-
-    File.write!(Path.join(output_dir, "validation.md"), validate_rows(rows, opts))
+    File.write!(output_path, validate_rows(rows, opts))
   end
 
   defp column_indexes(header) do
