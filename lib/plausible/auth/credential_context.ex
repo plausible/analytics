@@ -4,7 +4,8 @@ defmodule Plausible.Auth.CredentialContext do
   with the user's roles. Started by the authenticating plug with `new/4`, then
   completed by a `resolve_*` function.
 
-  OAuth grants and team-scoped API keys act only in their team.
+  OAuth grants and team-scoped API keys act only in their team. Legacy API
+  keys act as their user, either for a site or for the request's team.
   """
 
   alias Plausible.{Site, Sites, Teams}
@@ -51,6 +52,43 @@ defmodule Plausible.Auth.CredentialContext do
 
       _ ->
         {:error, :not_a_member}
+    end
+  end
+
+  @doc """
+  Ignores the request's team.
+  """
+  @spec resolve_legacy_credential_team_by_site(t(), String.t(), include_consolidated?: boolean()) ::
+          {:ok, t()} | {:error, :site_not_found}
+  def resolve_legacy_credential_team_by_site(
+        %__MODULE__{credential_team_id: nil} = credential_context,
+        domain,
+        opts \\ []
+      ) do
+    with {site, team_role, guest_role} <-
+           Sites.get_with_team_and_roles(domain, credential_context.user, opts),
+         role when not is_nil(role) <- if(team_role == :guest, do: guest_role, else: team_role) do
+      {:ok,
+       %{credential_context | site: site, team: site.team, team_role: team_role, site_role: role}}
+    else
+      _ -> {:error, :site_not_found}
+    end
+  end
+
+  @doc """
+  Ignores the request's site. A missing, malformed or unknown team leaves
+  `team` `nil`.
+  """
+  @spec resolve_legacy_credential_team_by_team_id(t(), pos_integer() | String.t() | nil) ::
+          {:ok, t()} | {:error, :not_a_member}
+  def resolve_legacy_credential_team_by_team_id(
+        %__MODULE__{credential_team_id: nil} = credential_context,
+        team_id
+      ) do
+    case Teams.get_with_subscription_and_role(team_id, credential_context.user) do
+      nil -> {:ok, credential_context}
+      {_team, nil} -> {:error, :not_a_member}
+      {team, role} -> {:ok, %{credential_context | team: team, team_role: role}}
     end
   end
 

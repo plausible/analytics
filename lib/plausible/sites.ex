@@ -324,6 +324,33 @@ defmodule Plausible.Sites do
     Repo.one(query)
   end
 
+  @doc """
+  Matches the current or previous `domain`, preferring the current one.
+  Returns the user's team role and guest role on the site, `nil` if none.
+  """
+  @spec get_with_team_and_roles(String.t(), Auth.User.t(), include_consolidated?: boolean()) ::
+          {Site.t(), Teams.Membership.role() | nil, :viewer | :editor | nil} | nil
+  def get_with_team_and_roles(domain, %Auth.User{} = user, opts \\ []) do
+    sites = if Keyword.get(opts, :include_consolidated?, false), do: Site, else: Site.regular()
+
+    query =
+      from(s in sites,
+        inner_join: t in assoc(s, :team),
+        left_join: sub in assoc(t, :subscription),
+        left_join: tm in Teams.Membership,
+        on: tm.team_id == t.id and tm.user_id == ^user.id,
+        left_join: gm in assoc(tm, :guest_memberships),
+        on: gm.site_id == s.id,
+        where: s.domain == ^domain or s.domain_changed_from == ^domain,
+        order_by: [desc: s.domain == ^domain],
+        limit: 1,
+        preload: [team: {t, subscription: sub}],
+        select: {s, tm.role, gm.role}
+      )
+
+    Repo.one(query)
+  end
+
   def create(user, params, team \\ nil) do
     Ecto.Multi.new()
     |> Ecto.Multi.put(:site_changeset, Site.new(params))

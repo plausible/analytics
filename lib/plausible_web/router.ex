@@ -82,6 +82,10 @@ defmodule PlausibleWeb.Router do
     on_ee(do: plug(PlausibleWeb.Plugs.RecordApiRequest))
   end
 
+  pipeline :stats_api_key do
+    plug PlausibleWeb.Plugs.AuthenticateAPIKey, scope: "stats:read:*"
+  end
+
   on_ee do
     pipeline :flags do
       plug :accepts, ["html"]
@@ -332,15 +336,8 @@ defmodule PlausibleWeb.Router do
     get "/timeseries", ExternalStatsController, :timeseries
   end
 
-  scope "/api/v2", PlausibleWeb.Api,
-    private: %{
-      allow_consolidated_views: true
-    },
-    assigns: %{
-      api_scope: "stats:read:*",
-      api_context: :site
-    } do
-    pipe_through [:public_api, PlausibleWeb.Plugs.AuthorizePublicAPI]
+  scope "/api/v2", PlausibleWeb.Api do
+    pipe_through [:public_api, :stats_api_key]
 
     post "/query", ExternalQueryApiController, :query, assigns: %{tool: "query_stats"}
   end

@@ -332,6 +332,17 @@ defmodule PlausibleWeb.Plugs.RecordApiRequestTest do
         refute Enum.any?(recorded_entries(team), &(&1.status == 429))
       end
 
+      test "for a 429 on Stats API v2", %{conn: conn, site: site, team: team} do
+        patch_env(PlausibleWeb.Api.RateLimit,
+          legacy_per_user_hourly_request_limit: 600,
+          burst_request_limit: 0,
+          burst_period_seconds: 10
+        )
+
+        assert conn |> post("/api/v2/query", v2_query(site)) |> json_response(429)
+        assert recorded_entries(team) == []
+      end
+
       test "for the dashboard and the docs query", %{user: user, site: site, team: team} do
         {:ok, conn: conn} = log_in(%{user: user, conn: build_conn() |> prepare_conn()})
 
