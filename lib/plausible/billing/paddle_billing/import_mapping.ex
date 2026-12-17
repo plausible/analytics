@@ -71,6 +71,19 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
     File.write!(Path.join(output_dir, "audit.md"), audit(rows))
   end
 
+  @spec validate(Path.t(), Path.t(), Keyword.t()) :: :ok
+  def validate(input_path, output_path, opts \\ []) do
+    [header | value_rows] =
+      input_path
+      |> File.stream!()
+      |> NimbleCSV.RFC4180.parse_stream(skip_headers: false)
+      |> Enum.to_list()
+
+    rows = map_validation_rows(header, value_rows)
+
+    File.write!(output_path, validate_rows(rows, opts))
+  end
+
   defp column_indexes(header) do
     {columns, _seen} =
       header
@@ -82,6 +95,10 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
       end)
 
     columns
+  end
+
+  defp map_validation_rows(header, rows) do
+    Enum.map(rows, &Map.new(Enum.zip(header, &1)))
   end
 
   defp map_rows(rows) do
@@ -129,6 +146,170 @@ defmodule Plausible.Billing.PaddleBilling.ImportMapping do
       not Subscriptions.resumable?(subscription) -> "inactive"
       is_nil(product_id) -> "no_billing_product"
       true -> nil
+    end
+  end
+
+  defp validate_rows(rows, opts) do
+    ignore_count? = Keyword.get(opts, :ignore_count?, false)
+
+    subscriber_counts =
+      if not ignore_count? do
+        from(
+          s in PaddleClassic.Subscription,
+          where: s.status in [:active, :past_due, :paused],
+          group_by: s.paddle_plan_id,
+          select: {s.paddle_plan_id, count(s.id)}
+        )
+        |> Repo.all()
+        |> Map.new()
+      end
+
+    enterprise_plans =
+      from(e in EnterprisePlan)
+      |> Repo.all()
+      |> Enum.flat_map(fn e -> [{e.paddle_plan_id, e}, {e.billing_product_id, e}] end)
+      |> Map.new()
+
+    rows = Enum.map(rows, &validate_row(&1, enterprise_plans, subscriber_counts))
+    invalid = Enum.reject(rows, & &1.valid?)
+
+    [
+      "# Paddle export confirmation validation\n\n",
+      section("Summary", ["", "Count"], [
+        ["Rows in the export", length(rows)],
+        ["Valid", Enum.count(rows, & &1.valid?)],
+        ["Invalid overall", length(invalid)]
+        | Enum.map(
+            count_by(
+              rows,
+              fn
+                %{error: {error, _}} -> error
+                %{error: error} -> error
+              end,
+              reject: nil
+            ),
+            fn [error, count] ->
+              ["Invalid: #{inspect(error)}", count]
+            end
+          )
+      ]),
+      "\n\n",
+      section(
+        "Invalid entries",
+        [
+          "Classic plan name",
+          "Classic plan ID",
+          "Billing product ID",
+          "Billing cycle",
+          "Subscribers",
+          "Error"
+        ],
+        invalid
+        |> Enum.map(fn %{data: data, error: error} ->
+          [
+            data["classic_product_name"],
+            data["classic_product_id"],
+            data["billing_product_id"],
+            data["billing_cycle"],
+            data["subscribers"],
+            inspect(error)
+          ]
+        end)
+      )
+    ]
+  end
+
+  defp validate_row(row, enterprise_plans, subscriber_counts) do
+    classic_product_id = Map.fetch!(row, "classic_product_id")
+    billing_cycle = Map.fetch!(row, "billing_cycle")
+    billing_product_id = Map.fetch!(row, "billing_product_id")
+    subscribers_count = String.to_integer(Map.fetch!(row, "subscribers"))
+
+    error =
+      with {:classic_plan, classic_plan} when is_map(classic_plan) <-
+             {:classic_plan,
+              Plans.find(classic_product_id) || enterprise_plans[classic_product_id]},
+           {:billing_product, billing_product} when is_map(billing_product) <-
+             {:billing_product,
+              Plans.find_by_billing_product(billing_product_id) ||
+                enterprise_plans[billing_product_id]},
+           {:plans_match, :ok} <-
+             {:plans_match,
+              check_plans_match(billing_cycle, classic_product_id, classic_plan, billing_product)},
+           {:subscribers_count, :ok} <-
+             {:subscribers_count,
+              check_subscribers_count(classic_product_id, subscribers_count, subscriber_counts)} do
+        nil
+      else
+        {:classic_plan, nil} -> :no_classic_plan
+        {:billing_product, nil} -> :no_billing_product
+        {:plans_match, error} -> error
+        {:subscribers_count, error} -> error
+      end
+
+    if error do
+      %{data: row, valid?: false, error: error}
+    else
+      %{data: row, valid?: true, error: nil}
+    end
+  end
+
+  defp check_plans_match(billing_cycle, classic_plan_id, classic_plan, billing_product) do
+    with {:same_plan, true} <- {:same_plan, classic_plan == billing_product},
+         {:billing_cycle, :ok} <-
+           {:billing_cycle, check_billing_cycle(billing_cycle, classic_plan, classic_plan_id)} do
+      :ok
+    else
+      {:same_plan, false} -> :different_plans
+      {:billing_cycle, error} -> error
+    end
+  end
+
+  defp check_billing_cycle("year x 1", %{yearly_product_id: classic_plan_id}, classic_plan_id) do
+    :ok
+  end
+
+  defp check_billing_cycle("year x 1", %{billing_interval: :yearly}, _classic_plan_id) do
+    :ok
+  end
+
+  defp check_billing_cycle("year x 1", %{monthly_product_id: classic_plan_id}, classic_plan_id) do
+    :monthly_instead_of_yearly
+  end
+
+  defp check_billing_cycle("year x 1", %{billing_interval: :monthly}, _classic_plan_id) do
+    :monthly_instead_of_yearly
+  end
+
+  defp check_billing_cycle("month x 1", %{monthly_product_id: classic_plan_id}, classic_plan_id) do
+    :ok
+  end
+
+  defp check_billing_cycle("month x 1", %{billing_interval: :monthly}, _classic_plan_id) do
+    :ok
+  end
+
+  defp check_billing_cycle("month x 1", %{yearly_product_id: classic_plan_id}, classic_plan_id) do
+    :yearly_instead_of_monthly
+  end
+
+  defp check_billing_cycle("month x 1", %{billing_interval: :yearly}, _classic_plan_id) do
+    :yearly_instead_of_monthly
+  end
+
+  defp check_billing_cycle(billing_cycle, _, _) do
+    {:unknown_billing_cycle, billing_cycle}
+  end
+
+  defp check_subscribers_count(_plan_id, _reported_subscribers_count, nil), do: :ok
+
+  defp check_subscribers_count(plan_id, reported_subscribers_count, subscriber_counts) do
+    found_count = subscriber_counts[plan_id] || 0
+
+    if reported_subscribers_count == found_count do
+      :ok
+    else
+      {:different_subscribers_count, found_count}
     end
   end
 
