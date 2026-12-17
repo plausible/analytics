@@ -12,7 +12,6 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
   use Plausible.Repo
 
   alias Plausible.Billing.EnterprisePlan
-  alias Plausible.Billing.Feature
   alias Plausible.Billing.PaddleBilling
   alias Plausible.Billing.PaddleClassic
   alias Plausible.Billing.Plan
@@ -339,8 +338,10 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     classic_plans_by_id = Map.new(classic_plans, &{to_string(&1["id"]), &1})
 
     from(ep in EnterprisePlan,
+      inner_join: t in assoc(ep, :team),
       where: ep.paddle_plan_id != ^manual_plan_id,
-      order_by: ep.id
+      order_by: ep.id,
+      preload: [team: t]
     )
     |> Repo.all()
     |> Enum.uniq_by(& &1.paddle_plan_id)
@@ -385,35 +386,9 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
 
   @doc false
   def enterprise_product_name(plan) do
-    volume = PlausibleWeb.StatsView.large_number_format(plan.monthly_pageview_limit)
+    team_identifier_prefix = String.slice(plan.team.identifier, 0, 8)
 
-    suffix = "#{volume}/#{plan.site_limit} sites"
-
-    suffix =
-      if plan.team_member_limit != :unlimited do
-        suffix <> "/#{plan.team_member_limit} members"
-      else
-        suffix
-      end
-
-    suffix =
-      if plan.hourly_api_request_limit != 600 do
-        api_request_limit =
-          PlausibleWeb.StatsView.large_number_format(plan.hourly_api_request_limit)
-
-        suffix <> "/#{api_request_limit} API calls"
-      else
-        suffix
-      end
-
-    features =
-      [Feature.SitesAPI, Feature.SSO]
-      |> Enum.filter(&(&1 in plan.features))
-      |> Enum.map_join(",", & &1.display_name())
-
-    suffix = if(features != "", do: suffix <> "/" <> features, else: suffix)
-
-    "Plausible Enterprise #{suffix}"
+    "Enterprise Plan #{plan.id} Team #{team_identifier_prefix}"
   end
 
   # Internal, like the standard price descriptions
