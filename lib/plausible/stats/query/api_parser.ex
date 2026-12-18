@@ -3,7 +3,7 @@ defmodule Plausible.Stats.Query.ApiParser do
 
   use Plausible
 
-  alias Plausible.Stats.{Filters, Metrics, JSONSchema, QueryError, QueryPeriod}
+  alias Plausible.Stats.{Filters, Metrics, QueryError, QueryPeriod}
 
   @default_include %Plausible.Stats.Query.Include{
     imports: false,
@@ -23,8 +23,7 @@ defmodule Plausible.Stats.Query.ApiParser do
   def default_pagination(), do: @default_pagination
 
   def parse(params, opts \\ []) when is_map(params) do
-    with :ok <- JSONSchema.validate(params),
-         {:ok, input_date_range} <- QueryPeriod.parse_input_date_range(params["date_range"]),
+    with {:ok, input_date_range} <- QueryPeriod.parse_input_date_range(params["date_range"]),
          {:ok, metrics} <- parse_metrics(Map.fetch!(params, "metrics")),
          {:ok, filters} <- Filters.Parser.parse(params["filters"]),
          {:ok, dimensions} <- parse_dimensions(params["dimensions"]),

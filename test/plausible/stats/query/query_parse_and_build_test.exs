@@ -79,32 +79,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
   defp goal_names(goals), do: Enum.map(goals, & &1.display_name) |> Enum.sort()
 
   describe "metrics" do
-    test "public API does not recognize exit_rate metric", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["exit_rate"],
-        "date_range" => "all"
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error =~ "Invalid metric"
-    end
-
-    test "public API does not recognize total_visitors metric", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["total_visitors"],
-        "date_range" => "all"
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error =~ "Invalid metric"
-    end
-
     test "valid metrics passed", %{site: site} do
       params = %{
         "site_id" => site.domain,
@@ -160,36 +134,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                        pagination: %{limit: 10_000, offset: 0}
                      } = query
     end
-
-    test "same metric queried multiple times", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["events", "visitors", "visitors"],
-        "date_range" => "all"
-      }
-
-      assert {:error,
-              %QueryError{
-                code: :failed_schema_validation,
-                message: "#/metrics: Expected items to be unique but they were not."
-              }} =
-               Query.parse_and_build(site, params, now: @now)
-    end
-
-    test "no metrics passed", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => [],
-        "date_range" => "all"
-      }
-
-      assert {:error,
-              %QueryError{
-                code: :failed_schema_validation,
-                message: "#/metrics: Expected a minimum of 1 items but got 0."
-              }} =
-               Query.parse_and_build(site, params, now: @now)
-    end
   end
 
   describe "filters validation" do
@@ -226,116 +170,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                          pagination: %{limit: 10_000, offset: 0}
                        } = query
       end
-
-      test "#{operation} filter with invalid clause", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [
-            [Atom.to_string(unquote(operation)), "event:name", "foo"]
-          ]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error ==
-                 "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:name\", \"foo\"]"
-      end
-    end
-
-    for operation <- [:matches_wildcard, :matches_wildcard_not] do
-      test "#{operation} is not a valid filter operation in public API", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [
-            [Atom.to_string(unquote(operation)), "event:name", ["foo"]]
-          ]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error ==
-                 "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:name\", [\"foo\"]]"
-      end
-    end
-
-    for too_short_filter <- [
-          [],
-          ["and"],
-          ["or"],
-          ["and", []],
-          ["or", []],
-          ["not"],
-          ["is_not"],
-          ["is_not", "event:name"],
-          ["has_done"],
-          ["has_not_done"]
-        ] do
-      test "errors on too short filter #{inspect(too_short_filter)}", %{
-        site: site
-      } do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [
-            unquote(too_short_filter)
-          ]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error == ~s(#/filters/0: Invalid filter #{inspect(unquote(too_short_filter))})
-      end
-    end
-
-    valid_filter = ["is", "event:props:foobar", ["value"]]
-
-    for too_long_filter <- [
-          ["and", [valid_filter], "extra"],
-          ["or", [valid_filter], []],
-          ["not", valid_filter, 1],
-          Enum.concat(valid_filter, [true])
-        ] do
-      test "errors on too long filter #{inspect(too_long_filter)}", %{
-        site: site
-      } do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [
-            unquote(too_long_filter)
-          ]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error == ~s(#/filters/0: Invalid filter #{inspect(unquote(too_long_filter))})
-      end
-    end
-
-    test "filtering by invalid operation", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "filters" => [
-          ["exists?", "event:name", ["foo"]]
-        ]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/filters/0: Invalid filter [\"exists?\", \"event:name\", [\"foo\"]]"
     end
 
     test "filtering by custom properties", %{site: site} do
@@ -424,52 +258,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                          pagination: %{limit: 10_000, offset: 0}
                        } = query
       end
-    end
-
-    test "invalid event filter", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "filters" => [
-          ["is", "event:device", ["foo"]]
-        ]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/filters/0: Invalid filter [\"is\", \"event:device\", [\"foo\"]]"
-    end
-
-    test "invalid visit filter", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "filters" => [
-          ["is", "visit:name", ["foo"]]
-        ]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/filters/0: Invalid filter [\"is\", \"visit:name\", [\"foo\"]]"
-    end
-
-    test "invalid filter", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "filters" => "foobar"
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/filters: Type mismatch. Expected Array but got String."
     end
 
     test "numeric filter is invalid", %{site: site} do
@@ -678,22 +466,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                "Invalid filters. Behavioral filters (has_done, has_not_done) cannot be nested."
     end
 
-    for operator <- ["not", "or", "has_done", "has_not_done"] do
-      test "invalid `#{operator}` clause", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [[unquote(operator), []]]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error == "#/filters/0: Invalid filter [\"#{unquote(operator)}\", []]"
-      end
-    end
-
     test "event:hostname filter", %{site: site} do
       params = %{
         "site_id" => site.domain,
@@ -775,30 +547,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                          include: ^@default_include,
                          pagination: %{limit: 10_000, offset: 0}
                        } = query
-      end
-    end
-
-    for operation <- [:matches, :matches_not] do
-      test "case_sensitive modifier is not valid for #{operation}", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => "all",
-          "filters" => [
-            [
-              Atom.to_string(unquote(operation)),
-              "event:hostname",
-              ["a.plausible.io"],
-              %{"case_sensitive" => false}
-            ]
-          ]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error ==
-                 "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:hostname\", [\"a.plausible.io\"], %{\"case_sensitive\" => false}]"
       end
     end
   end
@@ -970,20 +718,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                      } = query
     end
 
-    test "setting invalid imports value", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "include" => "foobar"
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/include: Type mismatch. Expected Object but got String."
-    end
-
     test "setting include.time_labels without time dimension", %{site: site} do
       params = %{
         "site_id" => site.domain,
@@ -1021,34 +755,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                        include: ^@default_include,
                        pagination: %{limit: 100, offset: 200}
                      } = query
-    end
-
-    test "out of range limit value", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "pagination" => %{"limit" => 100_000}
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/pagination/limit: Expected the value to be <= 10000"
-    end
-
-    test "out of range offset value", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "pagination" => %{"offset" => -5}
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/pagination/offset: Expected the value to be >= 0"
     end
   end
 
@@ -1123,22 +829,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
 
       assert error ==
                "Invalid filters. The goal `Visit /thank-you` is not configured for this site. Find out how to configure goals here: https://plausible.io/docs/stats-api#filtering-by-goals"
-    end
-
-    test "unsupported filter", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "filters" => [
-          ["is_not", "event:goal", ["Signup"]]
-        ]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/filters/0: Invalid filter [\"is_not\", \"event:goal\", [\"Signup\"]]"
     end
 
     test "not top-level filter", %{site: site} do
@@ -1218,21 +908,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
   end
 
   describe "date range validation" do
-    for shortcut <- ["realtime", "30m"] do
-      test "public API does not recognize #{shortcut} date_range", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "metrics" => ["visitors"],
-          "date_range" => unquote(shortcut)
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error =~ "Invalid date range"
-      end
-    end
-
     for {shortcut, expected_date_range} <- [
           {"day", @date_range_today},
           {"7d", @date_range_7d},
@@ -1385,21 +1060,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                      } = query
     end
 
-    for invalid_value <- ["-1d", "foo", ["21415-00", "eee"]] do
-      test "errors on invalid date range value (#{inspect(invalid_value)})", %{site: site} do
-        params = %{
-          "site_id" => site.domain,
-          "date_range" => unquote(invalid_value),
-          "metrics" => ["visitors"]
-        }
-
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
-
-        assert error == "#/date_range: Invalid date range #{inspect(unquote(invalid_value))}"
-      end
-    end
-
     test "999999999mo is invalid date range", %{site: site} do
       params = %{
         "site_id" => site.domain,
@@ -1426,34 +1086,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                Query.parse_and_build(site, params, now: @now)
 
       assert error == "Invalid date_range '[\"2021-02-03T00:00:00\", \"2021-02-03T23:59:59\"]'."
-    end
-
-    test "custom date range is invalid when timestamp timezone is invalid", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "date_range" => ["2021-02-03T00:00:00-25:00", "2021-02-03T23:59:59-25:00"],
-        "metrics" => ["visitors"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error ==
-               "#/date_range: Invalid date range [\"2021-02-03T00:00:00-25:00\", \"2021-02-03T23:59:59-25:00\"]"
-    end
-
-    test "custom date range is invalid when date and timestamp are combined", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "date_range" => ["2021-02-03T00:00:00Z", "2021-02-04"],
-        "metrics" => ["visitors"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error ==
-               "#/date_range: Invalid date range [\"2021-02-03T00:00:00Z\", \"2021-02-04\"]"
     end
 
     test "parses date_range.first into a datetime right after the gap in site.timezone", %{
@@ -1594,20 +1226,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
       end
     end
 
-    test "time:minute dimension fails public schema validation", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "dimensions" => ["time:minute"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/dimensions/0: Invalid dimension \"time:minute\""
-    end
-
     test "custom properties dimension", %{site: site} do
       params = %{
         "site_id" => site.domain,
@@ -1628,62 +1246,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                        include: ^@default_include,
                        pagination: %{limit: 10_000, offset: 0}
                      } = query
-    end
-
-    test "invalid custom property dimension", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "dimensions" => ["event:props:"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/dimensions/0: Invalid dimension \"event:props:\""
-    end
-
-    test "invalid dimension name passed", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "dimensions" => ["visitors"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/dimensions/0: Invalid dimension \"visitors\""
-    end
-
-    test "invalid dimension", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "dimensions" => "foobar"
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/dimensions: Type mismatch. Expected Array but got String."
-    end
-
-    test "dimensions are not unique", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "dimensions" => ["event:name", "event:name"]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/dimensions: Expected items to be unique but they were not."
     end
   end
 
@@ -1731,20 +1293,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
                        include: ^@default_include,
                        pagination: %{limit: 10_000, offset: 0}
                      } = query
-    end
-
-    test "ordering by invalid value", %{site: site} do
-      params = %{
-        "site_id" => site.domain,
-        "metrics" => ["visitors"],
-        "date_range" => "all",
-        "order_by" => [["visssss", "desc"]]
-      }
-
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
-
-      assert error == "#/order_by/0/0: Invalid value in order_by \"visssss\""
     end
 
     test "ordering by not queried metric", %{site: site} do
@@ -2427,21 +1975,6 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         revenue_currencies: %{}
       )
     end
-  end
-
-  @tag :ce_build_only
-  test "revenue metrics are not available on CE", %{site: site} do
-    params = %{
-      "site_id" => site.domain,
-      "metrics" => ["total_revenue", "average_revenue"],
-      "date_range" => "all"
-    }
-
-    assert {:error, %QueryError{message: error}} =
-             Query.parse_and_build(site, params, now: @now)
-
-    assert error ==
-             "#/metrics/0: Invalid metric \"total_revenue\"\n#/metrics/1: Invalid metric \"average_revenue\""
   end
 
   describe "session metrics" do

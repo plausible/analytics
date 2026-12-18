@@ -4,21 +4,20 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
 
   alias Plausible.Auth.Scopes
   alias Plausible.OAuth.ProtectedResources
-  alias Plausible.Teams.Membership
+  alias Plausible.Operation
+  alias Plausible.Operation.{InputSchemaError, ListSites}
+  alias Plausible.Stats.JSONSchema.Utils
 
   @definition %{
-    name: "list_sites",
-    title: "List sites",
-    description:
-      "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
-    inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
+    name: ListSites.name(),
+    title: ListSites.title(),
+    description: ListSites.description(),
+    inputSchema: Utils.to_draft_2020_12(ListSites.input_schema()),
     annotations: %{readOnlyHint: true}
   }
 
   @access_requirements %{
-    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
-    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-    can_be_used_with_locked_team?: true
+    scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read())
   }
 
   @impl true
@@ -28,12 +27,21 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
   def access_requirements, do: @access_requirements
 
   @impl true
-  def call(conn, _arguments) do
-    sites =
-      conn.assigns.current_user
-      |> Plausible.Sites.list_for_team_member(conn.assigns.current_team)
-      |> Enum.map(&Map.take(&1, [:domain, :timezone]))
+  def call(conn, arguments) do
+    context = %Operation.Context{
+      user: conn.assigns.current_user,
+      team: conn.assigns.current_team
+    }
 
-    {:ok, %{sites: sites}}
+    case Operation.run(ListSites, context, arguments) do
+      {:ok, result} ->
+        {:ok, result}
+
+      {:error, :team_not_found} ->
+        {:error, :team_not_found, "You are not a member of this team."}
+
+      {:error, %InputSchemaError{code: code, message: message}} ->
+        {:error, code, message}
+    end
   end
 end

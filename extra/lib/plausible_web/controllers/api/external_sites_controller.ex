@@ -5,6 +5,7 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
 
   import Plausible.Pagination
 
+  alias Plausible.Operation
   alias Plausible.Sites
   alias Plausible.Goal
   alias Plausible.Goals
@@ -23,19 +24,35 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
   plug :check_maximum_limit when action in [:index, :guests_index, :teams_index, :goals_index]
 
   def index(conn, params) do
-    user = conn.assigns.current_user
-    team = conn.assigns.current_team || Teams.get(params["team_id"])
+    context = %Operation.Context{
+      user: conn.assigns.current_user,
+      team: conn.assigns.current_team || Teams.get(params["team_id"])
+    }
 
-    page =
-      user
-      |> Sites.for_user_query(team)
-      |> paginate(params, @pagination_opts)
+    input = params |> Map.take(["after", "before", "limit"]) |> cast_limit()
 
-    json(conn, %{
-      sites: page.entries |> Enum.map(&get_site_response_for_index/1),
-      meta: pagination_meta(page.metadata)
-    })
+    case Operation.run(Operation.ListSites, context, input) do
+      {:ok, result} ->
+        json(conn, result)
+
+      {:error, :team_not_found} ->
+        H.not_found(conn, "Team could not be found")
+
+      {:error, %Operation.InputSchemaError{code: code, message: message}} ->
+        Plausible.OpenTelemetry.add_error_attribute(code)
+        H.bad_request(conn, message)
+    end
   end
+
+  # Query strings only carry strings, but the input schema expects an integer.
+  defp cast_limit(%{"limit" => limit} = input) when is_binary(limit) do
+    case Integer.parse(limit) do
+      {limit, ""} -> %{input | "limit" => limit}
+      _ -> input
+    end
+  end
+
+  defp cast_limit(input), do: input
 
   def guests_index(conn, params) do
     case find_site(conn, [:owner, :admin, :editor, :viewer]) do
@@ -566,10 +583,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:error, {:tracker_script_configuration_invalid, changeset}}
     end
-  end
-
-  defp get_site_response_for_index(site) do
-    site |> Map.take([:domain, :timezone])
   end
 
   defp get_site_response(site) do

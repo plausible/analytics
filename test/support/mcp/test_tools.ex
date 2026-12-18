@@ -6,7 +6,6 @@ defmodule PlausibleWeb.MCP.TestTools do
 
   alias Plausible.Auth.Scopes
   alias Plausible.OAuth.ProtectedResources
-  alias Plausible.Teams.Membership
 
   def definition(name, title, description) do
     %{
@@ -20,9 +19,7 @@ defmodule PlausibleWeb.MCP.TestTools do
 
   def access_requirements do
     %{
-      scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
-      roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-      can_be_used_with_locked_team?: true
+      scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read())
     }
   end
 
