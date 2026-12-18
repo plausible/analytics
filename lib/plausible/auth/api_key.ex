@@ -66,7 +66,7 @@ defmodule Plausible.Auth.ApiKey do
   end
 
   def do_hash(key) do
-    :crypto.hash(:sha256, [secret_key_base(), key])
+    :crypto.hash(:sha256, [hash_secret(), key])
     |> Base.encode16()
     |> String.downcase()
   end
@@ -91,8 +91,8 @@ defmodule Plausible.Auth.ApiKey do
     end
   end
 
-  defp secret_key_base() do
-    Application.get_env(:plausible, PlausibleWeb.Endpoint)
-    |> Keyword.fetch!(:secret_key_base)
+  defp hash_secret() do
+    Application.fetch_env!(:plausible, __MODULE__)
+    |> Keyword.fetch!(:hash_secret)
   end
 end

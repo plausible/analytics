@@ -709,6 +709,28 @@ defmodule Plausible.ConfigTest do
     end
   end
 
+  describe "api key hash secret" do
+    test "defaults to SECRET_KEY_BASE" do
+      config = runtime_config(_env = [{"API_KEY_HASH_SECRET", nil}])
+
+      assert get_in(config, [:plausible, Plausible.Auth.ApiKey, :hash_secret]) ==
+               get_in(config, [:plausible, PlausibleWeb.Endpoint, :secret_key_base])
+    end
+
+    test "can be set" do
+      secret = String.duplicate("a", 32)
+      config = runtime_config(_env = [{"API_KEY_HASH_SECRET", secret}])
+
+      assert get_in(config, [:plausible, Plausible.Auth.ApiKey, :hash_secret]) == secret
+    end
+
+    test "fails if shorter than 32 bytes" do
+      assert_raise RuntimeError, ~r/API_KEY_HASH_SECRET must be at least 32 bytes/, fn ->
+        runtime_config(_env = [{"API_KEY_HASH_SECRET", "short"}])
+      end
+    end
+  end
+
   describe "clickhouse" do
     test "default query timeout and max_execution_time" do
       env = [
