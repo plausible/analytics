@@ -120,9 +120,10 @@ export const MainGraph = ({
   const interval = extractIntervalFromDimensions(data.query.dimensions)
   const isRealtime = data.extraContext.isRealtime
 
+  const firstTimeLabel = data.meta.time_labels[0]
   const annotationsByDatetime = useMemo(
-    () => groupAnnotationsByDatetime(annotations, interval),
-    [annotations, interval]
+    () => groupAnnotationsByDatetime(annotations, interval, firstTimeLabel),
+    [annotations, interval, firstTimeLabel]
   )
 
   useEffect(() => {
