@@ -25,7 +25,15 @@ defmodule PlausibleWeb.SettingsController do
             ]
 
   plug Plausible.Plugs.RestrictUserType,
-       [deny: :sso] when action in [:update_name, :update_email, :update_password]
+       [deny: :sso]
+       when action in [
+              :update_name,
+              :update_email,
+              :update_password,
+              :confirm_email_change,
+              :resend_email_change_code,
+              :cancel_email_change
+            ]
 
   def index(conn, _params) do
     redirect(conn, to: ~p"/settings/preferences")
@@ -387,15 +395,22 @@ defmodule PlausibleWeb.SettingsController do
     user = conn.assigns.current_user
 
     with :ok <- Auth.rate_limit(:email_change_user, user),
-         changes = Auth.User.email_changeset(user, params),
-         {:ok, user} <- Repo.update(changes) do
-      if user.email_verified do
-        handle_email_updated(conn)
-      else
-        Auth.EmailVerification.issue_code(user)
-        redirect(conn, to: ~p"/activate")
+         {:ok, outcome, user} <-
+           Auth.EmailChange.request(user, params["email"], params["password"]) do
+      case outcome do
+        :pending -> redirect(conn, to: ~p"/settings/security")
+        :changed -> handle_email_updated(conn, user.email)
       end
     else
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{params["email"]}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
+
       {:error, %Ecto.Changeset{} = changeset} ->
         render_security(conn, email_changeset: changeset)
 
@@ -427,6 +442,70 @@ defmodule PlausibleWeb.SettingsController do
         )
         |> redirect(to: ~p"/activate")
     end
+  end
+
+  def confirm_email_change(conn, %{"code" => code}) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_ip, conn),
+         :ok <- Auth.rate_limit(:activation_user, user),
+         {:ok, user} <- Auth.EmailChange.confirm(user, code) do
+      handle_email_updated(conn, user.email)
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many attempts. Please wait a few minutes before trying again."
+        )
+
+      {:error, :incorrect} ->
+        render_security(conn, email_change_error: "That code didn't work. Please try again.")
+
+      {:error, :expired} ->
+        render_security(conn,
+          email_change_error: "The code has expired. Please request a new one."
+        )
+
+      {:error, %Ecto.Changeset{errors: [email: _]}} ->
+        render_security(conn, email_change_error: "This email address is already taken.")
+    end
+  end
+
+  def resend_email_change_code(conn, _params) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_request_ip, conn),
+         :ok <- Auth.rate_limit(:activation_request_user, user),
+         :ok <- Auth.EmailChange.resend_code(user) do
+      conn
+      |> put_flash(:success, "We sent a new code to #{user.pending_email}.")
+      |> redirect(to: ~p"/settings/security")
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many code requests. Please wait before requesting another."
+        )
+
+      {:error, :not_pending} ->
+        redirect(conn, to: ~p"/settings/security")
+
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{user.pending_email}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
+    end
+  end
+
+  def cancel_email_change(conn, _params) do
+    user = conn.assigns.current_user
+    Auth.EmailChange.cancel(user)
+
+    conn
+    |> put_flash(:success, "Email change cancelled. Your email is still #{user.email}.")
+    |> redirect(to: ~p"/settings/security")
   end
 
   def update_password(conn, %{"user" => params}) do
@@ -476,6 +555,7 @@ defmodule PlausibleWeb.SettingsController do
       totp_enabled?: Auth.TOTP.enabled?(conn.assigns.current_user),
       user_sessions: user_sessions,
       email_changeset: email_changeset,
+      email_change_error: Keyword.get(opts, :email_change_error),
       password_changeset: password_changeset,
       layout: {PlausibleWeb.LayoutView, :settings},
       connect_live_socket: true
@@ -524,9 +604,9 @@ defmodule PlausibleWeb.SettingsController do
     end
   end
 
-  defp handle_email_updated(conn) do
+  defp handle_email_updated(conn, email) do
     conn
-    |> put_flash(:success, "Email updated")
+    |> put_flash(:success, "Email changed to #{email}")
     |> redirect(to: ~p"/settings/security#update-email")
   end
 end

@@ -1073,31 +1073,40 @@ defmodule PlausibleWeb.SettingsControllerTest do
   describe "POST /security/email" do
     setup [:create_user, :log_in]
 
-    test "updates email and forces reverification", %{conn: conn, user: user} do
+    test "keeps the current email until the code sent to the latest requested address is entered",
+         %{conn: conn, user: user} do
       password = "very-long-very-secret-123"
 
       user
       |> Auth.User.set_password(password)
       |> Repo.update!()
 
-      assert user.email_verified
+      new_email = "new" <> user.email
 
-      conn =
-        post(conn, ~p"/settings/security/email", %{
-          "user" => %{"email" => "new" <> user.email, "password" => password}
-        })
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => "typo" <> user.email, "password" => password}
+      })
 
-      assert redirected_to(conn, 302) == ~p"/activate"
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => new_email, "password" => password}
+      })
 
-      updated_user = Repo.reload!(user)
+      page = security_page(conn)
+      assert page =~ "Signed in as #{user.email}"
+      assert page =~ "Enter the code we sent to #{new_email}."
 
-      assert updated_user.email == "new" <> user.email
-      assert updated_user.previous_email == user.email
-      refute updated_user.email_verified
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}], subject: subject})
+      assert subject =~ code
 
-      assert_delivered_email_matches(%{to: [{_, user_email}], subject: subject})
-      assert user_email == updated_user.email
-      assert subject =~ "is your Plausible email verification code"
+      response =
+        post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Signed in as #{new_email}"
+      refute page =~ "Enter the code we sent to"
     end
 
     test "renders an error on third change attempt (allows 2 per hour)", %{conn: conn, user: user} do
@@ -1266,6 +1275,214 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert_raise RuntimeError, ~r/Previous email is empty for user/, fn ->
         post(conn, ~p"/settings/security/email/cancel")
+      end
+    end
+  end
+
+  describe "pending email change" do
+    setup [:create_user, :log_in]
+
+    setup %{user: user} do
+      new_email = "new" <> user.email
+      user = user |> Ecto.Changeset.change(pending_email: new_email) |> Repo.update!()
+
+      {:ok, user: user, new_email: new_email}
+    end
+
+    test "a code requested on /activate does not replace the change code", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/activate/request-code")
+      assert_no_emails_delivered()
+
+      conn = post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert redirected_to(conn, 302) == ~p"/settings/security#update-email"
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "submitting the change code on /activate keeps it valid", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      assert conn |> post(~p"/activate", %{"code" => code}) |> redirected_to(302) == ~p"/sites"
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "a wrong code shows an error and keeps the change pending", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      wrong_code = Integer.to_string(rem(String.to_integer(code) + 1, 10_000))
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => wrong_code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "That code didn't work. Please try again."
+      assert page =~ "Enter the code we sent to #{new_email}."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "an expired code shows an error and keeps the change pending", %{
+      conn: conn,
+      user: user
+    } do
+      one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
+
+      {:ok, %{code: code}} =
+        Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "The code has expired. Please request a new one."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "resending sends a new code to the pending email", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
+      Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      response = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(response, 302) == ~p"/settings/security"
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "resending works when the email change limit is used up", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      for _ <- 1..2, do: :ok = Auth.rate_limit(:email_change_user, user)
+
+      post(conn, ~p"/settings/security/email-change/resend")
+
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+    end
+
+    test "resending without a pending change sends nothing", %{conn: conn, user: user} do
+      Auth.EmailChange.cancel(user)
+
+      conn = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(conn, 302) == ~p"/settings/security"
+      assert_no_emails_delivered()
+    end
+
+    test "keeps the current email when another account took the new one", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      insert(:user, email: new_email)
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "This email address is already taken."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "too many wrong codes block the correct one", %{conn: conn, user: user} do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      eventually(
+        fn ->
+          page =
+            Enum.reduce(1..11, nil, fn _, _ ->
+              conn
+              |> post(~p"/settings/security/email-change/confirm", %{"code" => "0000"})
+              |> html_response(200)
+            end)
+
+          {page =~ "Too many attempts", nil}
+        end,
+        500
+      )
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "Too many attempts"
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "a cancelled change cannot be confirmed", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      response = post(conn, ~p"/settings/security/email-change/cancel")
+
+      flash = Phoenix.Flash.get(response.assigns.flash, :success)
+      assert flash =~ user.email
+      refute flash =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Change email"
+      refute page =~ "Enter the code we sent to"
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert security_page(conn) =~ "Signed in as #{user.email}"
+    end
+  end
+
+  on_ee do
+    describe "pending email change - SSO user" do
+      setup [:create_user, :create_site, :create_team, :setup_sso, :provision_sso_user, :log_in]
+
+      test "cannot confirm, resend or cancel", %{conn: conn, user: user} do
+        user =
+          user |> Ecto.Changeset.change(pending_email: "new" <> user.email) |> Repo.update!()
+
+        {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+        for {path, params} <- [
+              {~p"/settings/security/email-change/confirm", %{"code" => code}},
+              {~p"/settings/security/email-change/resend", %{}},
+              {~p"/settings/security/email-change/cancel", %{}}
+            ] do
+          assert conn |> post(path, params) |> redirected_to(302) == ~p"/sites"
+        end
+
+        assert security_page(conn) =~ "Signed in as #{user.email}"
       end
     end
   end
@@ -2467,4 +2684,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
   defp parse_link(link),
     do: {LazyHTML.text(link) |> String.trim(), LazyHTML.attribute(link, "href") |> List.first()}
+
+  defp security_page(conn) do
+    conn |> get(~p"/settings/security") |> html_response(200) |> text()
+  end
 end

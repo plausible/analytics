@@ -136,6 +136,30 @@ defmodule Plausible.Auth.User do
     end
   end
 
+  def request_email_change_changeset(user, attrs) do
+    changeset =
+      user
+      |> cast(attrs, [:email, :password])
+      |> validate_required([:email, :password])
+      |> validate_email_changed()
+      |> check_password()
+      |> unsafe_validate_unique(:email, Plausible.Repo)
+
+    changeset
+    |> put_change(:pending_email, get_change(changeset, :email))
+    |> delete_change(:email)
+  end
+
+  def confirm_email_change_changeset(user) do
+    user
+    |> change(email: user.pending_email, previous_email: user.email, pending_email: nil)
+    |> unique_constraint(:email)
+  end
+
+  def cancel_email_change_changeset(user) do
+    change(user, pending_email: nil)
+  end
+
   def changeset(user, attrs \\ %{}) do
     user
     |> cast(attrs, [:email, :name, :email_verified, :theme, :notes])
@@ -272,13 +296,7 @@ defmodule Plausible.Auth.User do
   end
 
   defp set_email_verification_status(user) do
-    on_ee do
-      change(user, email_verified: false)
-    else
-      selfhosted_config = Application.get_env(:plausible, :selfhost)
-      must_verify? = Keyword.fetch!(selfhosted_config, :enable_email_verification)
-      change(user, email_verified: not must_verify?)
-    end
+    change(user, email_verified: not Plausible.Auth.EmailVerification.enabled?())
   end
 end
 

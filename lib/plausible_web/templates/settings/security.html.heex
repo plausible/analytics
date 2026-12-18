@@ -8,6 +8,7 @@
     </:subtitle>
     <.form
       :let={f}
+      :if={is_nil(@current_user.pending_email)}
       id="update_email_form"
       action={~p"/settings/security/email"}
       for={@email_changeset}
@@ -30,6 +31,48 @@
       <.button type="submit" class="self-start">
         Change email
       </.button>
+    </.form>
+
+    <.form
+      :let={f}
+      :if={@current_user.pending_email}
+      action={~p"/settings/security/email-change/confirm"}
+      for={@conn}
+      method="post"
+      class="flex flex-col gap-6"
+    >
+      <.input
+        type="text"
+        name="user[current_email]"
+        value={@current_user.email}
+        label="Current email"
+        width="w-1/2"
+        disabled
+      />
+
+      <div class="w-1/2">
+        <label for={f[:code].id} class="block mb-2 text-sm text-gray-600 dark:text-gray-400">
+          Enter the code we sent to {@current_user.pending_email}.
+        </label>
+        <.otp_input
+          field={f[:code]}
+          length={4}
+          autofocus={@email_change_error && "autofocus"}
+        />
+        <.error :if={@email_change_error}>{@email_change_error}</.error>
+        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+          Didn't receive it?
+          <.styled_link href={~p"/settings/security/email-change/resend"} method="post">
+            Resend code
+          </.styled_link>
+          or
+          <.styled_link href={~p"/settings/security/email-change/cancel"} method="post">
+            cancel the change
+          </.styled_link>
+        </p>
+      </div>
+
+      <.button type="submit" class="self-start">Confirm</.button>
     </.form>
   </.tile>
 
