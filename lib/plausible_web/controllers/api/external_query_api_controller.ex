@@ -65,30 +65,17 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
     end
   end
 
-  # A legacy key's team is the site's, so a failed lookup charges the user.
   defp resolve_site(%CredentialContext{credential_team_id: nil} = credential_context, site_id) do
-    case put_site(credential_context, site_id) do
-      {:ok, credential_context} ->
-        with :ok <-
-               RateLimit.check_burst_and_hourly(
-                 credential_context.credential,
-                 credential_context.team
-               ),
-             do: {:ok, credential_context}
-
-      error ->
-        with :ok <- RateLimit.check_burst(credential_context.credential, nil), do: error
+    with {:ok, credential_context} <- put_site(credential_context, site_id),
+         :ok <- RateLimit.check_hourly(credential_context.credential, credential_context.team) do
+      {:ok, credential_context}
     end
   end
 
   defp resolve_site(credential_context, site_id) do
     with {:ok, credential_context} <-
            CredentialContext.resolve_credential_team(credential_context),
-         :ok <-
-           RateLimit.check_burst_and_hourly(
-             credential_context.credential,
-             credential_context.team
-           ) do
+         :ok <- RateLimit.check_hourly(credential_context.credential, credential_context.team) do
       put_site(credential_context, site_id)
     end
   end
