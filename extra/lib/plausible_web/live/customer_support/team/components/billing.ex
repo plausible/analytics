@@ -6,6 +6,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   import PlausibleWeb.CustomerSupport.Live
 
   alias Plausible.Billing.EnterprisePlan
+  alias Plausible.Billing.PaddleBilling
   alias Plausible.Billing.Plans
   alias Plausible.Teams
   import Ecto.Query, only: [from: 2]
@@ -37,6 +38,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
        plans: plans,
        plan_form: plan_form,
        billing_subscription?: billing_subscriptions?,
+       price_form: price_form(),
        show_plan_form?: false,
        editing_plan: nil,
        cost_estimate: 0
@@ -128,14 +130,11 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
             <.td class="align-top" data-test-id={"plan-entry-#{plan.paddle_plan_id}"}>
               {plan.paddle_plan_id}
               <p :if={@billing_subscription? && plan.billing_product_id}>
-                <i>Product ID: </i>
-
-                {plan.billing_product_id}
+                <code>{plan.billing_product_id}</code>
               </p>
 
               <p :if={@billing_subscription? && plan.billing_price_id}>
-                <i>Price ID: </i>
-                {plan.billing_price_id}
+                <code>{plan.billing_price_id}</code>
               </p>
 
               <br :if={not @billing_subscription?} />
@@ -210,25 +209,43 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
         >
           <div class="flex flex-col gap-6 mt-6">
             <.input
+              :if={@editing_plan || not @billing_subscription?}
               field={f[:paddle_plan_id]}
               label="Paddle Classic Plan ID"
               autocomplete="off"
               readonly={not is_nil(@editing_plan)}
             />
             <.input
-              :if={@billing_subscription?}
+              :if={@editing_plan && @billing_subscription?}
               field={f[:billing_product_id]}
               label="Paddle Billing Product ID"
               autocomplete="off"
-              readonly={not is_nil(@editing_plan)}
+              readonly
             />
             <.input
-              :if={@billing_subscription?}
+              :if={@editing_plan && @billing_subscription?}
               field={f[:billing_price_id]}
               label="Paddle Billing Price ID"
               autocomplete="off"
-              readonly={not is_nil(@editing_plan)}
+              readonly
             />
+            <div
+              :if={@billing_subscription? and paddle_billing_plan?(@editing_plan)}
+              class="flex items-center gap-x-4"
+            >
+              <.input
+                field={@price_form[:amount]}
+                label="Price"
+                autocomplete="off"
+                width="w-[500]"
+              />
+              <.input
+                type="select"
+                options={["EUR", "USD", "GBP"]}
+                field={@price_form[:currency]}
+                label="Currency"
+              />
+            </div>
             <.input
               type="select"
               options={["monthly", "yearly"]}
@@ -327,7 +344,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
       {:noreply, socket}
     else
-      {:noreply, assign(socket, show_plan_form?: true, editing_plan: nil)}
+      {:noreply,
+       assign(socket, show_plan_form?: true, editing_plan: nil, price_form: price_form())}
     end
   end
 
@@ -380,7 +398,14 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
     if plan do
       plan_form = to_form(EnterprisePlan.update_changeset(plan))
-      {:noreply, assign(socket, show_plan_form?: true, editing_plan: plan, plan_form: plan_form)}
+
+      {:noreply,
+       assign(socket,
+         show_plan_form?: true,
+         editing_plan: plan,
+         plan_form: plan_form,
+         price_form: current_price_form(plan, socket.assigns.billing_subscription?)
+       )}
     else
       {:noreply, socket}
     end
@@ -400,7 +425,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     {:noreply, assign(socket, show_plan_form?: false, editing_plan: nil)}
   end
 
-  def handle_event("estimate-cost", %{"enterprise_plan" => params}, socket) do
+  def handle_event("estimate-cost", %{"enterprise_plan" => params} = all_params, socket) do
+    socket = assign(socket, price_form: price_form(all_params["price"]))
     params = update_features_to_list(params)
 
     form = to_form(EnterprisePlan.create_changeset(%EnterprisePlan{}, params))
@@ -421,67 +447,139 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     {:noreply, assign(socket, cost_estimate: cost_estimate, plan_form: form)}
   end
 
-  def handle_event("save-plan", %{"enterprise_plan" => params}, socket) do
+  def handle_event("save-plan", %{"enterprise_plan" => params} = all_params, socket) do
     params = params |> update_features_to_list() |> sanitize_params()
+    socket = assign(socket, price_form: price_form(all_params["price"]))
 
-    changeset =
-      EnterprisePlan.create_changeset(%EnterprisePlan{team_id: socket.assigns.team.id}, params)
-
-    case Plausible.Repo.insert(changeset) do
-      {:ok, _plan} ->
+    case create_plan(socket.assigns, params, all_params["price"]) do
+      {:ok, plan} ->
         success("Plan saved")
         plans = get_plans(socket.assigns.team.id)
 
         {:noreply,
          assign(socket,
            plans: plans,
-           plan_form: to_form(changeset),
+           plan_form: to_form(EnterprisePlan.update_changeset(plan)),
            show_plan_form?: false,
            editing_plan: nil
          )}
 
-      {:error, changeset} ->
-        failure("Error saving plan: #{inspect(changeset.errors)}")
-        {:noreply, assign(socket, plan_form: to_form(changeset))}
+      {:error, error} ->
+        {:noreply, handle_plan_error(socket, "Error saving plan", error)}
     end
   end
 
-  def handle_event("update-plan", %{"enterprise_plan" => params}, socket) do
+  def handle_event("update-plan", %{"enterprise_plan" => params} = all_params, socket) do
     params = params |> update_features_to_list() |> sanitize_params()
-    changeset = EnterprisePlan.update_changeset(socket.assigns.editing_plan, params)
+    socket = assign(socket, price_form: price_form(all_params["price"]))
 
-    case update_plan(changeset, socket.assigns.team) do
-      {:ok, _plan} ->
+    case update_plan(socket.assigns, params, all_params["price"]) do
+      {:ok, plan} ->
         success("Plan updated")
         plans = get_plans(socket.assigns.team.id)
 
         {:noreply,
          assign(socket,
            plans: plans,
-           plan_form: to_form(changeset),
+           plan_form: to_form(EnterprisePlan.update_changeset(plan)),
            show_plan_form?: false,
            editing_plan: nil
          )}
 
-      {:error, changeset} ->
-        failure("Error updating plan: #{inspect(changeset.errors)}")
-        {:noreply, assign(socket, plan_form: to_form(changeset))}
+      {:error, error} ->
+        {:noreply, handle_plan_error(socket, "Error updating plan", error)}
     end
   end
 
   # Helper functions
-  defp update_plan(changeset, team) do
-    Plausible.Repo.transaction(fn ->
-      case Plausible.Repo.update(changeset) do
-        {:ok, plan} ->
-          maybe_sync_team_api_limit(team, plan)
-          plan
+  defp create_plan(%{team: team} = assigns, params, price_params) do
+    if assigns.billing_subscription? do
+      with {:ok, price} <- parse_price(price_params) do
+        PaddleBilling.EnterprisePlans.create(team, params, price)
+      end
+    else
+      %EnterprisePlan{team_id: team.id}
+      |> EnterprisePlan.create_changeset(params)
+      |> Plausible.Repo.insert()
+    end
+  end
 
-        {:error, changeset} ->
-          Plausible.Repo.rollback(changeset)
+  defp paddle_billing_plan?(nil), do: true
+  defp paddle_billing_plan?(plan), do: not is_nil(plan.billing_price_id)
+
+  defp update_plan(%{team: team, editing_plan: plan} = assigns, params, price_params) do
+    Plausible.Repo.transact(fn ->
+      with {:ok, plan} <- do_update_plan(assigns, plan, params, price_params) do
+        maybe_sync_team_api_limit(team, plan)
+        {:ok, plan}
       end
     end)
   end
+
+  defp do_update_plan(assigns, plan, params, price_params) do
+    if assigns.billing_subscription? and paddle_billing_plan?(plan) do
+      with {:ok, price} <- parse_price(price_params) do
+        PaddleBilling.EnterprisePlans.update(plan, params, price)
+      end
+    else
+      plan
+      |> EnterprisePlan.update_changeset(params)
+      |> Plausible.Repo.update()
+    end
+  end
+
+  defp handle_plan_error(socket, message, %Ecto.Changeset{} = changeset) do
+    failure("#{message}: #{inspect(changeset.errors)}")
+    assign(socket, plan_form: to_form(changeset))
+  end
+
+  defp handle_plan_error(socket, _message, :invalid_price) do
+    failure("Price must be a positive amount with at most two decimal places")
+    socket
+  end
+
+  defp handle_plan_error(socket, message, reason) do
+    failure("#{message} in Paddle Billing: #{inspect(reason)}")
+    socket
+  end
+
+  defp price_form(params \\ %{"amount" => "", "currency" => "EUR"}) do
+    to_form(params || %{}, as: :price)
+  end
+
+  defp current_price_form(%EnterprisePlan{billing_price_id: price_id} = plan, true)
+       when is_binary(price_id) do
+    case PaddleBilling.EnterprisePlans.current_price(plan) do
+      {:ok, price} ->
+        price_form(%{
+          "amount" => price |> Money.to_decimal() |> Decimal.to_string(:normal),
+          "currency" => to_string(Money.to_currency_code(price))
+        })
+
+      {:error, reason} ->
+        failure("Couldn't load the price from Paddle Billing: #{inspect(reason)}")
+        price_form()
+    end
+  end
+
+  defp current_price_form(_plan, _billing_subscription?), do: price_form()
+
+  defp parse_price(%{"amount" => amount, "currency" => currency})
+       when currency in ["EUR", "USD", "GBP"] do
+    case Decimal.parse(String.trim(amount)) do
+      {decimal, ""} ->
+        if Decimal.gt?(decimal, 0) and Decimal.scale(decimal) <= 2 do
+          {:ok, Money.new(currency, decimal)}
+        else
+          {:error, :invalid_price}
+        end
+
+      _ ->
+        {:error, :invalid_price}
+    end
+  end
+
+  defp parse_price(_price_params), do: {:error, :invalid_price}
 
   defp maybe_sync_team_api_limit(%{subscription: nil}, _plan), do: :ok
 
