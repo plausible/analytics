@@ -349,6 +349,19 @@ defmodule Plausible.Auth.CredentialContextTest do
              {:error, :insufficient_role}
   end
 
+  test "require_site_role/2 uses a guest's role on the site", %{user: user} do
+    site = new_site()
+    add_guest(site, user: user, role: :viewer)
+
+    {:ok, credential_context} =
+      CredentialContext.resolve_legacy_credential_team_by_site(unbound(user), site.domain)
+
+    assert CredentialContext.require_site_role(credential_context, [:viewer]) == :ok
+
+    assert CredentialContext.require_site_role(credential_context, [:owner, :editor]) ==
+             {:error, :insufficient_role}
+  end
+
   test "require_unlocked_team/1", %{user: user, team: team} do
     {:ok, credential_context} = CredentialContext.resolve_credential_team(bound(user, team))
     assert CredentialContext.require_unlocked_team(credential_context) == :ok

@@ -7,61 +7,54 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
 
   alias Plausible.Auth.CredentialContext
   alias Plausible.Billing.Feature
-  alias Plausible.Stats.{Query, QueryError}
+  alias Plausible.Operation.QueryStats
   alias PlausibleWeb.Api.{AuthErrors, RateLimit}
-
-  @scope "stats:read:*"
-  @site_opts [include_consolidated?: true]
 
   def query(%{assigns: %{credential_context: %CredentialContext{}}} = conn, params) do
     with {:ok, conn} <- resolve(conn, params["site_id"]),
-         {:ok, conn} <- check_limits_and_plan(conn) do
-      run_query(
-        conn,
-        Repo.preload(conn.assigns.credential_context.site, :completed_imports),
-        params
-      )
+         {:ok, conn} <- authorize(conn) do
+      conn.assigns.credential_context
+      |> QueryStats.execute(params, query_opts(conn))
+      |> render_result(conn)
     end
   end
 
   # Requests to the docs are authorized in the router.
   def query(conn, params) do
-    run_query(conn, Repo.preload(conn.assigns.site, :owners), params)
+    conn.assigns.site
+    |> Repo.preload(:owners)
+    |> QueryStats.query(params, query_opts(conn))
+    |> render_result(conn)
   end
 
   def schema(conn, _params) do
-    json(conn, Plausible.Stats.JSONSchema.raw_schema())
+    json(conn, QueryStats.input_schema())
   end
 
-  defp run_query(conn, site, params) do
-    case Query.parse_and_build(site, params,
-           debug_metadata: debug_metadata(conn),
-           now: conn.private[:now]
-         ) do
-      {:ok, query} ->
-        results = Plausible.Stats.query(site, query)
-        json(conn, results)
+  defp query_opts(conn), do: [debug_metadata: debug_metadata(conn), now: conn.private[:now]]
 
-      {:error, %QueryError{code: code, message: message}} ->
-        Plausible.OpenTelemetry.add_error_attribute(code)
+  defp render_result({:ok, results}, conn), do: json(conn, results)
 
-        conn
-        |> put_status(400)
-        |> json(%{error: message})
-    end
+  defp render_result({:error, code, message}, conn) do
+    Plausible.OpenTelemetry.add_error_attribute(code)
+
+    conn
+    |> put_status(400)
+    |> json(%{error: message})
   end
 
   defp resolve(conn, site_id) do
-    with :ok <- CredentialContext.require_scope(conn.assigns.credential_context, @scope),
-         {:ok, credential_context} <- resolve_site(conn.assigns.credential_context, site_id) do
-      Plausible.OpenTelemetry.add_site_attributes(
-        credential_context.site,
-        credential_context.credential
-      )
+    case resolve_site(conn.assigns.credential_context, site_id) do
+      {:ok, credential_context} ->
+        Plausible.OpenTelemetry.add_site_attributes(
+          credential_context.site,
+          credential_context.credential
+        )
 
-      {:ok, assign(conn, :credential_context, credential_context)}
-    else
-      error -> refuse(conn, error)
+        {:ok, assign(conn, :credential_context, credential_context)}
+
+      error ->
+        refuse(conn, error)
     end
   end
 
@@ -100,16 +93,17 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
       CredentialContext.resolve_legacy_credential_team_by_site(
         credential_context,
         site_id,
-        @site_opts
+        QueryStats.site_opts()
       )
 
   defp put_site(credential_context, site_id),
-    do: CredentialContext.put_site(credential_context, site_id, @site_opts)
+    do: CredentialContext.put_site(credential_context, site_id, QueryStats.site_opts())
 
-  defp check_limits_and_plan(conn) do
+  # The Stats API is a plan feature of the REST API only.
+  defp authorize(conn) do
     credential_context = conn.assigns.credential_context
 
-    with :ok <- CredentialContext.require_unlocked_team(credential_context),
+    with :ok <- QueryStats.authorize(credential_context),
          :ok <- CredentialContext.require_feature(credential_context, Feature.StatsAPI) do
       {:ok, conn}
     else
@@ -118,6 +112,9 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
   end
 
   defp refuse(conn, {:error, :team_locked}), do: refuse(conn, {:error, :site_locked})
-  defp refuse(conn, {:error, :not_a_member}), do: refuse(conn, {:error, :site_not_found})
-  defp refuse(conn, error), do: AuthErrors.send_error(conn, @scope, error)
+
+  defp refuse(conn, {:error, reason}) when reason in [:not_a_member, :insufficient_role],
+    do: refuse(conn, {:error, :site_not_found})
+
+  defp refuse(conn, error), do: AuthErrors.send_error(conn, QueryStats.scope(), error)
 end

@@ -5,11 +5,15 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
 
   import Plausible.Pagination
 
+  alias Plausible.Auth.CredentialContext
+  alias Plausible.Billing.Feature
+  alias Plausible.Operation.{LegacyListSites, ListSites}
   alias Plausible.Sites
   alias Plausible.Goal
   alias Plausible.Goals
   alias Plausible.Props
   alias Plausible.Teams
+  alias PlausibleWeb.Api.{AuthErrors, RateLimit}
   alias PlausibleWeb.Api.Helpers, as: H
 
   @default_limit 100
@@ -23,19 +27,73 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
   plug :check_maximum_limit when action in [:index, :guests_index, :teams_index, :goals_index]
 
   def index(conn, params) do
-    user = conn.assigns.current_user
-    team = conn.assigns.current_team || Teams.get(params["team_id"])
+    credential_context = conn.assigns.credential_context
 
-    page =
-      user
-      |> Sites.for_user_query(team)
-      |> paginate(params, @pagination_opts)
+    with {:ok, credential_context} <- resolve_team(credential_context, params["team_id"]),
+         operation = list_sites_operation(credential_context),
+         :ok <- operation.authorize(credential_context),
+         :ok <- require_unlocked_team_with_stats_api(credential_context),
+         {:ok, result} <- operation.execute(credential_context, list_sites_input(params), []) do
+      json(conn, result)
+    else
+      {:error, code, message} when is_binary(message) ->
+        Plausible.OpenTelemetry.add_error_attribute(code)
+        H.bad_request(conn, message)
 
-    json(conn, %{
-      sites: page.entries |> Enum.map(&get_site_response_for_index/1),
-      meta: pagination_meta(page.metadata)
-    })
+      error ->
+        refuse_list_sites(conn, error)
+    end
   end
+
+  defp list_sites_operation(%CredentialContext{team: nil}), do: LegacyListSites
+  defp list_sites_operation(_credential_context), do: ListSites
+
+  # `team_id` is resolved above, and query strings carry `limit` as a string.
+  defp list_sites_input(params) do
+    input = Map.take(params, ["after", "before", "limit"])
+
+    with %{"limit" => limit} when is_binary(limit) <- input,
+         {limit, ""} <- Integer.parse(limit) do
+      %{input | "limit" => limit}
+    else
+      _ -> input
+    end
+  end
+
+  # A legacy key has no team until it resolves, so a failed lookup charges the user.
+  defp resolve_team(%CredentialContext{credential_team_id: nil} = context, team_id) do
+    case CredentialContext.resolve_legacy_credential_team_by_team_id(context, team_id) do
+      {:ok, context} ->
+        with :ok <- RateLimit.check_burst_and_hourly(context.credential, context.team),
+             do: {:ok, context}
+
+      error ->
+        with :ok <- RateLimit.check_burst(context.credential, nil), do: error
+    end
+  end
+
+  defp resolve_team(context, _team_id) do
+    with {:ok, context} <- CredentialContext.resolve_credential_team(context),
+         :ok <- RateLimit.check_burst_and_hourly(context.credential, context.team),
+         do: {:ok, context}
+  end
+
+  # Only the REST API refuses locked teams and checks the Stats API plan feature.
+  defp require_unlocked_team_with_stats_api(%CredentialContext{team: nil}), do: :ok
+
+  defp require_unlocked_team_with_stats_api(credential_context) do
+    with :ok <- CredentialContext.require_unlocked_team(credential_context),
+         do: CredentialContext.require_feature(credential_context, Feature.StatsAPI)
+  end
+
+  defp refuse_list_sites(conn, {:error, :team_locked}),
+    do: refuse_list_sites(conn, {:error, :site_locked})
+
+  defp refuse_list_sites(conn, {:error, reason})
+       when reason in [:not_a_member, :insufficient_role],
+       do: refuse_list_sites(conn, {:error, :invalid_api_key})
+
+  defp refuse_list_sites(conn, error), do: AuthErrors.send_error(conn, ListSites.scope(), error)
 
   def guests_index(conn, params) do
     case find_site(conn, [:owner, :admin, :editor, :viewer]) do
@@ -566,10 +624,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:error, {:tracker_script_configuration_invalid, changeset}}
     end
-  end
-
-  defp get_site_response_for_index(site) do
-    site |> Map.take([:domain, :timezone])
   end
 
   defp get_site_response(site) do

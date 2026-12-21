@@ -26,14 +26,16 @@ defmodule Plausible.Stats.Query.ResultTest do
     end
   end
 
-  test "parse_and_build!/2 raises on schema validation error", %{site: site} do
+  test "parse_and_build!/2 raises on a parse error", %{site: site} do
     assert_raise RuntimeError,
-                 ~s/Failed to build query: "#: Required properties metrics, date_range were not present."/,
+                 ~s/Failed to build query: "Invalid date_range \\"999999999mo\\""/,
                  fn ->
                    Query.parse_and_build!(
                      site,
                      %{
-                       "site_id" => site.domain
+                       "site_id" => site.domain,
+                       "metrics" => ["visitors"],
+                       "date_range" => "999999999mo"
                      }
                    )
                  end

@@ -265,44 +265,32 @@ defmodule Plausible.Sites do
     )
   end
 
-  @spec for_user_query(Auth.User.t(), Teams.Team.t() | nil) :: Ecto.Query.t()
-  def for_user_query(user, team \\ nil) do
-    query =
-      from(s in Site.regular(),
-        as: :site,
-        inner_join: t in assoc(s, :team),
-        as: :team,
-        inner_join: tm in assoc(t, :team_memberships),
-        as: :team_memberships,
-        left_join: gm in assoc(tm, :guest_memberships),
-        as: :guest_memberships,
-        where: tm.user_id == ^user.id,
-        order_by: [desc: s.id]
-      )
-
-    if team do
-      where(
-        query,
-        [team_memberships: tm, guest_memberships: gm, site: s],
-        tm.role != :guest and tm.team_id == ^team.id
-      )
-    else
-      where(
-        query,
-        [team_memberships: tm, guest_memberships: gm, site: s],
-        tm.role != :guest or gm.site_id == s.id
-      )
-    end
+  @doc """
+  The team's regular sites, newest first.
+  """
+  @spec for_team_query(Teams.Team.t()) :: Ecto.Query.t()
+  def for_team_query(team) do
+    from(s in Site.regular(), where: s.team_id == ^team.id, order_by: [desc: s.id])
   end
 
   @doc """
-  Lists the sites of `team` that `user` can access as a member of it.
+  The user's regular sites in all teams, newest first. Only sites where their
+  team role, or for a guest their guest role, is one of `roles`.
   """
-  @spec list_for_team_member(Auth.User.t(), Teams.Team.t()) :: [Site.t()]
-  def list_for_team_member(user, team) do
-    user
-    |> for_user_query(team)
-    |> Repo.all()
+  @spec for_user_query(Auth.User.t(), [Teams.Membership.role()]) :: Ecto.Query.t()
+  def for_user_query(user, roles) do
+    guest_roles = Enum.filter(roles, &(&1 in Ecto.Enum.values(Teams.GuestMembership, :role)))
+
+    from(s in Site.regular(),
+      inner_join: tm in Teams.Membership,
+      on: tm.team_id == s.team_id and tm.user_id == ^user.id,
+      left_join: gm in assoc(tm, :guest_memberships),
+      on: gm.site_id == s.id,
+      where:
+        (tm.role != :guest and tm.role in ^roles) or
+          (tm.role == :guest and gm.role in ^guest_roles),
+      order_by: [desc: s.id]
+    )
   end
 
   @doc """

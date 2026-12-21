@@ -2,6 +2,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
   use Plausible.DataCase
   import Plausible.AssertMatches
 
+  alias Plausible.Operation.QueryStats
   alias Plausible.Stats.{Query, DateTimeRange, Filters, QueryError}
 
   @now DateTime.new!(~D[2021-05-05], ~T[12:30:00], "Etc/UTC")
@@ -86,8 +87,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "date_range" => "all"
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error =~ "Invalid metric"
     end
@@ -99,8 +99,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "date_range" => "all"
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error =~ "Invalid metric"
     end
@@ -168,12 +167,9 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "date_range" => "all"
       }
 
-      assert {:error,
-              %QueryError{
-                code: :failed_schema_validation,
-                message: "#/metrics: Expected items to be unique but they were not."
-              }} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation,
+              "#/metrics: Expected items to be unique but they were not."} =
+               QueryStats.validate_input(params)
     end
 
     test "no metrics passed", %{site: site} do
@@ -183,12 +179,9 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "date_range" => "all"
       }
 
-      assert {:error,
-              %QueryError{
-                code: :failed_schema_validation,
-                message: "#/metrics: Expected a minimum of 1 items but got 0."
-              }} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation,
+              "#/metrics: Expected a minimum of 1 items but got 0."} =
+               QueryStats.validate_input(params)
     end
   end
 
@@ -237,8 +230,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           ]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error ==
                  "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:name\", \"foo\"]"
@@ -256,8 +248,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           ]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error ==
                  "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:name\", [\"foo\"]]"
@@ -288,8 +279,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           ]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error == ~s(#/filters/0: Invalid filter #{inspect(unquote(too_short_filter))})
       end
@@ -315,8 +305,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           ]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error == ~s(#/filters/0: Invalid filter #{inspect(unquote(too_long_filter))})
       end
@@ -332,8 +321,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         ]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/filters/0: Invalid filter [\"exists?\", \"event:name\", [\"foo\"]]"
     end
@@ -436,8 +424,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         ]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/filters/0: Invalid filter [\"is\", \"event:device\", [\"foo\"]]"
     end
@@ -452,8 +439,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         ]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/filters/0: Invalid filter [\"is\", \"visit:name\", [\"foo\"]]"
     end
@@ -466,8 +452,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "filters" => "foobar"
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/filters: Type mismatch. Expected Array but got String."
     end
@@ -687,8 +672,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           "filters" => [[unquote(operator), []]]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error == "#/filters/0: Invalid filter [\"#{unquote(operator)}\", []]"
       end
@@ -794,8 +778,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           ]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error ==
                  "#/filters/0: Invalid filter [\"#{unquote(operation)}\", \"event:hostname\", [\"a.plausible.io\"], %{\"case_sensitive\" => false}]"
@@ -978,8 +961,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "include" => "foobar"
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/include: Type mismatch. Expected Object but got String."
     end
@@ -1031,8 +1013,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "pagination" => %{"limit" => 100_000}
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/pagination/limit: Expected the value to be <= 10000"
     end
@@ -1045,8 +1026,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "pagination" => %{"offset" => -5}
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/pagination/offset: Expected the value to be >= 0"
     end
@@ -1135,8 +1115,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         ]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/filters/0: Invalid filter [\"is_not\", \"event:goal\", [\"Signup\"]]"
     end
@@ -1226,8 +1205,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           "date_range" => unquote(shortcut)
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error =~ "Invalid date range"
       end
@@ -1393,8 +1371,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
           "metrics" => ["visitors"]
         }
 
-        assert {:error, %QueryError{message: error}} =
-                 Query.parse_and_build(site, params, now: @now)
+        assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
         assert error == "#/date_range: Invalid date range #{inspect(unquote(invalid_value))}"
       end
@@ -1435,8 +1412,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "metrics" => ["visitors"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error ==
                "#/date_range: Invalid date range [\"2021-02-03T00:00:00-25:00\", \"2021-02-03T23:59:59-25:00\"]"
@@ -1449,8 +1425,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "metrics" => ["visitors"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error ==
                "#/date_range: Invalid date range [\"2021-02-03T00:00:00Z\", \"2021-02-04\"]"
@@ -1602,8 +1577,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "dimensions" => ["time:minute"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/dimensions/0: Invalid dimension \"time:minute\""
     end
@@ -1638,8 +1612,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "dimensions" => ["event:props:"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/dimensions/0: Invalid dimension \"event:props:\""
     end
@@ -1652,8 +1625,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "dimensions" => ["visitors"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/dimensions/0: Invalid dimension \"visitors\""
     end
@@ -1666,8 +1638,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "dimensions" => "foobar"
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/dimensions: Type mismatch. Expected Array but got String."
     end
@@ -1680,8 +1651,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "dimensions" => ["event:name", "event:name"]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/dimensions: Expected items to be unique but they were not."
     end
@@ -1741,8 +1711,7 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
         "order_by" => [["visssss", "desc"]]
       }
 
-      assert {:error, %QueryError{message: error}} =
-               Query.parse_and_build(site, params, now: @now)
+      assert {:error, :failed_schema_validation, error} = QueryStats.validate_input(params)
 
       assert error == "#/order_by/0/0: Invalid value in order_by \"visssss\""
     end

@@ -4,11 +4,11 @@ defmodule PlausibleWeb.MCP.Tool do
   list of all tools.
 
   `definition/0` is the tool definition from the MCP spec, as `tools/list`
-  serves it. `access_requirements/0` holds what the caller needs to use the
-  tool. `PlausibleWeb.MCP.Tools` checks it before it calls `call/2`.
+  serves it. `PlausibleWeb.MCP.Tools` authorizes `operation/0`, a
+  `Plausible.Operation`, before it calls `call/2`.
 
-  A tool with `site_scoped?: true` takes a `site_id` argument. It runs only
-  when the caller's team has that site, with the site in `conn.assigns.credential_context.site`.
+  When the operation takes a site and the caller's team has the one in the
+  `site_id` argument, it is in `conn.assigns.credential_context.site`.
   """
 
   @callback definition() :: %{
@@ -21,13 +21,8 @@ defmodule PlausibleWeb.MCP.Tool do
                 | %{required(:destructiveHint) => true, optional(atom()) => term()}
             }
 
-  @callback access_requirements() :: %{
-              required(:scope) => String.t(),
-              required(:roles) => [atom()],
-              optional(:can_be_used_with_locked_team?) => boolean(),
-              optional(:site_scoped?) => boolean()
-            }
+  @callback operation() :: module()
 
-  @callback call(Plug.Conn.t(), arguments :: map() | nil) ::
+  @callback call(Plug.Conn.t(), arguments :: map()) ::
               {:ok, term()} | {:error, atom(), String.t()}
 end

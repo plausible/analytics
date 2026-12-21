@@ -329,31 +329,40 @@ defmodule Plausible.SitesTest do
     end
   end
 
-  describe "list_for_team_member/2" do
-    test "lists the team's sites, newest first" do
+  describe "for_team_query/1" do
+    test "lists the team's regular sites, newest first" do
       user = new_user()
       older = new_site(owner: user)
       newer = new_site(owner: user)
+      new_site(owner: user, consolidated: true)
+      new_site()
 
-      assert [%{id: newer_id}, %{id: older_id}] =
-               Sites.list_for_team_member(user, team_of(user))
-
-      assert {newer_id, older_id} == {newer.id, older.id}
+      ids = team_of(user) |> Sites.for_team_query() |> Repo.all() |> Enum.map(& &1.id)
+      assert ids == [newer.id, older.id]
     end
+  end
 
-    test "leaves out the user's sites in other teams and sites they are a guest of" do
+  describe "for_user_query/2" do
+    test "lists sites in all teams by the team role or, for a guest, the guest role" do
       user = new_user()
       own = new_site(owner: user)
 
-      {:ok, other_team} = new_user() |> Plausible.Teams.get_or_create()
-      add_member(other_team, user: user, role: :viewer)
-      new_site(team: other_team)
+      viewer_site = new_site()
+      add_member(viewer_site.team, user: user, role: :viewer)
 
       guest_site = new_site()
-      add_guest(guest_site, user: user, role: :viewer)
+      add_guest(guest_site, user: user, role: :editor)
+      new_site(team: guest_site.team)
 
-      assert [%{id: id}] = Sites.list_for_team_member(user, team_of(user))
-      assert id == own.id
+      ids = fn roles ->
+        user |> Sites.for_user_query(roles) |> Repo.all() |> Enum.map(& &1.id)
+      end
+
+      assert ids.([:owner, :admin, :editor, :billing, :viewer]) ==
+               [guest_site.id, viewer_site.id, own.id]
+
+      assert ids.([:viewer]) == [viewer_site.id]
+      assert ids.([:owner, :editor]) == [guest_site.id, own.id]
     end
   end
 

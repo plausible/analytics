@@ -125,6 +125,14 @@ defmodule Plausible.Auth.CredentialContext do
     if role in roles, do: :ok, else: {:error, :insufficient_role}
   end
 
+  @doc """
+  For a guest, checks their guest role on the site.
+  """
+  @spec require_site_role(t(), [Teams.Membership.role()]) :: :ok | {:error, :insufficient_role}
+  def require_site_role(%__MODULE__{site_role: role}, roles) do
+    if role in roles, do: :ok, else: {:error, :insufficient_role}
+  end
+
   @spec require_unlocked_team(t()) :: :ok | {:error, :team_locked}
   def require_unlocked_team(%__MODULE__{team: team}) do
     if Teams.locked?(team), do: {:error, :team_locked}, else: :ok
