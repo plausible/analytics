@@ -136,9 +136,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
               </p>
 
               <p :if={@billing_subscription? && plan.billing_price_id}>
-                <.styled_link new_tab={true} href={paddle_price_url(plan)}>
-                  <code>{plan.billing_price_id}</code>
-                </.styled_link>
+                <code>{plan.billing_price_id}</code>
               </p>
 
               <br :if={not @billing_subscription?} />
@@ -537,10 +535,6 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   # Helper functions
   defp paddle_product_url(plan) do
     PaddleBilling.Api.vendors_domain() <> "/products-v2/" <> plan.billing_product_id
-  end
-
-  defp paddle_price_url(plan) do
-    paddle_product_url(plan) <> "/prices/" <> plan.billing_price_id
   end
 
   defp create_plan(%{team: team} = assigns, params, price_params) do

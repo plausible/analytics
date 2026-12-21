@@ -1331,7 +1331,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ) == "5000000"
       end
 
-      test "Billing plan product and price ID link to Paddle", %{conn: conn, user: user} do
+      test "Billing plan product ID links to Paddle", %{conn: conn, user: user} do
         team = team_of(user)
         FunWithFlags.enable(:billing_subscriptions, for_actor: team)
 
@@ -1345,7 +1345,6 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         html = render(lv)
 
         assert html =~ "https://sandbox-vendors.paddle.com/products-v2/pro_123\""
-        assert html =~ "https://sandbox-vendors.paddle.com/products-v2/pro_123/prices/pri_456\""
       end
 
       test "Billing plan product and price ID are shown in the list", %{conn: conn, user: user} do
