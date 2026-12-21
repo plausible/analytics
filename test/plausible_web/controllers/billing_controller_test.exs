@@ -251,6 +251,7 @@ defmodule PlausibleWeb.BillingControllerTest do
     setup %{user: user} do
       {:ok, team} = Plausible.Teams.get_or_create(user)
       FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+      stub_billing_price("pri_ent", "199900", "EUR")
       {:ok, team: team}
     end
 
@@ -271,6 +272,27 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert checkout["items"] == [%{"priceId" => "pri_ent", "quantity" => 1}]
       assert checkout["customer"] == %{"email" => user.email}
       assert checkout["customData"] == %{"team_id" => team.id, "user_id" => user.id}
+      assert text(doc) =~ "€1,999"
+    end
+
+    test "sells an enterprise plan created in Paddle Billing", %{conn: conn, user: user} do
+      subscribe_to_enterprise_plan(user,
+        paddle_plan_id: nil,
+        billing_product_id: "pro_ent",
+        billing_price_id: "pri_ent",
+        billing_interval: :yearly,
+        subscription?: false
+      )
+
+      doc =
+        conn
+        |> get(~p"/billing/upgrade-to-enterprise-plan")
+        |> html_response(200)
+
+      checkout = get_paddle_checkout_params(find(doc, "#paddle-button"))
+
+      assert checkout["items"] == [%{"priceId" => "pri_ent", "quantity" => 1}]
+      assert text(doc) =~ "€1,999"
     end
 
     @tag :skip_extra_billing_run
@@ -292,6 +314,11 @@ defmodule PlausibleWeb.BillingControllerTest do
 
   describe "GET /upgrade-to-enterprise-plan (active subscription, new enterprise plan configured)" do
     setup [:create_user, :log_in, :subscribe_enterprise, :configure_enterprise_plan]
+
+    setup do
+      stub_billing_price("pri_123", "12300", "EUR")
+      :ok
+    end
 
     test "displays basic page content", %{conn: conn} do
       doc =
@@ -394,6 +421,48 @@ defmodule PlausibleWeb.BillingControllerTest do
       assert html =~ ~s[/billing/change-plan/#{@v4_business_plan}]
     end
 
+    test "previews a change to an enterprise plan created in Paddle Billing", %{
+      conn: conn,
+      user: user
+    } do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
+      team = team_of(user)
+      subscription = subscription_of(team)
+
+      insert(:enterprise_plan,
+        team: team,
+        paddle_plan_id: nil,
+        billing_product_id: "pro_ent",
+        billing_price_id: "pri_ent"
+      )
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, params ->
+        assert json_map(params)["items"] == [%{"price_id" => "pri_ent", "quantity" => 1}]
+
+        {:ok,
+         paddle_response(
+           subscription
+           |> paddle_subscription("pri_ent")
+           |> Map.merge(%{
+             "update_summary" => %{
+               "result" => %{"action" => "charge", "amount" => "499", "currency_code" => "EUR"}
+             },
+             "recurring_transaction_details" => %{
+               "totals" => %{"grand_total" => "1397", "currency_code" => "EUR"}
+             }
+           })
+         )}
+      end)
+
+      html =
+        conn
+        |> get(~p"/billing/change-plan/preview/pro_ent")
+        |> html_response(200)
+
+      assert html =~ "€4.99"
+      assert html =~ ~s[/billing/change-plan/pro_ent]
+    end
+
     test "shows a Billing credit as a negative amount due now", %{conn: conn, user: user} do
       subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
       subscription = user |> team_of() |> subscription_of()
@@ -492,6 +561,11 @@ defmodule PlausibleWeb.BillingControllerTest do
 
   describe "GET /upgrade-to-enterprise-plan (deleted enterprise subscription)" do
     setup [:create_user, :log_in, :configure_enterprise_plan]
+
+    setup do
+      stub_billing_price("pri_123", "12300", "EUR")
+      :ok
+    end
 
     setup context do
       subscribe_enterprise(context,
@@ -840,6 +914,24 @@ defmodule PlausibleWeb.BillingControllerTest do
       headers: [{"content-type", "application/json"}],
       body: %{"data" => data}
     }
+  end
+
+  defp stub_billing_price(price_id, amount, currency) do
+    stub(Plausible.HTTPClient.Mock, :get, fn url, _headers ->
+      assert url == "https://sandbox-api.paddle.com/prices/" <> price_id
+
+      {:ok,
+       %Finch.Response{
+         status: 200,
+         headers: [{"content-type", "application/json"}],
+         body: %{
+           "data" => %{
+             "id" => price_id,
+             "unit_price" => %{"amount" => amount, "currency_code" => currency}
+           }
+         }
+       }}
+    end)
   end
 
   defp configure_enterprise_plan(%{user: user}, attrs \\ []) do

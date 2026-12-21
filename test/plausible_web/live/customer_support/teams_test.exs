@@ -752,14 +752,46 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                )
       end
 
-      test "renders custom plan form with Billing fields", %{conn: conn, user: user} do
+      test "renders custom plan form without plan IDs for Billing", %{conn: conn, user: user} do
         team = team_of(user)
         FunWithFlags.enable(:billing_subscriptions, for_actor: team)
         lv = open_custom_plan(conn, team)
         html = render(lv)
 
-        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_product_id]"]|)
-        assert element_exists?(html, ~s|input[name="enterprise_plan[billing_price_id]"]|)
+        refute element_exists?(html, ~s|input[name="enterprise_plan[paddle_plan_id]"]|)
+        refute element_exists?(html, ~s|input[name="enterprise_plan[billing_product_id]"]|)
+        refute element_exists?(html, ~s|input[name="enterprise_plan[billing_price_id]"]|)
+        assert element_exists?(html, ~s|input[name="price[amount]"]|)
+      end
+
+      @tag :skip_extra_billing_run
+      test "blocks plan changes until the Classic subscription is in Paddle Billing", %{
+        conn: conn,
+        user: user
+      } do
+        user |> subscribe_to_enterprise_plan()
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        {:ok, _lv, html} = live(conn, open_team(team.id, tab: :billing))
+
+        assert text(html) =~ "Subscription not in Paddle Billing yet"
+        refute element_exists?(html, "button#new-custom-plan")
+        refute element_exists?(html, ~s|button[phx-click="edit-plan"]|)
+      end
+
+      test "explains what happens to a new plan after saving", %{conn: conn, user: user} do
+        team = team_of(user)
+
+        html = conn |> open_custom_plan(team) |> render() |> text()
+        assert html =~ "Paddle Classic plan"
+        assert html =~ "Nothing is sent to Paddle"
+
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        html = conn |> open_custom_plan(team) |> render() |> text()
+        assert html =~ "Paddle Billing plan"
+        assert html =~ "Saving creates a product and a price in Paddle Billing"
       end
 
       test "estimates the price", %{conn: conn, user: user} do
@@ -851,7 +883,37 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
       end
 
-      test "saves custom plan with Billing fields filled", %{conn: conn, user: user} do
+      test "creates the product and the price in Paddle Billing",
+           %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        stub_paddle_billing(self())
+        lv = open_custom_plan(conn, team)
+
+        lv
+        |> element(~s|form#save-plan|)
+        |> render_change(%{
+          "enterprise_plan" => billing_plan_params(),
+          "price" => %{"amount" => "1088.50", "currency" => "USD"}
+        })
+
+        lv |> element("form#save-plan") |> render_submit()
+        assert text(render(lv)) =~ "Plan saved"
+
+        assert [
+                 %Plausible.Billing.EnterprisePlan{
+                   paddle_plan_id: nil,
+                   billing_product_id: "pro_new",
+                   billing_price_id: "pri_new",
+                   site_limit: 1000
+                 }
+               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+
+        assert_received {:post, "https://sandbox-api.paddle.com/prices",
+                         %{unit_price: %{amount: "108850", currency_code: :USD}}}
+      end
+
+      test "doesn't save the plan when the price is invalid", %{conn: conn, user: user} do
         team = team_of(user)
         FunWithFlags.enable(:billing_subscriptions, for_actor: team)
         lv = open_custom_plan(conn, team)
@@ -859,122 +921,54 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         lv
         |> element(~s|form#save-plan|)
         |> render_change(%{
-          "enterprise_plan" => %{
-            "paddle_plan_id" => "1111",
-            "billing_product_id" => "pro_123",
-            "billing_price_id" => "pri_456",
-            "billing_interval" => "yearly",
-            "monthly_pageview_limit" => "20000000",
-            "site_limit" => "1000",
-            "team_member_limit" => "30",
-            "hourly_api_request_limit" => "1000",
-            "features[]" => %{
-              "stats_api" => "false",
-              "outbound_links" => "false",
-              "form_submissions" => "false",
-              "file_downloads" => "false",
-              "funnels" => "false",
-              "props" => "false",
-              "shared_segments" => "false",
-              "revenue_goals" => "false",
-              "site_segments" => "false",
-              "site_annotations" => "false",
-              "shared_links" => "true",
-              "sites_api" => "true",
-              "sso" => "false",
-              "consolidated_view" => "true"
-            }
-          }
+          "enterprise_plan" => billing_plan_params(),
+          "price" => %{"amount" => "10.555", "currency" => "USD"}
         })
 
         lv |> element("form#save-plan") |> render_submit()
-        html = render(lv)
-        assert text(html) =~ "Plan saved"
 
-        team_id = team_of(user).id
-
-        assert [
-                 %Plausible.Billing.EnterprisePlan{
-                   billing_interval: :yearly,
-                   features: [
-                     Plausible.Billing.Feature.ConsolidatedView,
-                     Plausible.Billing.Feature.SharedLinks,
-                     Plausible.Billing.Feature.SitesAPI
-                   ],
-                   hourly_api_request_limit: 1000,
-                   monthly_pageview_limit: 20_000_000,
-                   paddle_plan_id: "1111",
-                   billing_product_id: "pro_123",
-                   billing_price_id: "pri_456",
-                   site_limit: 1000,
-                   team_id: ^team_id,
-                   team_member_limit: 30
-                 }
-               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+        assert text(render(lv)) =~ "Price must be a positive amount"
+        assert Plausible.Repo.all(Plausible.Billing.EnterprisePlan) == []
       end
 
-      test "saves custom plan with Billing fields filled and Paddle Plan ID empty", %{
+      test "replaces the Paddle Billing price when the price of a plan changes", %{
         conn: conn,
         user: user
       } do
         team = team_of(user)
         FunWithFlags.enable(:billing_subscriptions, for_actor: team)
-        lv = open_custom_plan(conn, team)
+        stub_paddle_billing(self())
+
+        plan =
+          insert(:enterprise_plan,
+            team: team,
+            paddle_plan_id: nil,
+            billing_interval: :yearly,
+            billing_product_id: "pro_1",
+            billing_price_id: "pri_1"
+          )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+
+        html =
+          lv
+          |> element(~s|button[phx-click="edit-plan"][phx-value-id="#{plan.id}"]|)
+          |> render_click()
+
+        assert html =~ "1088.00"
 
         lv
-        |> element(~s|form#save-plan|)
-        |> render_change(%{
-          "enterprise_plan" => %{
-            "billing_product_id" => "pro_123",
-            "billing_price_id" => "pri_456",
-            "billing_interval" => "yearly",
-            "monthly_pageview_limit" => "20000000",
-            "site_limit" => "1000",
-            "team_member_limit" => "30",
-            "hourly_api_request_limit" => "1000",
-            "features[]" => %{
-              "stats_api" => "false",
-              "outbound_links" => "false",
-              "form_submissions" => "false",
-              "file_downloads" => "false",
-              "funnels" => "false",
-              "props" => "false",
-              "shared_segments" => "false",
-              "revenue_goals" => "false",
-              "site_segments" => "false",
-              "site_annotations" => "false",
-              "shared_links" => "true",
-              "sites_api" => "true",
-              "sso" => "false",
-              "consolidated_view" => "true"
-            }
-          }
-        })
+        |> element("form#save-plan")
+        |> render_submit(%{"price" => %{"amount" => "999", "currency" => "EUR"}})
 
-        lv |> element("form#save-plan") |> render_submit()
-        html = render(lv)
-        assert text(html) =~ "Plan saved"
+        assert text(render(lv)) =~ "Plan updated"
+        assert Plausible.Repo.reload!(plan).billing_price_id == "pri_new"
 
-        team_id = team_of(user).id
+        assert_received {:post, "https://sandbox-api.paddle.com/prices",
+                         %{product_id: "pro_1", unit_price: %{amount: "99900"}}}
 
-        assert [
-                 %Plausible.Billing.EnterprisePlan{
-                   billing_interval: :yearly,
-                   features: [
-                     Plausible.Billing.Feature.ConsolidatedView,
-                     Plausible.Billing.Feature.SharedLinks,
-                     Plausible.Billing.Feature.SitesAPI
-                   ],
-                   hourly_api_request_limit: 1000,
-                   monthly_pageview_limit: 20_000_000,
-                   paddle_plan_id: nil,
-                   billing_product_id: "pro_123",
-                   billing_price_id: "pri_456",
-                   site_limit: 1000,
-                   team_id: ^team_id,
-                   team_member_limit: 30
-                 }
-               ] = Plausible.Repo.all(Plausible.Billing.EnterprisePlan)
+        assert_received {:patch, "https://sandbox-api.paddle.com/prices/pri_1",
+                         %{status: "archived"}}
       end
 
       test "handles unlimited team members", %{conn: conn, user: user} do
@@ -1353,6 +1347,22 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
                ) == "5000000"
       end
 
+      test "Billing plan product ID links to Paddle", %{conn: conn, user: user} do
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        insert(:enterprise_plan,
+          team: team,
+          billing_product_id: "pro_123",
+          billing_price_id: "pri_456"
+        )
+
+        {:ok, lv, _html} = live(conn, open_team(team.id, tab: :billing))
+        html = render(lv)
+
+        assert html =~ "https://sandbox-vendors.paddle.com/products-v2/pro_123\""
+      end
+
       test "Billing plan product and price ID are shown in the list", %{conn: conn, user: user} do
         team = team_of(user)
         FunWithFlags.enable(:billing_subscriptions, for_actor: team)
@@ -1542,6 +1552,52 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
 
         assert text(render(lv)) =~ "Only the latest enterprise plan can get a manual subscription"
         refute Plausible.Repo.get_by(Plausible.Billing.Subscription, team_id: team.id)
+      end
+
+      defp billing_plan_params() do
+        %{
+          "billing_interval" => "yearly",
+          "monthly_pageview_limit" => "20000000",
+          "site_limit" => "1000",
+          "team_member_limit" => "30",
+          "hourly_api_request_limit" => "1000",
+          "features[]" => %{"stats_api" => "true"}
+        }
+      end
+
+      defp stub_paddle_billing(test_pid) do
+        Mox.stub(Plausible.HTTPClient.Mock, :post, fn url, _headers, params ->
+          send(test_pid, {:post, url, params})
+
+          id =
+            if url == "https://sandbox-api.paddle.com/products", do: "pro_new", else: "pri_new"
+
+          {:ok, paddle_response(%{"id" => id}, 201)}
+        end)
+
+        Mox.stub(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+          send(test_pid, {:patch, url, params})
+          {:ok, paddle_response(%{"id" => url |> String.split("/") |> List.last()})}
+        end)
+
+        Mox.stub(Plausible.HTTPClient.Mock, :get, fn "https://sandbox-api.paddle.com/prices/" <>
+                                                       id,
+                                                     _headers ->
+          {:ok,
+           paddle_response(%{
+             "id" => id,
+             "unit_price" => %{"amount" => "108800", "currency_code" => "EUR"},
+             "billing_cycle" => %{"interval" => "year", "frequency" => 1}
+           })}
+        end)
+      end
+
+      defp paddle_response(data, status \\ 200) do
+        %Finch.Response{
+          status: status,
+          headers: [{"content-type", "application/json"}],
+          body: %{"data" => data}
+        }
       end
 
       defp open_custom_plan(conn, team) do

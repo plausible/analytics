@@ -56,6 +56,35 @@ defmodule Plausible.Billing.EnterprisePlan do
   end
 
   @doc """
+  Builds a plan whose Paddle Billing product and price are created after the
+  plan is inserted, because the price description includes the plan ID. The IDs
+  must be set with `billing_ids_changeset/3` in the same transaction.
+  """
+  def billing_draft_changeset(model, attrs \\ %{}) do
+    model
+    |> cast(attrs, @required_fields ++ [:paddle_plan_id])
+    |> validate_limits()
+  end
+
+  @doc """
+  Sets the plan's Paddle Billing product and price.
+  """
+  def billing_ids_changeset(plan, product_id, price_id) do
+    plan
+    |> change(billing_product_id: product_id, billing_price_id: price_id)
+    |> validate()
+  end
+
+  @doc """
+  Returns the ID that the checkout and the plan change use for the plan.
+  A plan created in Paddle Billing has no Paddle Classic plan ID.
+  """
+  def checkout_plan_id(%__MODULE__{paddle_plan_id: nil, billing_product_id: product_id}),
+    do: product_id
+
+  def checkout_plan_id(%__MODULE__{paddle_plan_id: plan_id}), do: plan_id
+
+  @doc """
   Marks the plan as manually subscribed to, see
   `Plausible.Billing.create_manual_subscription/2`.
   """
@@ -67,13 +96,18 @@ defmodule Plausible.Billing.EnterprisePlan do
 
   defp validate(changeset) do
     changeset
+    |> validate_limits()
+    |> validate_either_id_required()
+    |> unique_constraint([:team_id, :billing_product_id], error_key: :billing_product_id)
+  end
+
+  defp validate_limits(changeset) do
+    changeset
     |> validate_number(:monthly_pageview_limit, less_than: @max)
     |> validate_number(:site_limit, less_than: @max)
     |> validate_number(:hourly_api_request_limit, less_than: @max)
     |> validate_required(@required_fields)
-    |> validate_either_id_required()
     |> unique_paddle_plan_id_constraint()
-    |> unique_constraint([:team_id, :billing_product_id], error_key: :billing_product_id)
   end
 
   defp validate_either_id_required(changeset) do
