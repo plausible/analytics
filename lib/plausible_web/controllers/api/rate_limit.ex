@@ -21,23 +21,6 @@ defmodule PlausibleWeb.Api.RateLimit do
   defp team_counter_key(team_id), do: "api_request:team:#{team_id}"
 
   @doc """
-  Checks if the caller's team is within its hourly API quota, then within its
-  burst limit. See `check_hourly/2` and `check_burst/2`.
-
-  On site-scoped endpoints, a legacy API key uses the site's team budget for
-  both limits.
-  """
-  @spec check_burst_and_hourly(credential(), Team.t() | nil) ::
-          :ok
-          | {:error, :rate_limit_hourly, hourly_details()}
-          | {:error, :rate_limit_burst, burst_details()}
-  def check_burst_and_hourly(credential, resolved_team) do
-    with :ok <- check_hourly(credential, resolved_team) do
-      check_burst(credential, resolved_team)
-    end
-  end
-
-  @doc """
   Checks if the caller's team is within its hourly API quota.
 
   On EE, the hourly limit counts the team's billable requests in the current
