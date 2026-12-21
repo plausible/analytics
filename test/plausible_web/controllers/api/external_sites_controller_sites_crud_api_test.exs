@@ -646,6 +646,27 @@ defmodule PlausibleWeb.Api.ExternalSitesControllerSitesCrudApiTest do
         assert is_binary(before_cursor)
       end
 
+      test "falls back to the default limit when the limit is out of range", %{conn: conn} do
+        for limit <- ["0", "101"] do
+          conn = get(conn, "/api/v1/sites?limit=" <> limit)
+          assert json_response(conn, 200)["meta"]["limit"] == 100
+        end
+      end
+
+      test "fails when the limit is not an integer", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?limit=ten")
+
+        assert json_response(conn, 400) == %{
+                 "error" => "#/limit: Type mismatch. Expected Integer but got String."
+               }
+      end
+
+      test "ignores unknown query params", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?foo=bar")
+
+        assert %{"sites" => []} = json_response(conn, 200)
+      end
+
       test "lists sites for user with read-only scope", %{conn: conn, user: user} do
         %{domain: site_domain} = new_site(owner: user)
         api_key = insert(:api_key, user: user, scopes: ["stats:read:*"])

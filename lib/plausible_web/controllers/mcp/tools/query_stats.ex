@@ -2,30 +2,25 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
   @moduledoc false
   @behaviour PlausibleWeb.MCP.Tool
 
-  use Plausible.Repo
-
   import PlausibleWeb.ControllerHelpers, only: [debug_metadata: 1]
 
   alias Plausible.Auth.Scopes
   alias Plausible.OAuth.ProtectedResources
-  alias Plausible.Stats.{Query, QueryError}
+  alias Plausible.Operation
+  alias Plausible.Operation.{InputSchemaError, QueryStats}
   alias Plausible.Stats.JSONSchema.Utils
-  alias Plausible.Teams.Membership
+  alias Plausible.Stats.QueryError
 
   @definition %{
-    name: "query_stats",
-    title: "Query stats",
-    description:
-      "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
-        "(POST /api/v2/query, see https://plausible.io/docs/stats-api): `site_id` is a domain from list_sites. " <>
-        "Returns the results, along with the query as it was interpreted.",
-    inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema()),
+    name: QueryStats.name(),
+    title: QueryStats.title(),
+    description: QueryStats.description(),
+    inputSchema: Utils.to_draft_2020_12(QueryStats.input_schema()),
     annotations: %{readOnlyHint: true}
   }
 
   @access_requirements %{
     scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.stats_read()),
-    roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
     site_scoped?: true
   }
 
@@ -37,16 +32,47 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
 
   @impl true
   def call(conn, arguments) do
-    site = Repo.preload(conn.assigns.site, [:owners, :completed_imports])
-
-    case Query.parse_and_build(site, arguments,
-           debug_metadata: debug_metadata(conn),
-           now: conn.private[:now]
-         ) do
+    case Operation.run(QueryStats, context(conn), arguments) do
       # `QueryResult` only implements `Jason.Encoder`, so it is encoded here
       # rather than by `text_content/1`.
-      {:ok, query} -> {:ok, site |> Plausible.Stats.query(query) |> Jason.encode!()}
-      {:error, %QueryError{code: code, message: message}} -> {:error, code, message}
+      {:ok, result} ->
+        {:ok, Jason.encode!(result)}
+
+      {:error, :site_not_found} ->
+        site_not_found(arguments)
+
+      {:error, :site_locked} ->
+        {:error, :site_locked,
+         "This team is locked due to missing active subscription. In order to use this tool, the team owner should subscribe to a suitable plan."}
+
+      {:error, %InputSchemaError{code: code, message: message}} ->
+        {:error, code, message}
+
+      {:error, %QueryError{code: code, message: message}} ->
+        {:error, code, message}
     end
+  end
+
+  defp context(%{assigns: %{site: site}} = conn) do
+    %Operation.Context{
+      user: conn.assigns.current_user,
+      team: conn.assigns.current_team,
+      site: site,
+      now: conn.private[:now],
+      debug_metadata: debug_metadata(conn)
+    }
+  end
+
+  defp context(conn) do
+    %Operation.Context{user: conn.assigns.current_user, team: conn.assigns.current_team}
+  end
+
+  defp site_not_found(%{"site_id" => domain}) when is_binary(domain) do
+    {:error, :site_not_found,
+     "Site #{domain} not found. Use list_sites to see the sites you can query."}
+  end
+
+  defp site_not_found(_arguments) do
+    {:error, :missing_site_id, "Missing site_id. Use list_sites to see the sites you can query."}
   end
 end
