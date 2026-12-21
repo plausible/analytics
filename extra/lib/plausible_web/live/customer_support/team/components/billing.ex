@@ -208,6 +208,10 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
           phx-change="estimate-cost"
         >
           <div class="flex flex-col gap-6 mt-6">
+            <.plan_notice
+              billing_subscription?={@billing_subscription?}
+              editing_plan={@editing_plan}
+            />
             <.input
               :if={@editing_plan || not @billing_subscription?}
               field={f[:paddle_plan_id]}
@@ -489,6 +493,41 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
       {:error, error} ->
         {:noreply, handle_plan_error(socket, "Error updating plan", error)}
     end
+  end
+
+  attr :billing_subscription?, :boolean, required: true
+  attr :editing_plan, :any, required: true
+
+  defp plan_notice(assigns) do
+    assigns =
+      assign(assigns,
+        kind: plan_kind(assigns.billing_subscription?, assigns.editing_plan),
+        new?: is_nil(assigns.editing_plan)
+      )
+
+    ~H"""
+    <.notice :if={@kind == :billing} theme={:yellow} title="Paddle Billing plan">
+      <%= if @new? do %>
+        Saving creates a product and a price in Paddle Billing and links them to this plan.
+      <% else %>
+        Saving updates the product in Paddle Billing.
+        If the price, the currency or the billing interval changes, a new price replaces the old one.
+        Current subscribers pay the old price until they change their plan.
+      <% end %>
+    </.notice>
+    <.notice :if={@kind == :classic} theme={:yellow} title="Paddle Classic plan">
+      <%= if @new? do %>
+        Create the plan in Paddle Classic first and enter its ID below.
+        Saving stores the plan in Plausible only. Nothing is sent to Paddle.
+      <% else %>
+        Saving changes the plan in Plausible only. Nothing is sent to Paddle.
+      <% end %>
+    </.notice>
+    """
+  end
+
+  defp plan_kind(billing_subscription?, plan) do
+    if billing_subscription? and paddle_billing_plan?(plan), do: :billing, else: :classic
   end
 
   # Helper functions

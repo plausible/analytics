@@ -764,6 +764,20 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert element_exists?(html, ~s|input[name="price[amount]"]|)
       end
 
+      test "explains what happens to a new plan after saving", %{conn: conn, user: user} do
+        team = team_of(user)
+
+        html = conn |> open_custom_plan(team) |> render() |> text()
+        assert html =~ "Paddle Classic plan"
+        assert html =~ "Nothing is sent to Paddle"
+
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        html = conn |> open_custom_plan(team) |> render() |> text()
+        assert html =~ "Paddle Billing plan"
+        assert html =~ "Saving creates a product and a price in Paddle Billing"
+      end
+
       test "estimates the price", %{conn: conn, user: user} do
         lv = open_custom_plan(conn, team_of(user))
 
