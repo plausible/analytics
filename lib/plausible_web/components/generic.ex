@@ -673,6 +673,7 @@ defmodule PlausibleWeb.Components.Generic do
   attr(:interactive?, :boolean, default: true)
   attr(:size, :string, default: "xs", values: Map.keys(@tooltip_sizes))
   attr(:testid, :string, default: nil)
+  attr(:class, :any, default: "w-max")
   slot(:inner_block, required: true)
   slot(:tooltip_content, required: true)
 
@@ -715,7 +716,7 @@ defmodule PlausibleWeb.Components.Generic do
         x-data={@wrapper_data}
         x-on:mouseenter="hovered = true"
         x-on:mouseleave="hovered = false"
-        class="w-max relative"
+        class={[@class, "relative"]}
       >
         <div
           x-cloak

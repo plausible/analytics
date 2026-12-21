@@ -804,6 +804,62 @@ defmodule Plausible.Teams.Billing do
     end
   end
 
+  on_ee do
+    @max_api_request_usage_rows 10
+
+    @doc """
+    Returns the team's API and MCP request counts per credential and per site
+    in the given UTC hour, labelled for display, most requests first. Each list
+    has at most #{@max_api_request_usage_rows} rows, and a last row adds up the rest.
+    """
+    @spec api_request_usage_breakdown(Teams.Team.t(), DateTime.t()) :: %{
+            per_credential: [%{label: String.t(), count: pos_integer()}],
+            per_site: [%{label: String.t(), count: pos_integer()}]
+          }
+    def api_request_usage_breakdown(team, hour) do
+      breakdown = Plausible.ApiRequestLog.usage_breakdown(team, hour)
+      site_ids = for %{site_id: site_id} <- breakdown.per_site, site_id, do: site_id
+
+      sites =
+        from(s in Plausible.Site, where: s.team_id == ^team.id and s.id in ^site_ids)
+        |> Repo.all()
+        |> Map.new(&{&1.id, &1})
+
+      %{
+        per_credential: api_request_usage_rows(breakdown.per_credential, &credential_label/1),
+        per_site: api_request_usage_rows(breakdown.per_site, &site_label(&1, sites))
+      }
+    end
+
+    defp api_request_usage_rows(entries, label_fun) do
+      {top, rest} = Enum.split(entries, @max_api_request_usage_rows)
+      rows = for entry <- top, do: %{label: label_fun.(entry), count: entry.count}
+
+      case rest do
+        [] ->
+          rows
+
+        rest ->
+          rows ++ [%{label: others_label(length(rest)), count: Enum.sum_by(rest, & &1.count)}]
+      end
+    end
+
+    defp others_label(1), do: "1 other"
+    defp others_label(size), do: "#{size} others"
+
+    defp credential_label(%{type: "api_key", label: prefix}), do: "API key (#{prefix}...)"
+    defp credential_label(%{label: label}), do: label
+
+    defp site_label(%{site_id: nil}, _sites), do: "No site"
+
+    defp site_label(%{site_id: site_id}, sites) do
+      case sites[site_id] do
+        nil -> "Removed site"
+        site -> Plausible.Sites.display_name(site, capitalize_consolidated: true)
+      end
+    end
+  end
+
   defp active_subscription_query(team) do
     from(s in Plausible.Billing.Subscription,
       where:

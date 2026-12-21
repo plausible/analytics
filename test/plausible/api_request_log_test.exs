@@ -11,6 +11,7 @@ defmodule Plausible.ApiRequestLogTest do
     alias Plausible.ApiRequestLog.HourlyUsage
     alias Plausible.ApiRequestLog.WriteBuffer
     alias Plausible.ClickhouseRepo
+    alias Plausible.Times
 
     setup do
       user = new_user(trial_expiry_date: Date.utc_today())
@@ -165,37 +166,6 @@ defmodule Plausible.ApiRequestLogTest do
       end
     end
 
-    describe "billable_requests_this_hour/2" do
-      test "counts the billable requests of the team", %{team: team, api_key: api_key} do
-        before_record = DateTime.utc_now(:second)
-
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, billable: true))
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, billable: true))
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, billable: false))
-        WriteBuffer.flush()
-
-        assert ApiRequestLog.billable_requests_this_hour(team, before_record) == 2
-      end
-
-      test "does not count requests of other teams", %{team: team, api_key: api_key} do
-        before_record = DateTime.utc_now(:second)
-        other_team = team_of(new_user(trial_expiry_date: Date.utc_today()))
-
-        :ok = ApiRequestLog.record(entry_attrs(other_team, api_key, []))
-        WriteBuffer.flush()
-
-        assert ApiRequestLog.billable_requests_this_hour(team, before_record) == 0
-      end
-
-      test "does not count requests of earlier hours", %{team: team, api_key: api_key} do
-        :ok = ApiRequestLog.record(entry_attrs(team, api_key, []))
-        WriteBuffer.flush()
-        next_hour = DateTime.add(DateTime.utc_now(:second), 1, :hour)
-
-        assert ApiRequestLog.billable_requests_this_hour(team, next_hour) == 0
-      end
-    end
-
     describe "billable_requests_this_hour_by_team/1" do
       test "counts the billable requests of each team", %{team: team, api_key: api_key} do
         before_record = DateTime.utc_now(:second)
@@ -236,6 +206,139 @@ defmodule Plausible.ApiRequestLogTest do
         counts = Map.new(ApiRequestLog.billable_requests_this_hour_by_team(next_hour))
 
         refute Map.has_key?(counts, team.id)
+      end
+    end
+
+    describe "usage_by_hour/2" do
+      test "counts the billable requests of each of the last 24 hours, oldest first", %{
+        team: team,
+        api_key: api_key
+      } do
+        hour = current_hour()
+
+        record_at(team, api_key, DateTime.add(hour, 5, :minute))
+        record_at(team, api_key, DateTime.add(hour, 10, :minute))
+        record_at(team, api_key, DateTime.add(hour, -61, :minute))
+        record_at(team, api_key, DateTime.add(hour, -23, :hour))
+        record_at(team, api_key, DateTime.add(hour, 20, :minute), billable: false)
+        WriteBuffer.flush()
+
+        per_hour = ApiRequestLog.usage_by_hour(team, DateTime.add(hour, 30, :minute))
+
+        assert length(per_hour) == 24
+        assert hd(per_hour) == %{hour: DateTime.add(hour, -23, :hour), count: 1}
+        assert List.last(per_hour) == %{hour: hour, count: 2}
+        assert Enum.find(per_hour, &(&1.hour == DateTime.add(hour, -2, :hour))).count == 1
+        assert Enum.sum_by(per_hour, & &1.count) == 4
+      end
+
+      test "does not count requests older than 24 hours", %{team: team, api_key: api_key} do
+        hour = current_hour()
+
+        record_at(team, api_key, DateTime.add(hour, -23 * 60 - 1, :minute))
+        WriteBuffer.flush()
+
+        per_hour = ApiRequestLog.usage_by_hour(team, hour)
+
+        assert Enum.all?(per_hour, &(&1.count == 0))
+      end
+
+      test "does not count requests of other teams", %{team: team, api_key: api_key} do
+        hour = current_hour()
+        other_team = team_of(new_user(trial_expiry_date: Date.utc_today()))
+
+        record_at(other_team, api_key, hour)
+        WriteBuffer.flush()
+
+        per_hour = ApiRequestLog.usage_by_hour(team, hour)
+
+        assert Enum.all?(per_hour, &(&1.count == 0))
+      end
+    end
+
+    describe "usage_breakdown/2" do
+      test "counts the billable requests of each credential and site, most requests first", %{
+        user: user,
+        team: team,
+        site: site,
+        api_key: api_key
+      } do
+        hour = current_hour()
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+
+        record_at(team, api_key, hour, site_id: site.id)
+        record_at(team, grant, hour, site_id: site.id)
+        record_at(team, grant, hour, site_id: site.id)
+        record_at(team, grant, hour, site_id: nil)
+        record_at(team, grant, hour, site_id: site.id, billable: false)
+        WriteBuffer.flush()
+
+        assert ApiRequestLog.usage_breakdown(team, hour) == %{
+                 per_credential: [
+                   %{type: "oauth_grant", label: "Claude", count: 3},
+                   %{type: "api_key", label: api_key.key_prefix, count: 1}
+                 ],
+                 per_site: [
+                   %{site_id: site.id, count: 3},
+                   %{site_id: nil, count: 1}
+                 ]
+               }
+      end
+
+      test "sorts ties by credential type and ID, with requests without a site last", %{
+        user: user,
+        team: team,
+        site: site
+      } do
+        hour = current_hour()
+        other_site = new_site(owner: user)
+        first_grant = insert(:oauth_grant, user: user, team: team, client_name: "First")
+        second_grant = insert(:oauth_grant, user: user, team: team, client_name: "Second")
+        api_key = insert(:api_key, user: user, team: team, id: second_grant.id + 1)
+
+        record_at(team, second_grant, hour, site_id: nil)
+        record_at(team, first_grant, hour, site_id: other_site.id)
+        record_at(team, api_key, hour, site_id: site.id)
+        WriteBuffer.flush()
+
+        breakdown = ApiRequestLog.usage_breakdown(team, hour)
+
+        assert Enum.map(breakdown.per_credential, & &1.label) == [
+                 api_key.key_prefix,
+                 "First",
+                 "Second"
+               ]
+
+        assert breakdown.per_site == [
+                 %{site_id: site.id, count: 1},
+                 %{site_id: other_site.id, count: 1},
+                 %{site_id: nil, count: 1}
+               ]
+      end
+
+      test "does not count requests of other teams", %{team: team, api_key: api_key} do
+        hour = current_hour()
+        other_team = team_of(new_user(trial_expiry_date: Date.utc_today()))
+
+        record_at(other_team, api_key, hour)
+        WriteBuffer.flush()
+
+        assert ApiRequestLog.usage_breakdown(team, hour) ==
+                 %{per_credential: [], per_site: []}
+      end
+
+      test "counts the requests of the given hour only", %{team: team, api_key: api_key} do
+        hour = DateTime.add(current_hour(), -1, :hour)
+
+        record_at(team, api_key, DateTime.add(hour, -1, :second))
+        record_at(team, api_key, hour)
+        record_at(team, api_key, DateTime.add(hour, 1, :hour))
+        WriteBuffer.flush()
+
+        assert ApiRequestLog.usage_breakdown(team, hour) == %{
+                 per_credential: [%{type: "api_key", label: api_key.key_prefix, count: 1}],
+                 per_site: [%{site_id: nil, count: 1}]
+               }
       end
     end
 
@@ -320,6 +423,13 @@ defmodule Plausible.ApiRequestLogTest do
         user_agent: "python-requests/2.32.3"
       })
     end
+
+    defp record_at(team, credential, timestamp, overrides \\ []) do
+      entry = Entry.new(entry_attrs(team, credential, overrides))
+      :ok = WriteBuffer.insert(%{entry | timestamp: timestamp})
+    end
+
+    defp current_hour, do: Times.beginning_of_hour(DateTime.utc_now(:second))
 
     defp recorded(team, api_key, field, value) do
       :ok = ApiRequestLog.record(entry_attrs(team, api_key, [{field, value}]))
