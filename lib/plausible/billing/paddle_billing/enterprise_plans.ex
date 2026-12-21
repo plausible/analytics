@@ -1,6 +1,6 @@
 defmodule Plausible.Billing.PaddleBilling.EnterprisePlans do
   @moduledoc """
-  Keeps enterprise plans in step with Paddle Billing.
+  Keeps enterprise plans in sync with Paddle Billing.
 
   Every enterprise plan has its own Billing product, with one active price.
   The product's custom data holds the plan's limits. The price is single
