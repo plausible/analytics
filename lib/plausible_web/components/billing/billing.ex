@@ -190,12 +190,63 @@ defmodule PlausibleWeb.Components.Billing do
 
   defp pageview_usage_breakdown(assigns) do
     ~H"""
+    <.usage_breakdown open={@open} label={@period_label}>
+      <ul role="list" class="flex flex-col gap-3">
+        <.usage_breakdown_row
+          id={"pageviews_#{@period}"}
+          label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
+          value={@usage.pageviews}
+        />
+        <.usage_breakdown_row
+          id={"custom_events_#{@period}"}
+          label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
+          value={@usage.custom_events}
+        />
+      </ul>
+      <div
+        :if={not Enum.empty?(@usage.per_site)}
+        id={"per_site_breakdown_#{@period}"}
+        class="flex flex-col gap-3 border-t border-gray-200 dark:border-gray-700 pt-3 pl-5"
+      >
+        <div :for={{site, index} <- Enum.with_index(@usage.per_site)} class="flex flex-col gap-3">
+          <hr :if={index > 0} class="border-gray-200 dark:border-gray-700" />
+          <div class="flex justify-between flex-wrap font-medium">
+            <span class="flex items-center gap-1 min-w-0">
+              <span class="truncate">{site.domain}</span>
+              <.tooltip centered?={true}>
+                <:tooltip_content>View billing period in dashboard</:tooltip_content>
+                <.link
+                  href={dashboard_url(site.domain, @usage.date_range)}
+                  class="shrink-0 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
+                >
+                  <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
+                </.link>
+              </.tooltip>
+            </span>
+            <span class="shrink-0">{PlausibleWeb.TextHelpers.number_format(site.total)}</span>
+          </div>
+          <ul role="list" class="flex flex-col gap-3">
+            <.usage_breakdown_row label="Pageviews" value={site.pageviews} />
+            <.usage_breakdown_row label="Custom events" value={site.custom_events} />
+          </ul>
+        </div>
+      </div>
+    </.usage_breakdown>
+    """
+  end
+
+  attr :open, :boolean, required: true
+  attr :label, :string, default: nil
+  slot :inner_block, required: true
+
+  defp usage_breakdown(assigns) do
+    ~H"""
     <div class="flex flex-col gap-4" x-data={"{ open: #{@open} }"}>
       <div class="flex justify-between items-center flex-wrap gap-x-3 gap-y-1 text-xs">
-        <p class="text-gray-600 dark:text-gray-400">{@period_label}</p>
+        <p :if={@label} class="text-gray-600 dark:text-gray-400">{@label}</p>
         <button
           type="button"
-          class="flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+          class="ml-auto flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
           x-on:click="open = !open"
           aria-expanded={to_string(@open)}
           x-bind:aria-expanded="open"
@@ -205,7 +256,7 @@ defmodule PlausibleWeb.Components.Billing do
           </span>
           <Heroicons.chevron_down
             mini
-            class={["size-3.5 transition-transform", @open && "rotate-180"]}
+            class={["size-3.5 translate-y-px transition-transform", @open && "rotate-180"]}
             x-bind:class="{ 'rotate-180': open }"
           />
         </button>
@@ -215,46 +266,7 @@ defmodule PlausibleWeb.Components.Billing do
         x-cloak={!@open}
         class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100"
       >
-        <ul role="list" class="flex flex-col gap-3">
-          <.pageview_usage_row
-            id={"pageviews_#{@period}"}
-            label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
-            value={@usage.pageviews}
-          />
-          <.pageview_usage_row
-            id={"custom_events_#{@period}"}
-            label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
-            value={@usage.custom_events}
-          />
-        </ul>
-        <div
-          :if={not Enum.empty?(@usage.per_site)}
-          id={"per_site_breakdown_#{@period}"}
-          class="flex flex-col gap-3 border-t border-gray-200 dark:border-gray-700 pt-3 pl-5"
-        >
-          <div :for={{site, index} <- Enum.with_index(@usage.per_site)} class="flex flex-col gap-3">
-            <hr :if={index > 0} class="border-gray-200 dark:border-gray-700" />
-            <div class="flex justify-between flex-wrap font-medium">
-              <span class="flex items-center gap-1 min-w-0">
-                <span class="truncate">{site.domain}</span>
-                <.tooltip centered?={true}>
-                  <:tooltip_content>View billing period in dashboard</:tooltip_content>
-                  <.link
-                    href={dashboard_url(site.domain, @usage.date_range)}
-                    class="shrink-0 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
-                  >
-                    <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
-                  </.link>
-                </.tooltip>
-              </span>
-              <span class="shrink-0">{PlausibleWeb.TextHelpers.number_format(site.total)}</span>
-            </div>
-            <ul role="list" class="flex flex-col gap-3">
-              <.pageview_usage_row label="Pageviews" value={site.pageviews} />
-              <.pageview_usage_row label="Custom events" value={site.custom_events} />
-            </ul>
-          </div>
-        </div>
+        {render_slot(@inner_block)}
       </div>
     </div>
     """
@@ -264,7 +276,7 @@ defmodule PlausibleWeb.Components.Billing do
   attr :label, :string, required: true
   attr :value, :integer, required: true
 
-  defp pageview_usage_row(assigns) do
+  defp usage_breakdown_row(assigns) do
     ~H"""
     <li id={@id} class="flex justify-between items-baseline flex-wrap">
       <span class="flex items-baseline gap-1">
