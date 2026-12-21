@@ -14,7 +14,7 @@
 
     <script src="dist/handlebars.runtime-NWIB6V2M.js"></script>
     <script src="dist/handlebars.templates-K7URE6B4.js"></script>
-    <script src="dist/sidebar_items-094A7AF1.js"></script>
+    <script src="dist/sidebar_items-2126AC3C.js"></script>
     <script src="docs_config.js"></script>
     <script async src="dist/html-PVRIOB7F.js"></script>
 
@@ -181,7 +181,8 @@ provider are applied through <a href="Plausible.Billing.SubscriptionState.html">
 
         <div class="summary-synopsis"><p>Returns the Paddle Billing price that a plan ID from the plan picker stands
 for. The plan ID is the Paddle Classic product ID of a standard plan, or the
-<code class="inline">paddle_plan_id</code> of one of the team's enterprise plans.</p></div>
+<code class="inline">paddle_plan_id</code> or the <code class="inline">billing_product_id</code> of one of the team's enterprise
+plans.</p></div>
 
     </div>
 
@@ -306,7 +307,7 @@ for. The plan ID is the Paddle Classic product ID of a standard plan, or the
     </a>
     <h1 class="signature" translate="no">active_grace_period_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L296" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L299" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -348,7 +349,7 @@ for. The plan ID is the Paddle Classic product ID of a standard plan, or the
     </a>
     <h1 class="signature" translate="no">billing_price_id(team_id, plan_id)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L176" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L177" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -366,7 +367,8 @@ for. The plan ID is the Paddle Classic product ID of a standard plan, or the
 
 <p>Returns the Paddle Billing price that a plan ID from the plan picker stands
 for. The plan ID is the Paddle Classic product ID of a standard plan, or the
-<code class="inline">paddle_plan_id</code> of one of the team's enterprise plans.</p>
+<code class="inline">paddle_plan_id</code> or the <code class="inline">billing_product_id</code> of one of the team's enterprise
+plans.</p>
   </section>
 </section>
 <section class="detail" id="cancelled_subscription_notice_dismiss_id/1">
@@ -377,7 +379,7 @@ for. The plan ID is the Paddle Classic product ID of a standard plan, or the
     </a>
     <h1 class="signature" translate="no">cancelled_subscription_notice_dismiss_id(id)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L291" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L294" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -397,7 +399,7 @@ for. The plan ID is the Paddle Classic product ID of a standard plan, or the
     </a>
     <h1 class="signature" translate="no">change_plan_preview(subscription, new_plan_id)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L204" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L207" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -446,7 +448,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">dashboard_locked_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L295" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L298" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -468,7 +470,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">format_price(money, opts \\ [])</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L286" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L289" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -534,7 +536,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">lock_team_or_user(team_or_user)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L229" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L232" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -564,7 +566,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">pending_site_ownerships_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L300" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L303" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -584,7 +586,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">subscription_cancelled_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L297" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L300" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -604,7 +606,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">subscription_past_due_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L298" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L301" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -624,7 +626,7 @@ stay linked. <code class="inline">paddle_subscription_id</code> is left empty. S
     </a>
     <h1 class="signature" translate="no">subscription_paused_notice_title()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L299" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible/billing/billing.ex#L302" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
