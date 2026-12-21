@@ -131,6 +131,29 @@ defmodule Plausible.Billing.PaddleBilling.Api do
     end
   end
 
+  @spec get_price(String.t()) :: {:ok, map()} | {:error, any()}
+  def get_price(price_id) do
+    url =
+      prices_url()
+      |> URI.new!()
+      |> URI.append_path("/" <> price_id)
+      |> URI.to_string()
+
+    case HTTPClient.impl().get(url, req_headers()) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        {:ok, data}
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
+    end
+  end
+
   defp to_amount_currency(price) do
     # 1 USD is "100".
     # Raises if the price has fractions of a cent.
