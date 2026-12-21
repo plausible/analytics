@@ -35,14 +35,15 @@ defmodule Plausible.Billing.PaddleBilling.EnterprisePlans do
           {:ok, EnterprisePlan.t()} | {:error, Ecto.Changeset.t() | any()}
   def update(plan, attrs, price) do
     Repo.transact(fn ->
-      with {:ok, plan} <- plan |> EnterprisePlan.update_changeset(attrs) |> Repo.update(),
-           plan = Repo.preload(plan, :team),
-           {:ok, _product} <- update_product(plan),
-           {:ok, current_price} <- PaddleBilling.api().get_price(plan.billing_price_id) do
-        if same_price?(current_price, price, plan.billing_interval) do
-          {:ok, plan}
+      with {:ok, updated_plan} <- plan |> EnterprisePlan.update_changeset(attrs) |> Repo.update(),
+           updated_plan = Repo.preload(updated_plan, :team),
+           {:ok, _product} <- update_product(updated_plan),
+           {:ok, current_price} <- current_price(plan) do
+        if Money.equal?(current_price, price) and
+             updated_plan.billing_interval == plan.billing_interval do
+          {:ok, updated_plan}
         else
-          replace_price(plan, price)
+          replace_price(updated_plan, price)
         end
       end
     end)
@@ -134,14 +135,6 @@ defmodule Plausible.Billing.PaddleBilling.EnterprisePlans do
       |> Repo.update()
     end
   end
-
-  defp same_price?(billing_price, price, interval) do
-    Money.equal?(to_money(billing_price), price) and
-      billing_price["billing_cycle"]["interval"] == paddle_interval(interval)
-  end
-
-  defp paddle_interval(:monthly), do: "month"
-  defp paddle_interval(:yearly), do: "year"
 
   defp to_money(%{"unit_price" => %{"amount" => amount, "currency_code" => currency}}) do
     Money.from_integer(String.to_integer(amount), currency)
