@@ -764,6 +764,22 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         assert element_exists?(html, ~s|input[name="price[amount]"]|)
       end
 
+      @tag :skip_extra_billing_run
+      test "blocks plan changes until the Classic subscription is in Paddle Billing", %{
+        conn: conn,
+        user: user
+      } do
+        user |> subscribe_to_enterprise_plan()
+        team = team_of(user)
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        {:ok, _lv, html} = live(conn, open_team(team.id, tab: :billing))
+
+        assert text(html) =~ "Subscription not in Paddle Billing yet"
+        refute element_exists?(html, "button#new-custom-plan")
+        refute element_exists?(html, ~s|button[phx-click="edit-plan"]|)
+      end
+
       test "explains what happens to a new plan after saving", %{conn: conn, user: user} do
         team = team_of(user)
 

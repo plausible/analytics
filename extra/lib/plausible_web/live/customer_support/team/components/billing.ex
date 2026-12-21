@@ -29,6 +29,9 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
     billing_subscriptions? = Teams.Billing.billing_subscriptions?(team)
 
+    paddle_billing_import_pending? =
+      billing_subscriptions? and Teams.Billing.new_subscription_type(team) == :classic
+
     {:ok,
      assign(socket,
        team: team,
@@ -38,6 +41,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
        plans: plans,
        plan_form: plan_form,
        billing_subscription?: billing_subscriptions?,
+       paddle_billing_import_pending?: paddle_billing_import_pending?,
        price_form: price_form(),
        show_plan_form?: false,
        editing_plan: nil,
@@ -62,9 +66,19 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
         }
       </script>
 
+      <.notice
+        :if={@paddle_billing_import_pending?}
+        theme={:yellow}
+        title="Subscription not in Paddle Billing yet"
+        class="mt-6"
+      >
+        This team still has a Paddle Classic subscription, which will be imported to Paddle Billing.
+        Plans can't be added or changed until the import is done, or until the subscription is cancelled.
+      </.notice>
+
       <div class="flex">
         <.button
-          :if={!@show_plan_form?}
+          :if={!@show_plan_form? and !@paddle_billing_import_pending?}
           id="new-custom-plan"
           phx-click="show-plan-form"
           phx-target={@myself}
@@ -187,7 +201,12 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
               <span :for={feat <- plan.features}>{feat.display_name()}<br /></span>
             </.td>
             <.td class="align-top">
-              <.edit_button phx-click="edit-plan" phx-value-id={plan.id} phx-target={@myself} />
+              <.edit_button
+                :if={!@paddle_billing_import_pending?}
+                phx-click="edit-plan"
+                phx-value-id={plan.id}
+                phx-target={@myself}
+              />
               <.delete_button
                 :if={not current_plan?(@team, plan)}
                 data-test-id={"delete-plan-#{plan.paddle_plan_id}"}
