@@ -91,13 +91,14 @@ defmodule PlausibleWeb.BillingController do
           preview_info: preview_info
         )
 
-      _ ->
+      {:error, reason} ->
         msg =
           "Something went wrong with loading your plan change information. Please try again, or contact us at support@plausible.io if the issue persists."
 
         Sentry.capture_message("Error loading change plan preview",
           extra: %{
             message: msg,
+            reason: inspect(reason),
             new_plan_id: new_plan_id,
             team_id: team.id,
             user_id: current_user.id
