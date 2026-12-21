@@ -223,6 +223,27 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryAuthTest do
       assert json_response(query_site(key, other), 429)
     end
 
+    @tag :capture_log
+    test "a legacy API key's successful requests don't spend the burst limit of the site's team",
+         %{user: user} do
+      burst_limit(1)
+      owner = new_user()
+      other_site = new_site(owner: owner)
+      add_guest(other_site, user: user, role: :viewer)
+
+      assert query_site(legacy_key(user), other_site).status == 200
+      assert query_site(team_key(owner, other_site.team), other_site).status == 200
+    end
+
+    @tag :capture_log
+    test "over the burst limit, a team API key of a user who has left the team" do
+      burst_limit(0)
+      site = new_site()
+      user = new_user()
+
+      assert error(query_site(team_key(user, site.team), site), 429) == @burst
+    end
+
     @tag :ee_only
     test "over the team's hourly limit", %{user: user, site: site, team: team} do
       team |> Ecto.Changeset.change(hourly_api_request_limit: 2) |> Repo.update!()
