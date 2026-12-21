@@ -272,6 +272,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
                 options={["EUR", "USD", "GBP"]}
                 field={@price_form[:currency]}
                 label="Currency"
+                readonly={not is_nil(@currency_code)}
               />
             </div>
             <.input
