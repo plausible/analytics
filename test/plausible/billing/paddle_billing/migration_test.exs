@@ -389,7 +389,6 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
   describe "sync_enterprise" do
     test "syncs new enterprise plan" do
       team = new_site().team
-      team_id_prefix = String.slice(team.identifier, 0, 8)
 
       plan =
         insert(:enterprise_plan,
@@ -414,7 +413,8 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
            })}
 
         "https://sandbox-api.paddle.com/products", _headers, params ->
-          product_name = "Enterprise Plan #{plan.id} Team #{team_id_prefix}"
+          product_name =
+            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
 
           assert %{
                    name: ^product_name,
@@ -487,7 +487,6 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
     test "updates existing enterprise plan" do
       team = new_site().team
-      team_id_prefix = String.slice(team.identifier, 0, 8)
 
       plan =
         insert(:enterprise_plan,
@@ -514,7 +513,8 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       expect(Plausible.HTTPClient.Mock, :patch, 2, fn
         "https://sandbox-api.paddle.com/products/prod_123", _headers, params ->
-          product_name = "Enterprise Plan #{plan.id} Team #{team_id_prefix}"
+          product_name =
+            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
 
           assert %{
                    name: ^product_name,
@@ -662,8 +662,6 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
     test "works" do
       team = new_site().team
 
-      team_id_prefix = String.slice(team.identifier, 0, 8)
-
       ep =
         build(:enterprise_plan,
           id: 123,
@@ -678,7 +676,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         )
 
       assert Migration.enterprise_product_name(ep) ==
-               "Enterprise Plan 123 Team #{team_id_prefix}"
+               "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
     end
   end
 

@@ -62,7 +62,7 @@ defmodule Plausible.Billing.PaddleBilling.EnterprisePlans do
   def product_name(plan) do
     team_identifier_prefix = String.slice(plan.team.identifier, 0, 8)
 
-    "Enterprise Plan #{plan.id} Team #{team_identifier_prefix}"
+    "Plausible Enterprise - #{plan.team.name} (#{team_identifier_prefix})"
   end
 
   @doc false

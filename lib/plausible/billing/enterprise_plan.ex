@@ -57,7 +57,7 @@ defmodule Plausible.Billing.EnterprisePlan do
 
   @doc """
   Builds a plan whose Paddle Billing product and price are created after the
-  plan is inserted, because the product name includes the plan ID. The IDs
+  plan is inserted, because the price description includes the plan ID. The IDs
   must be set with `billing_ids_changeset/3` in the same transaction.
   """
   def billing_draft_changeset(model, attrs \\ %{}) do

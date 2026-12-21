@@ -41,7 +41,7 @@ defmodule Plausible.Billing.PaddleBilling.EnterprisePlansTest do
       assert_received {:post, "https://sandbox-api.paddle.com/products", product}
 
       assert product.name ==
-               "Enterprise Plan #{plan.id} Team #{String.slice(team.identifier, 0, 8)}"
+               "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
 
       assert product.tax_category == "saas"
       assert product.custom_data["enterprise"] == true
