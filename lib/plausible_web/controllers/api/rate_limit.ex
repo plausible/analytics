@@ -14,8 +14,7 @@ defmodule PlausibleWeb.Api.RateLimit do
   @typep hourly_details :: %{limit: non_neg_integer(), resets_at: DateTime.t()}
   @typep burst_details :: %{limit: pos_integer(), within_seconds: pos_integer()}
 
-  defp counter_key(_credential, %Team{identifier: identifier}),
-    do: "api_request:team:#{identifier}"
+  defp counter_key(_credential, %Team{id: id}), do: "api_request:team:#{id}"
 
   defp counter_key(%ApiKey{user_id: user_id}, nil), do: "api_request:legacy_user:#{user_id}"
 
