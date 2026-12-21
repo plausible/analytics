@@ -90,8 +90,10 @@ defmodule PlausibleWeb.MCP.MCPController do
 
   defp authorize_and_rate_limit(conn, message) do
     with {:ok, conn} <- authenticate(conn),
-         {:ok, conn} <- resolve_credential_context(conn) do
-      check_rate_limit(conn, message)
+         :ok <- RateLimit.check_burst(conn.assigns.credential_context, message),
+         {:ok, conn} <- resolve_credential_context(conn),
+         :ok <- RateLimit.check_hourly(conn.assigns.credential_context, message) do
+      {:ok, conn}
     end
   end
 
@@ -110,12 +112,6 @@ defmodule PlausibleWeb.MCP.MCPController do
       {:ok, assign(conn, :credential_context, credential_context)}
     else
       {:error, _} -> {:halted, AuthenticateOAuthToken.invalid_token(conn, @resource)}
-    end
-  end
-
-  defp check_rate_limit(conn, message) do
-    with :ok <- RateLimit.check(conn.assigns.credential_context, message) do
-      {:ok, conn}
     end
   end
 

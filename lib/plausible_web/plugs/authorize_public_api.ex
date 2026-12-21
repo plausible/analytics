@@ -74,7 +74,10 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     with {:ok, token} <- get_bearer_token(conn),
          {:ok, api_key, team} <- find_api_key(conn, token, context),
          Plausible.OpenTelemetry.add_credential_attributes(api_key),
-         :ok <- RateLimit.check_burst_and_hourly(api_key, team) do
+         # A legacy key has no team of its own. It spends its user's
+         # burst counter but the hourly quota of the site's team.
+         :ok <- RateLimit.check_burst(api_key, api_key.team),
+         :ok <- RateLimit.check_hourly(api_key, team) do
       conn
       |> assign(:current_credential, api_key)
       |> authorize(api_key, requested_scope)

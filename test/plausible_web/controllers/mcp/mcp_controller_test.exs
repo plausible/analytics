@@ -1471,6 +1471,36 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
       assert refused = Enum.find(responses, &(&1.status == 429))
       assert json_response(refused, 429) == %{"error" => "too_many_requests"}
     end
+
+    test "applies to a user who is no longer a member of the team", %{user: user, team: team} do
+      burst_limit(0)
+      token = Token.generate(:access).raw
+      insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      remove_from_team(user, team)
+
+      assert json_response(list_tools(token), 429) == %{"error" => "too_many_requests"}
+    end
+
+    test "applies to a user who is now a guest of the team", %{user: user, team: team} do
+      burst_limit(0)
+      token = Token.generate(:access).raw
+      insert(:oauth_grant, user: user, team: team, access_token: token)
+
+      Plausible.Repo.get_by!(Plausible.Teams.Membership, user_id: user.id, team_id: team.id)
+      |> Ecto.Changeset.change(role: :guest)
+      |> Plausible.Repo.update!()
+
+      assert json_response(list_tools(token), 429) == %{"error" => "too_many_requests"}
+    end
+  end
+
+  defp burst_limit(limit) do
+    patch_env(PlausibleWeb.Api.RateLimit,
+      legacy_per_user_hourly_request_limit: 600,
+      burst_request_limit: limit,
+      burst_period_seconds: 10
+    )
   end
 
   describe "unknown method" do
