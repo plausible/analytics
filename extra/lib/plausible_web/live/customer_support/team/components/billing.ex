@@ -255,7 +255,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
               readonly
             />
             <div
-              :if={@billing_subscription? and paddle_billing_plan?(@editing_plan)}
+              :if={paddle_billing_plan?(@editing_plan, @billing_subscription?)}
               class="flex items-center gap-x-4"
             >
               <.input
@@ -548,7 +548,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   defp plan_kind(billing_subscription?, plan) do
-    if billing_subscription? and paddle_billing_plan?(plan), do: :billing, else: :classic
+    if paddle_billing_plan?(plan, billing_subscription?), do: :billing, else: :classic
   end
 
   # Helper functions
@@ -568,8 +568,9 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     end
   end
 
-  defp paddle_billing_plan?(nil), do: true
-  defp paddle_billing_plan?(plan), do: not is_nil(plan.billing_price_id)
+  defp paddle_billing_plan?(_plan, false = _billing_subscription?), do: false
+  defp paddle_billing_plan?(nil, true), do: true
+  defp paddle_billing_plan?(plan, true), do: not is_nil(plan.billing_price_id)
 
   defp update_plan(%{team: team, editing_plan: plan} = assigns, params, price_params) do
     Plausible.Repo.transact(fn ->
@@ -581,7 +582,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   defp do_update_plan(assigns, plan, params, price_params) do
-    if assigns.billing_subscription? and paddle_billing_plan?(plan) do
+    if paddle_billing_plan?(plan, assigns.billing_subscription?) do
       with {:ok, price} <- parse_price(price_params) do
         PaddleBilling.EnterprisePlans.update(plan, params, price)
       end
