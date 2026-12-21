@@ -56,7 +56,12 @@ defmodule PlausibleWeb.BillingController do
         render(conn, "change_enterprise_plan_contact_us.html", skip_plausible_tracking: true)
 
       true ->
-        price = Plans.get_price_for(latest_enterprise_plan, PlausibleWeb.RemoteIP.get(conn))
+        price =
+          Plans.get_price_for(
+            latest_enterprise_plan,
+            PlausibleWeb.RemoteIP.get(conn),
+            Plausible.Teams.Billing.new_subscription_type(team)
+          )
 
         render(conn, "upgrade_to_enterprise_plan.html",
           latest_enterprise_plan: latest_enterprise_plan,

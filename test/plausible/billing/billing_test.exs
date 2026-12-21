@@ -364,6 +364,19 @@ defmodule Plausible.BillingTest do
       assert {:ok, "pri_ent"} == Billing.billing_price_id(team.id, "123")
     end
 
+    test "returns the Billing price of the team's enterprise plan found by its Billing product" do
+      team = new_team()
+
+      insert(:enterprise_plan,
+        team: team,
+        paddle_plan_id: nil,
+        billing_product_id: "pro_ent",
+        billing_price_id: "pri_ent"
+      )
+
+      assert {:ok, "pri_ent"} == Billing.billing_price_id(team.id, "pro_ent")
+    end
+
     test "refuses the enterprise plan of another team" do
       insert(:enterprise_plan,
         team: new_team(),

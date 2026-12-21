@@ -76,6 +76,15 @@ defmodule Plausible.Billing.EnterprisePlan do
   end
 
   @doc """
+  Returns the ID that the checkout and the plan change use for the plan.
+  A plan created in Paddle Billing has no Paddle Classic plan ID.
+  """
+  def checkout_plan_id(%__MODULE__{paddle_plan_id: nil, billing_product_id: product_id}),
+    do: product_id
+
+  def checkout_plan_id(%__MODULE__{paddle_plan_id: plan_id}), do: plan_id
+
+  @doc """
   Marks the plan as manually subscribed to, see
   `Plausible.Billing.create_manual_subscription/2`.
   """
