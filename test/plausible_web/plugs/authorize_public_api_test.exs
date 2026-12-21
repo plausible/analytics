@@ -656,6 +656,30 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
         assert json_response(conn, 429)["error"] =~ "Too many API requests."
       end)
     end
+
+    test "legacy API key requests don't spend the burst limit of the team of the site" do
+      patch_env(PlausibleWeb.Api.RateLimit,
+        legacy_per_user_hourly_request_limit: 600,
+        burst_request_limit: 1,
+        burst_period_seconds: 10
+      )
+
+      user = new_user()
+      owner = new_user()
+      site = new_site(owner: owner)
+      add_guest(site, user: user, role: :viewer)
+
+      for api_key <- [
+            insert_api_key(:legacy_api_key, user: user),
+            insert_api_key(:team_scope_api_key, user: owner)
+          ] do
+        conn =
+          get_fresh_conn()
+          |> authorize(api_key, api_context: :site, api_scope: "sites:read:*", site: site)
+
+        refute conn.halted
+      end
+    end
   end
 
   defp prepare_conn_for_auth(conn) do
