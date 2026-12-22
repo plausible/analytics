@@ -204,7 +204,7 @@ when the caller's team has that site, with the site in <code class="inline">conn
     </a>
     <h1 class="signature" translate="no">access_requirements()</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L24" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L26" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -235,7 +235,7 @@ when the caller's team has that site, with the site in <code class="inline">conn
     </a>
     <h1 class="signature" translate="no">call(t, arguments)</h1>
 
-      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L31" class="icon-action" rel="help" aria-label="View Source">
+      <a href="https://github.com/plausible/analytics/blob/main/lib/plausible_web/controllers/mcp/tool.ex#L33" class="icon-action" rel="help" aria-label="View Source">
        <i class="ri-code-s-slash-line" aria-hidden="true"></i>
      </a>
 
@@ -278,9 +278,11 @@ when the caller's team has that site, with the site in <code class="inline">conn
   title: <a href="https://hexdocs.pm/elixir/String.html#t:t/0">String.t</a>(),
   description: <a href="https://hexdocs.pm/elixir/String.html#t:t/0">String.t</a>(),
   inputSchema: <a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">map</a>(),
-  annotations:
-    %{readOnlyHint: true}
-    | %{:destructiveHint =&gt; true, optional(<a href="https://hexdocs.pm/elixir/typespecs.html#basic-types">atom</a>()) =&gt; <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">term</a>()}
+  annotations: %{
+    readOnlyHint: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>(),
+    openWorldHint: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>(),
+    destructiveHint: <a href="https://hexdocs.pm/elixir/typespecs.html#built-in-types">boolean</a>()
+  }
 }</pre>
 
       </div>
