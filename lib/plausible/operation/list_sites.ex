@@ -13,13 +13,14 @@ defmodule Plausible.Operation.ListSites do
     description:
       "List the sites (websites) you have access to. Returns each site's domain and timezone. " <>
         "The list is paginated: to get the next page, pass `meta.after` from the result as `after`.",
+    scope: Scopes.sites_read(),
     input_schema_path: "priv/json-schemas/list-sites-schema.json"
 
   @pagination_opts [cursor_fields: [{:id, :desc}], limit: 100, maximum_limit: 1000]
 
   @impl true
   def authorize(credential_context) do
-    CredentialContext.require_scope(credential_context, Scopes.sites_read())
+    CredentialContext.require_scope(credential_context, scope())
   end
 
   @impl true

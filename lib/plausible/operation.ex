@@ -6,6 +6,7 @@ defmodule Plausible.Operation do
         name: "list_sites",
         title: "List sites",
         description: "...",
+        scope: "sites:read:*",
         input_schema_path: "priv/json-schemas/list-sites-schema.json"
 
   An operation defines two callbacks. `c:authorize/1` decides whether the
@@ -31,6 +32,7 @@ defmodule Plausible.Operation do
   @callback name() :: String.t()
   @callback title() :: String.t()
   @callback description() :: String.t()
+  @callback scope() :: String.t()
   @callback input_schema() :: map()
   @callback format_input_schema_errors(schema_errors(), input()) :: String.t()
   @callback authorize(CredentialContext.t()) :: :ok | {:error, atom()}
@@ -44,6 +46,7 @@ defmodule Plausible.Operation do
       @operation_name Keyword.fetch!(opts, :name)
       @operation_title Keyword.fetch!(opts, :title)
       @operation_description Keyword.fetch!(opts, :description)
+      @operation_scope Keyword.fetch!(opts, :scope)
 
       @input_schema_path Keyword.fetch!(opts, :input_schema_path)
       @external_resource @input_schema_path
@@ -65,6 +68,9 @@ defmodule Plausible.Operation do
 
       @impl Plausible.Operation
       def description, do: @operation_description
+
+      @impl Plausible.Operation
+      def scope, do: @operation_scope
 
       @impl Plausible.Operation
       def input_schema, do: @input_schema

@@ -4,10 +4,6 @@ defmodule PlausibleWeb.MCP.TestTools do
   `config/e2e_test.exs` adds them to `PlausibleWeb.MCP.Tools`.
   """
 
-  alias Plausible.Auth.Scopes
-  alias Plausible.OAuth.ProtectedResources
-  alias Plausible.Teams.Membership
-
   def definition(name, title, description) do
     %{
       name: name,
@@ -15,14 +11,6 @@ defmodule PlausibleWeb.MCP.TestTools do
       description: description,
       inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
       annotations: %{readOnlyHint: true}
-    }
-  end
-
-  def access_requirements do
-    %{
-      scope: ProtectedResources.scope!(ProtectedResources.mcp(), Scopes.sites_read()),
-      roles: Membership.roles!([:owner, :admin, :editor, :billing, :viewer]),
-      can_be_used_with_locked_team?: true
     }
   end
 
@@ -40,7 +28,7 @@ defmodule PlausibleWeb.MCP.TestTools do
         )
 
     @impl true
-    def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
+    def site_scoped?, do: false
 
     @impl true
     def call(_conn, _arguments), do: {:ok, "This is a simple text response for testing."}
@@ -60,7 +48,7 @@ defmodule PlausibleWeb.MCP.TestTools do
         )
 
     @impl true
-    def access_requirements, do: PlausibleWeb.MCP.TestTools.access_requirements()
+    def site_scoped?, do: false
 
     @impl true
     def call(_conn, _arguments),

@@ -9,12 +9,12 @@ defmodule Plausible.OperationTest do
       name: "echo",
       title: "Echo",
       description: "Returns its input and options.",
+      scope: "echo",
       input_schema_path: "priv/json-schemas/query-api-schema.json"
 
     @impl true
-    def authorize(%CredentialContext{scopes: scopes}) do
-      if "echo" in scopes, do: :ok, else: {:error, :insufficient_scope}
-    end
+    def authorize(credential_context),
+      do: CredentialContext.require_scope(credential_context, scope())
 
     @impl true
     def execute(_credential_context, input, opts), do: {:ok, {input, opts}}

@@ -17,6 +17,7 @@ defmodule Plausible.Operation.QueryStats do
       "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
         "(POST /api/v2/query, see https://plausible.io/docs/stats-api): `site_id` is a domain from list_sites. " <>
         "Returns the results, along with the query as it was interpreted.",
+    scope: Scopes.stats_read(),
     input_schema_path: "priv/json-schemas/query-api-schema.json",
     resolve_input_schema: fn raw_schema ->
       Utils.traverse(raw_schema, fn
@@ -30,7 +31,7 @@ defmodule Plausible.Operation.QueryStats do
 
   @impl true
   def authorize(credential_context) do
-    with :ok <- CredentialContext.require_scope(credential_context, Scopes.stats_read()),
+    with :ok <- CredentialContext.require_scope(credential_context, scope()),
          :ok <- CredentialContext.require_site(credential_context) do
       CredentialContext.require_unlocked_team(credential_context)
     end
