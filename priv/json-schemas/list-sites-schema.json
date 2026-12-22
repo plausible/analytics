@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "after": {
+      "type": "string",
+      "description": "Cursor for the next page. Use `meta.after` from the previous result"
+    },
+    "before": {
+      "type": "string",
+      "description": "Cursor for the previous page. Use `meta.before` from the previous result"
+    },
+    "limit": {
+      "type": "integer",
+      "maximum": 1000,
+      "description": "Number of sites per page, up to 1000. The default is 100"
+    }
+  },
+  "additionalProperties": false
+}

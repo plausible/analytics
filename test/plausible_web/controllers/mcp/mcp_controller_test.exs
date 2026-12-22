@@ -5,6 +5,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
   alias Plausible.Auth.Scopes
   alias Plausible.OAuth
   alias Plausible.OAuth.{ProtectedResources, Token}
+  alias Plausible.Operation.{ListSites, QueryStats}
   alias Plausible.Stats.JSONSchema
 
   @version "2026-07-28"
@@ -20,6 +21,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     "method" => "tools/list",
     "params" => %{"_meta" => @valid_client_meta}
   }
+
+  @first_page_meta %{"after" => nil, "before" => nil, "limit" => 100}
 
   @list_sites_request %{
     "jsonrpc" => "2.0",
@@ -324,7 +327,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "content" => [
                    %{
                      "type" => "text",
-                     "text" => %{"sites" => []}
+                     "text" => %{"sites" => [], "meta" => @first_page_meta}
                    }
                  ],
                  "isError" => false,
@@ -595,12 +598,9 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                      "name" => "list_sites",
                      "title" => "List sites",
                      "description" =>
-                       "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
-                     "inputSchema" => %{
-                       "type" => "object",
-                       "properties" => %{},
-                       "additionalProperties" => false
-                     },
+                       "List the sites (websites) you have access to. Returns each site's domain and timezone. " <>
+                         "The list is paginated: to get the next page, pass `meta.after` from the result as `after`.",
+                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(ListSites.input_schema()),
                      "annotations" => %{"readOnlyHint" => true}
                    },
                    %{
@@ -610,7 +610,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                        "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
                          "(POST /api/v2/query, see https://plausible.io/docs/stats-api): `site_id` is a domain from list_sites. " <>
                          "Returns the results, along with the query as it was interpreted.",
-                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema()),
+                     "inputSchema" =>
+                       JSONSchema.Utils.to_draft_2020_12(QueryStats.input_schema()),
                      "annotations" => %{"readOnlyHint" => true}
                    }
                  ],
@@ -655,6 +656,20 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
   describe "tools/call list_sites" do
     setup :insert_token
 
+    test "returns a page at a time", %{conn: conn, user: user, token: t} do
+      [_oldest, middle, newest] = for _ <- 1..3, do: new_site(owner: user)
+
+      first_page = call_list_sites_page(conn, t, %{"limit" => 2})
+
+      assert Enum.map(first_page["sites"], & &1["domain"]) == [newest.domain, middle.domain]
+      assert %{"after" => cursor, "limit" => 2} = first_page["meta"]
+
+      second_page = call_list_sites_page(conn, t, %{"limit" => 2, "after" => cursor})
+
+      assert length(second_page["sites"]) == 1
+      assert second_page["meta"]["after"] == nil
+    end
+
     test "returns the team's sites", %{conn: conn, user: user, token: t} do
       site = new_site(owner: user)
 
@@ -676,7 +691,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                    %{
                      "type" => "text",
                      "text" => %{
-                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}]
+                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}],
+                       "meta" => @first_page_meta
                      }
                    }
                  ],
@@ -722,7 +738,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                  "content" => [
                    %{
                      "type" => "text",
-                     "text" => %{"sites" => []}
+                     "text" => %{"sites" => [], "meta" => @first_page_meta}
                    }
                  ],
                  "isError" => false,
@@ -754,7 +770,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                    %{
                      "type" => "text",
                      "text" => %{
-                       "sites" => [%{"domain" => mine.domain, "timezone" => mine.timezone}]
+                       "sites" => [%{"domain" => mine.domain, "timezone" => mine.timezone}],
+                       "meta" => @first_page_meta
                      }
                    }
                  ],
@@ -819,7 +836,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                    %{
                      "type" => "text",
                      "text" => %{
-                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}]
+                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}],
+                       "meta" => @first_page_meta
                      }
                    }
                  ],
@@ -859,7 +877,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                      %{
                        "type" => "text",
                        "text" => %{
-                         "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}]
+                         "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}],
+                         "meta" => @first_page_meta
                        }
                      }
                    ],
@@ -1688,7 +1707,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                    %{
                      "type" => "text",
                      "text" => %{
-                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}]
+                       "sites" => [%{"domain" => site.domain, "timezone" => site.timezone}],
+                       "meta" => @first_page_meta
                      }
                    }
                  ],
@@ -1871,6 +1891,18 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     assert json_response(conn, 401) == %{"error" => "invalid_token"}
     assert [challenge] = get_resp_header(conn, "www-authenticate")
     assert challenge =~ ~s(error="invalid_token")
+  end
+
+  defp call_list_sites_page(conn, token, arguments) do
+    conn
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> put_req_header("mcp-protocol-version", @version)
+    |> put_req_header("mcp-method", "tools/call")
+    |> put_req_header("mcp-name", "list_sites")
+    |> post("/mcp", put_in(@list_sites_request, ["params", "arguments"], arguments))
+    |> json_response(200)
+    |> decode_text_content()
+    |> get_in(["result", "content", Access.at(0), "text"])
   end
 
   defp call_list_sites(token) do

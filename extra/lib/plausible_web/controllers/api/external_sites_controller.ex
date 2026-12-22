@@ -5,11 +5,15 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
 
   import Plausible.Pagination
 
+  alias Plausible.Auth.CredentialContext
+  alias Plausible.Billing.Feature
+  alias Plausible.Operation.{InputSchemaError, ListSites}
   alias Plausible.Sites
   alias Plausible.Goal
   alias Plausible.Goals
   alias Plausible.Props
   alias Plausible.Teams
+  alias PlausibleWeb.Api.{AuthErrors, RateLimit}
   alias PlausibleWeb.Api.Helpers, as: H
 
   @default_limit 100
@@ -23,18 +27,56 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
   plug :check_maximum_limit when action in [:index, :guests_index, :teams_index, :goals_index]
 
   def index(conn, params) do
-    user = conn.assigns.current_user
-    team = conn.assigns.current_team || Teams.get(params["team_id"])
+    with {:ok, credential_context} <-
+           resolve_team(conn.assigns.credential_context, params["team_id"]),
+         :ok <- check_hourly(credential_context),
+         :ok <- require_stats_api(credential_context),
+         {:ok, result} <- ListSites.run(credential_context, list_sites_input(params)) do
+      json(conn, result)
+    else
+      {:error, %InputSchemaError{code: code, message: message}} ->
+        Plausible.OpenTelemetry.add_error_attribute(code)
+        H.bad_request(conn, message)
 
-    page =
-      user
-      |> Sites.for_user_query(team)
-      |> paginate(params, @pagination_opts)
+      {:error, :not_a_member} ->
+        AuthErrors.send_error(conn, "sites:read:*", {:error, :invalid_api_key})
 
-    json(conn, %{
-      sites: page.entries |> Enum.map(&get_site_response_for_index/1),
-      meta: pagination_meta(page.metadata)
-    })
+      error ->
+        AuthErrors.send_error(conn, "sites:read:*", error)
+    end
+  end
+
+  defp resolve_team(%CredentialContext{credential_team_id: nil} = credential_context, team_id),
+    do: CredentialContext.resolve_legacy_credential_team_by_team_id(credential_context, team_id)
+
+  defp resolve_team(credential_context, _team_id),
+    do: CredentialContext.resolve_credential_team(credential_context)
+
+  # A legacy API key uses its user's hourly limit, even with a `team_id`.
+  # The request log records it without a team too.
+  defp check_hourly(%CredentialContext{credential_team_id: nil, credential: legacy_key}),
+    do: RateLimit.check_hourly(legacy_key, nil)
+
+  defp check_hourly(credential_context),
+    do: RateLimit.check_hourly(credential_context.credential, credential_context.team)
+
+  defp require_stats_api(%CredentialContext{team: nil}), do: :ok
+
+  defp require_stats_api(credential_context),
+    do: CredentialContext.require_feature(credential_context, Feature.StatsAPI)
+
+  # Query strings carry only strings, but the input schema expects an integer.
+  defp list_sites_input(params) do
+    case params |> Map.take(["after", "before", "limit"]) do
+      %{"limit" => limit} = input when is_binary(limit) ->
+        case Integer.parse(limit) do
+          {limit, ""} -> %{input | "limit" => limit}
+          _ -> input
+        end
+
+      input ->
+        input
+    end
   end
 
   def guests_index(conn, params) do
@@ -566,10 +608,6 @@ defmodule PlausibleWeb.Api.ExternalSitesController do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:error, {:tracker_script_configuration_invalid, changeset}}
     end
-  end
-
-  defp get_site_response_for_index(site) do
-    site |> Map.take([:domain, :timezone])
   end
 
   defp get_site_response(site) do

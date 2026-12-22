@@ -28,11 +28,13 @@ defmodule PlausibleWeb.ControllerHelpers do
           assigns: %{credential_context: %Plausible.Auth.CredentialContext{} = credential_context}
         } = conn
       ) do
+    site = credential_context.site
+
     conn
     |> request_metadata()
     |> Map.merge(%{
-      site_id: credential_context.site.id,
-      site_domain: credential_context.site.domain,
+      site_id: site && site.id,
+      site_domain: site && site.domain,
       user_id: credential_context.user.id,
       team_id: credential_context.team.id
     })

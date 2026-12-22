@@ -86,6 +86,10 @@ defmodule PlausibleWeb.Router do
     plug PlausibleWeb.Plugs.AuthenticateAPIKey, scope: "stats:read:*"
   end
 
+  pipeline :sites_api_key do
+    plug PlausibleWeb.Plugs.AuthenticateAPIKey, scope: "sites:read:*"
+  end
+
   on_ee do
     pipeline :flags do
       plug :accepts, ["html"]
@@ -356,10 +360,15 @@ defmodule PlausibleWeb.Router do
     scope "/api/v1/sites", PlausibleWeb.Api do
       pipe_through :public_api
 
+      scope [] do
+        pipe_through :sites_api_key
+
+        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
+      end
+
       scope assigns: %{api_scope: "sites:read:*"} do
         pipe_through PlausibleWeb.Plugs.AuthorizePublicAPI
 
-        get "/", ExternalSitesController, :index, assigns: %{tool: "list_sites"}
         get "/teams", ExternalSitesController, :teams_index
 
         scope assigns: %{api_context: :site} do
