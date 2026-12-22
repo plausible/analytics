@@ -38,7 +38,7 @@ defmodule Plausible.Operation.QueryStats do
 
   @impl true
   def execute(%CredentialContext{site: site}, input, opts) do
-    site = Repo.preload(site, [:owners, :completed_imports])
+    site = Repo.preload(site, :completed_imports)
 
     with {:ok, query} <- Stats.Query.parse_and_build(site, input, opts) do
       {:ok, Stats.query(site, query)}

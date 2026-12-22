@@ -2,7 +2,6 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
   @moduledoc false
 
   use PlausibleWeb, :controller
-  use Plausible.Repo
   use PlausibleWeb.Plugs.ErrorHandler
 
   alias Plausible.Auth.CredentialContext
@@ -29,7 +28,7 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
 
   # Requests to the docs are authorized in the router.
   def query(conn, params) do
-    run_query(conn, Repo.preload(conn.assigns.site, :owners), params)
+    run_query(conn, conn.assigns.site, params)
   end
 
   def schema(conn, _params) do
