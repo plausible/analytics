@@ -16,9 +16,11 @@ defmodule PlausibleWeb.MCP.Tool do
               required(:title) => String.t(),
               required(:description) => String.t(),
               required(:inputSchema) => map(),
-              required(:annotations) =>
-                %{required(:readOnlyHint) => true}
-                | %{required(:destructiveHint) => true, optional(atom()) => term()}
+              required(:annotations) => %{
+                required(:readOnlyHint) => boolean(),
+                required(:openWorldHint) => boolean(),
+                required(:destructiveHint) => boolean()
+              }
             }
 
   @callback access_requirements() :: %{
