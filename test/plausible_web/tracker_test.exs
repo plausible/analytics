@@ -77,6 +77,16 @@ defmodule PlausibleWeb.TrackerTest do
       assert tracker_script_configuration.outbound_links == true
     end
 
+    test "does not allow changing site_id" do
+      site = new_site()
+      other_site = new_site()
+      tracker_script_configuration = create_config(site)
+
+      Tracker.update_script_configuration!(site, %{site_id: other_site.id}, :installation)
+
+      assert Repo.reload!(tracker_script_configuration).site_id == site.id
+    end
+
     test "can switch off a default tracking option whose goal was already deleted" do
       site = new_site()
       tracker_script_configuration = create_config(site)
