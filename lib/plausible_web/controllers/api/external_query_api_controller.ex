@@ -7,6 +7,7 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
 
   alias Plausible.Auth.CredentialContext
   alias Plausible.Billing.Feature
+  alias Plausible.Operation.{InputSchemaError, QueryStats}
   alias Plausible.Stats.{Query, QueryError}
   alias PlausibleWeb.Api.{AuthErrors, RateLimit}
 
@@ -30,19 +31,21 @@ defmodule PlausibleWeb.Api.ExternalQueryApiController do
   end
 
   def schema(conn, _params) do
-    json(conn, Plausible.Stats.JSONSchema.raw_schema())
+    json(conn, QueryStats.input_schema())
   end
 
   defp run_query(conn, site, params) do
-    case Query.parse_and_build(site, params,
-           debug_metadata: debug_metadata(conn),
-           now: conn.private[:now]
-         ) do
-      {:ok, query} ->
-        results = Plausible.Stats.query(site, query)
-        json(conn, results)
-
-      {:error, %QueryError{code: code, message: message}} ->
+    with :ok <- QueryStats.validate_input(params),
+         {:ok, query} <-
+           Query.parse_and_build(site, params,
+             debug_metadata: debug_metadata(conn),
+             now: conn.private[:now]
+           ) do
+      results = Plausible.Stats.query(site, query)
+      json(conn, results)
+    else
+      {:error, %error{code: code, message: message}}
+      when error in [InputSchemaError, QueryError] ->
         Plausible.OpenTelemetry.add_error_attribute(code)
 
         conn

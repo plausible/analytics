@@ -5,6 +5,7 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
   alias Plausible.Auth.Scopes
   alias Plausible.OAuth
   alias Plausible.OAuth.{ProtectedResources, Token}
+  alias Plausible.Operation.QueryStats
   alias Plausible.Stats.JSONSchema
 
   @version "2026-07-28"
@@ -610,7 +611,8 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
                        "Query a site's analytics. Accepts the same query as the #{Plausible.product_name()} Stats API v2 " <>
                          "(POST /api/v2/query, see https://plausible.io/docs/stats-api): `site_id` is a domain from list_sites. " <>
                          "Returns the results, along with the query as it was interpreted.",
-                     "inputSchema" => JSONSchema.Utils.to_draft_2020_12(JSONSchema.raw_schema()),
+                     "inputSchema" =>
+                       JSONSchema.Utils.to_draft_2020_12(QueryStats.input_schema()),
                      "annotations" => %{"readOnlyHint" => true}
                    }
                  ],
