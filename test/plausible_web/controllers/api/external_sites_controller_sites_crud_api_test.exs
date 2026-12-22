@@ -657,6 +657,73 @@ defmodule PlausibleWeb.Api.ExternalSitesControllerSitesCrudApiTest do
 
         assert %{"sites" => [%{"domain" => ^site_domain}]} = json_response(conn, 200)
       end
+
+      test "provided a team_id, fails when the user is not a member that team", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?team_id=" <> new_site().team.identifier)
+
+        assert json_response(conn, 401)["error"] =~ "Invalid API key."
+      end
+
+      test "lists the sites of every team when the given team is unknown", %{
+        conn: conn,
+        user: user
+      } do
+        %{domain: site_domain} = new_site(owner: user)
+
+        conn = get(conn, "/api/v1/sites?team_id=" <> Ecto.UUID.generate())
+
+        assert %{"sites" => [%{"domain" => ^site_domain}]} = json_response(conn, 200)
+      end
+
+      test "fails for a team-scoped key of a user who has left the team", %{conn: conn} do
+        team = new_site().team
+        api_key = insert(:api_key, user: new_user(), team: team, scopes: ["sites:read:*"])
+
+        conn =
+          conn
+          |> Plug.Conn.put_req_header("authorization", "Bearer #{api_key.key}")
+          |> get("/api/v1/sites")
+
+        assert json_response(conn, 401)["error"] =~ "Invalid API key."
+      end
+
+      test "lists the sites of a locked team", %{conn: conn, user: user} do
+        %{domain: site_domain} = site = new_site(owner: user)
+        site.team |> Ecto.Changeset.change(locked: true) |> Repo.update!()
+
+        conn = get(conn, "/api/v1/sites?team_id=" <> site.team.identifier)
+
+        assert %{"sites" => [%{"domain" => ^site_domain}]} = json_response(conn, 200)
+      end
+
+      test "fails when the team has no access to the Stats API", %{conn: conn, user: user} do
+        subscribe_to_growth_plan(user)
+        team = team_of(user)
+
+        conn = get(conn, "/api/v1/sites?team_id=" <> team.identifier)
+
+        assert json_response(conn, 402)["error"] =~ "does not have access to Stats API"
+      end
+
+      test "falls back to the default limit when the limit is not positive", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?limit=0")
+
+        assert json_response(conn, 200)["meta"]["limit"] == 100
+      end
+
+      test "fails when the limit is not an integer", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?limit=ten")
+
+        assert json_response(conn, 400) == %{
+                 "error" => "#/limit: Type mismatch. Expected Integer but got String."
+               }
+      end
+
+      test "ignores unknown query params", %{conn: conn} do
+        conn = get(conn, "/api/v1/sites?foo=bar")
+
+        assert %{"sites" => []} = json_response(conn, 200)
+      end
     end
 
     describe "GET /api/v1/sites/:site_id" do
