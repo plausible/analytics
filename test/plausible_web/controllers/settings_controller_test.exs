@@ -1513,6 +1513,14 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert html =~ "Stats API"
       assert html =~ "Sites API"
     end
+
+    test "shows when each key was created", %{conn: conn, user: user} do
+      insert(:api_key, user: user, inserted_at: ~N[2025-03-14 10:00:00])
+
+      html = conn |> get(~p"/settings/api-keys") |> html_response(200)
+
+      assert text(html) =~ PlausibleWeb.TextHelpers.format_date(~N[2025-03-14 10:00:00])
+    end
   end
 
   describe "POST /settings/api-keys" do

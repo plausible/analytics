@@ -43,6 +43,9 @@
           <.th :if={ee?()} hide_on_mobile>
             Type
           </.th>
+          <.th hide_on_mobile>
+            Created
+          </.th>
           <.th invisible>
             Actions
           </.th>
@@ -57,6 +60,12 @@
           <.td :if={ee?()} hide_on_mobile>
             <span :if={api_key.type == "stats_api"}>Stats API</span>
             <span :if={api_key.type == "sites_api"}>Sites API</span>
+          </.td>
+          <.td
+            hide_on_mobile
+            title={Calendar.strftime(api_key.inserted_at, "%Y-%m-%d %H:%M:%S UTC")}
+          >
+            {PlausibleWeb.TextHelpers.format_date(api_key.inserted_at)}
           </.td>
           <.td actions>
             <.delete_button
