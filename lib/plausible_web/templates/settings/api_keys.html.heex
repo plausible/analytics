@@ -26,56 +26,58 @@
         </.button_link>
       </div>
     <% else %>
-      <.filter_bar filtering_enabled?={false}>
-        <.button_link href={~p"/settings/api-keys/new"}>
-          New API Key
-        </.button_link>
-      </.filter_bar>
+      <div class="flex flex-col gap-4">
+        <.filter_bar filtering_enabled?={false}>
+          <.button_link href={~p"/settings/api-keys/new"}>
+            New API Key
+          </.button_link>
+        </.filter_bar>
 
-      <.table rows={@api_keys}>
-        <:thead>
-          <.th>
-            Name
-          </.th>
-          <.th hide_on_mobile>
-            Key
-          </.th>
-          <.th :if={ee?()} hide_on_mobile>
-            Type
-          </.th>
-          <.th hide_on_mobile>
-            Created
-          </.th>
-          <.th invisible>
-            Actions
-          </.th>
-        </:thead>
+        <.table rows={@api_keys}>
+          <:thead>
+            <.th>
+              Name
+            </.th>
+            <.th hide_on_mobile>
+              Key
+            </.th>
+            <.th :if={ee?()} hide_on_mobile>
+              Type
+            </.th>
+            <.th hide_on_mobile>
+              Created
+            </.th>
+            <.th invisible>
+              Actions
+            </.th>
+          </:thead>
 
-        <:tbody :let={api_key}>
-          <.td text={api_key.name} max_width="max-w-40" />
-          <.td hide_on_mobile>
-            {api_key.key_prefix}
-            {String.duplicate("*", 32 - 6)}
-          </.td>
-          <.td :if={ee?()} hide_on_mobile>
-            <span :if={api_key.type == "stats_api"}>Stats API</span>
-            <span :if={api_key.type == "sites_api"}>Sites API</span>
-          </.td>
-          <.td
-            hide_on_mobile
-            title={Calendar.strftime(api_key.inserted_at, "%Y-%m-%d %H:%M:%S UTC")}
-          >
-            {PlausibleWeb.TextHelpers.format_date(api_key.inserted_at)}
-          </.td>
-          <.td actions>
-            <.delete_button
-              method="delete"
-              href={~p"/settings/api-keys/#{api_key.id}"}
-              data-confirm="Are you sure you want to revoke this key? This action cannot be reversed."
-            />
-          </.td>
-        </:tbody>
-      </.table>
+          <:tbody :let={api_key}>
+            <.td text={api_key.name} max_width="max-w-40" />
+            <.td hide_on_mobile>
+              {api_key.key_prefix}
+              {String.duplicate("*", 32 - 6)}
+            </.td>
+            <.td :if={ee?()} hide_on_mobile>
+              <span :if={api_key.type == "stats_api"}>Stats API</span>
+              <span :if={api_key.type == "sites_api"}>Sites API</span>
+            </.td>
+            <.td
+              hide_on_mobile
+              title={Calendar.strftime(api_key.inserted_at, "%Y-%m-%d %H:%M:%S UTC")}
+            >
+              {PlausibleWeb.TextHelpers.format_date(api_key.inserted_at)}
+            </.td>
+            <.td actions>
+              <.delete_button
+                method="delete"
+                href={~p"/settings/api-keys/#{api_key.id}"}
+                data-confirm="Are you sure you want to revoke this key? This action cannot be reversed."
+              />
+            </.td>
+          </:tbody>
+        </.table>
+      </div>
     <% end %>
   </.tile>
 </.settings_tiles>
