@@ -762,6 +762,15 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         refute element_exists?(html, ~s|input[name="enterprise_plan[billing_product_id]"]|)
         refute element_exists?(html, ~s|input[name="enterprise_plan[billing_price_id]"]|)
         assert element_exists?(html, ~s|input[name="price[amount]"]|)
+
+        # As a default, EUR is suggested for price but not enforced
+
+        assert element_exists?(
+                 html,
+                 ~s|select[name="price[currency]"]:has(option[value="EUR"][selected])|
+               )
+
+        refute element_exists?(html, ~s|select[name="price[currency]"][value="EUR"][readonly]|)
       end
 
       @tag :skip_extra_billing_run
@@ -911,6 +920,54 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
 
         assert_received {:post, "https://sandbox-api.paddle.com/prices",
                          %{unit_price: %{amount: "108850", currency_code: :USD}}}
+      end
+
+      test "enforces the currency of currently active subscription for Paddle Billing price input",
+           %{conn: conn, user: user} do
+        team = team_of(user)
+
+        subscribe_to_billing_plan(team, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+          currency_code: "GBP"
+        )
+
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        stub_paddle_billing(self())
+        lv = open_custom_plan(conn, team)
+        html = render(lv)
+
+        assert element_exists?(html, ~s|input[name="price[amount]"]|)
+
+        assert element_exists?(
+                 html,
+                 ~s|select[name="price[currency]"][readonly]:has(option[value="GBP"][selected])|
+               )
+      end
+
+      test "does not enforce the currency of canceled subscription for Paddle Billing price input",
+           %{conn: conn, user: user} do
+        team = team_of(user)
+
+        subscribe_to_billing_plan(team, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+          currency_code: "GBP",
+          status: :deleted
+        )
+
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+        stub_paddle_billing(self())
+        lv = open_custom_plan(conn, team)
+        html = render(lv)
+
+        assert element_exists?(html, ~s|input[name="price[amount]"]|)
+
+        refute element_exists?(
+                 html,
+                 ~s|select[name="price[currency]"][readonly]|
+               )
+
+        assert element_exists?(
+                 html,
+                 ~s|select[name="price[currency]"]:has(option[value="EUR"][selected])|
+               )
       end
 
       test "doesn't save the plan when the price is invalid", %{conn: conn, user: user} do
