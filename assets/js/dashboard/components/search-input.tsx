@@ -94,7 +94,7 @@ export const SearchInput = ({
       />
       <div
         className={classNames(
-          'relative flex items-center max-w-64 w-full rounded-md border border-gray-300 dark:border-gray-750 bg-white dark:bg-gray-750 focus-within:border-indigo-500 focus-within:ring-3 focus-within:ring-indigo-500/20 dark:focus-within:ring-indigo-500/25',
+          'relative flex items-center min-w-0 max-w-64 w-full rounded-md border border-gray-300 dark:border-gray-750 bg-white dark:bg-gray-750 focus-within:border-indigo-500 focus-within:ring-3 focus-within:ring-indigo-500/20 dark:focus-within:ring-indigo-500/25',
           className
         )}
       >
@@ -106,7 +106,7 @@ export const SearchInput = ({
           ref={searchRef}
           type="text"
           placeholder=" "
-          className="peer flex-1 min-w-0 border-none bg-transparent px-3 py-1.5 text-base dark:text-gray-100 focus:outline-none focus:ring-0"
+          className="peer flex-1 min-w-0 border-none bg-transparent px-3 py-1.5 text-base pointer-fine:text-sm dark:text-gray-100 focus:outline-none focus:ring-0"
           value={value}
           onChange={handleInputChange}
         />
