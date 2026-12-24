@@ -125,9 +125,12 @@
     @apply aspect-square px-0;
   }
 
-  /* Inputs use the same size scale as buttons so the two line up side by side. */
+  /*
+   * Inputs use the same size scale as buttons so the two line up side by side.
+   * Touch devices use 16px text to prevent iOS zoom on focus.
+   */
   .input-base {
-    @apply block text-sm text-gray-900 dark:text-white dark:bg-gray-750
+    @apply block text-base pointer-fine:text-sm text-gray-900 dark:text-white dark:bg-gray-750
       border-gray-300 dark:border-gray-750 rounded-md transition-all duration-150
       selection:bg-gray-200 dark:selection:bg-gray-700 focus:outline-none
       focus:ring-3 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/25
@@ -155,10 +158,6 @@
         dark:border-transparent cursor-default focus:ring-0
         focus:border-transparent dark:focus:border-transparent;
     }
-  }
-
-  .input-text {
-    @apply text-base;
   }
 
   .input-sm {

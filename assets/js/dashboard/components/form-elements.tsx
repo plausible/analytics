@@ -7,8 +7,8 @@ export const getCharacterCount = (value: string): number => [...value].length
 export const isOverMaxLength = (value: string, maxLength: number): boolean =>
   getCharacterCount(value) > maxLength
 
-const fieldClassName =
-  'block px-3.5 py-2.5 w-full text-base dark:text-gray-300 rounded-md border border-gray-300 dark:border-gray-750 dark:bg-gray-750 focus:outline-none focus:ring-3 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/25 focus:border-indigo-500'
+const fieldClassName = 'input-base input-md w-full'
+
 interface LabeledFieldProps {
   label: string
   id: string
@@ -102,7 +102,7 @@ export const LabeledTextarea = ({
       placeholder={placeholder}
       rows={rows}
       aria-describedby={maxLength !== undefined ? `${id}-counter` : undefined}
-      className={classNames(fieldClassName, 'resize-y leading-5')}
+      className={classNames(fieldClassName, 'input-multiline resize-y')}
     />
   </LabeledField>
 )
