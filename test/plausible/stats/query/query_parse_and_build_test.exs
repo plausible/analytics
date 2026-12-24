@@ -78,6 +78,29 @@ defmodule Plausible.Stats.Query.QueryParseAndBuildTest do
 
   defp goal_names(goals), do: Enum.map(goals, & &1.display_name) |> Enum.sort()
 
+  describe "site_id" do
+    test "accepts the previous domain of a renamed site", %{site: site} do
+      old_domain = site.domain
+      {:ok, site} = Plausible.Site.Domain.change(site, "renamed-#{old_domain}")
+
+      params = %{"site_id" => old_domain, "metrics" => ["visitors"], "date_range" => "all"}
+
+      assert {:ok, %Query{site_id: site_id}} = Query.parse_and_build(site, params, now: @now)
+      assert site_id == site.id
+    end
+
+    test "rejects a site_id that does not belong to the site", %{site: site} do
+      params = %{
+        "site_id" => "other.example.com",
+        "metrics" => ["visitors"],
+        "date_range" => "all"
+      }
+
+      assert {:error, %QueryError{code: :invalid_site_id}} =
+               Query.parse_and_build(site, params, now: @now)
+    end
+  end
+
   describe "metrics" do
     test "public API does not recognize exit_rate metric", %{site: site} do
       params = %{

@@ -46,14 +46,27 @@ defmodule Plausible.Stats.Query do
 
   @type t :: %__MODULE__{}
 
-  def parse_and_build(
-        %Plausible.Site{domain: domain} = site,
-        %{"site_id" => domain} = params,
-        opts \\ []
-      ) do
-    with {:ok, %ParsedParams{} = parsed_query_params} <-
-           ApiParser.parse(params, opts) do
+  def parse_and_build(%Plausible.Site{} = site, params, opts \\ []) do
+    with :ok <- validate_site_id(site, params["site_id"]),
+         {:ok, %ParsedParams{} = parsed_query_params} <- ApiParser.parse(params, opts) do
       Builder.build(site, parsed_query_params, Keyword.get(opts, :debug_metadata, %{}))
+    end
+  end
+
+  defp validate_site_id(
+         %Plausible.Site{domain: current_domain, domain_changed_from: previous_domain},
+         site_id
+       ) do
+    case site_id do
+      ^current_domain ->
+        :ok
+
+      ^previous_domain when not is_nil(previous_domain) ->
+        :ok
+
+      _ ->
+        {:error,
+         %QueryError{code: :invalid_site_id, message: "Invalid site_id #{inspect(site_id)}."}}
     end
   end
 
