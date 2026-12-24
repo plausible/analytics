@@ -5,6 +5,22 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryValidationsTest do
 
   setup [:create_user, :create_site, :create_api_key, :use_api_key]
 
+  describe "site_id" do
+    test "accepts the previous domain of a renamed site", %{conn: conn, site: site} do
+      old_domain = site.domain
+      {:ok, site} = Plausible.Site.Domain.change(site, "renamed-#{old_domain}")
+
+      conn =
+        post(conn, "/api/v2/query", %{
+          "site_id" => old_domain,
+          "metrics" => ["visitors"],
+          "date_range" => "all"
+        })
+
+      assert json_response(conn, 200)["query"]["site_id"] == site.domain
+    end
+  end
+
   describe "feature access" do
     test "cannot break down by a custom prop without access to the props feature", %{
       conn: conn,

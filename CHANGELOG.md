@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 
 - Top pages, Entry pages and Exit pages details broken down by URL now keep separate sort orders
 - Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
+- Stats API v2 now accepts the previous domain of a renamed site as `site_id` instead of crashing with a `500`
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
 - Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
