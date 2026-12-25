@@ -959,6 +959,42 @@ defmodule PlausibleWeb.Api.StatsController.DashboardCsvExportTest do
                [""]
              ]
     end
+
+    test "custom-props.csv includes other props of events matching a custom prop filter", %{
+      conn: conn,
+      site: site
+    } do
+      {:ok, site} = Plausible.Props.allow(site, ["author", "logged_in"])
+
+      populate_stats(site, [
+        build(:pageview,
+          "meta.key": ["author", "logged_in"],
+          "meta.value": ["marko", "true"]
+        ),
+        build(:pageview,
+          "meta.key": ["author", "logged_in"],
+          "meta.value": ["uku", "false"]
+        )
+      ])
+
+      result =
+        conn
+        |> do_export(site, %{
+          @base_params
+          | date_range: "day",
+            filters: [["is", "event:props:author", ["marko"]]],
+            reports: @prop_filtered_reports
+        })
+        |> response(200)
+        |> unzip_and_parse_csv(~c"custom_props.csv")
+
+      assert result == [
+               ["property", "value", "visitors", "events", "percentage"],
+               ["author", "marko", "1", "1", "100.0"],
+               ["logged_in", "true", "1", "1", "100.0"],
+               [""]
+             ]
+    end
   end
 
   defp unzip_and_parse_csv(archive, filename) do

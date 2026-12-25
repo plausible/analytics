@@ -259,16 +259,10 @@ defmodule Plausible.Stats.Dashboard.CsvExport do
   end
 
   defp get_custom_prop_keys(site, query) do
-    case Plausible.Stats.Filters.get_toplevel_filter(query, "event:props:") do
-      [_op, "event:props:" <> key | _rest] ->
-        [key]
+    %Query.Result{results: results} = Query.Runner.run(site, query)
 
-      _ ->
-        %Query.Result{results: results} = Query.Runner.run(site, query)
-
-        Enum.map(results, fn r -> hd(r.dimensions) end)
-        |> maybe_allowed_props_only(site)
-    end
+    Enum.map(results, fn r -> hd(r.dimensions) end)
+    |> maybe_allowed_props_only(site)
   end
 
   defp get_custom_prop_queries(site, params, debug_metadata, prop_keys) do

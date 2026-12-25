@@ -55,6 +55,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Dashboard CSV export now includes other custom properties in `custom_props.csv` when filtering by a custom property, matching the dashboard UI
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
 - Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
