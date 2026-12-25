@@ -139,9 +139,30 @@ export function canAddAnnotation({
   }
 }
 
+/**
+ * Floors the date to the closest start of week. The first week bucket of a
+ * period that starts mid-week is labelled with the period start date instead of
+ * the start of that week (see `Plausible.Stats.Time.date_or_weekstart/2`), so
+ * dates of that partial week are grouped under `firstBucket` when it is given.
+ */
+const getWeekGroup = (dateString: string, firstBucket?: string | null) => {
+  const startOfWeek = parseUTCDate(dateString)
+    .startOf('week')
+    .format('YYYY-MM-DD')
+  if (firstBucket && startOfWeek < firstBucket && dateString >= firstBucket) {
+    return firstBucket
+  }
+  return startOfWeek
+}
+
+/**
+ * @param firstBucket - the first time label of the graph, needed to match
+ * the partial first week of a period that starts mid-week
+ */
 export const getAnnotationDatetimeGroup = (
   annotation: Pick<Annotation, 'datetime' | 'granularity'>,
-  interval: Interval
+  interval: Interval,
+  firstBucket?: string | null
 ): string => {
   const dateString = annotation.datetime.substring(0, 'YYYY-MM-DD'.length)
   switch (annotation.granularity) {
@@ -151,8 +172,7 @@ export const getAnnotationDatetimeGroup = (
           // floors to closest start of month for the date
           return parseUTCDate(dateString).startOf('month').format('YYYY-MM-DD')
         case Interval.week:
-          // floors to closest start of week for the date
-          return parseUTCDate(dateString).startOf('week').format('YYYY-MM-DD')
+          return getWeekGroup(dateString, firstBucket)
         case Interval.day:
         case Interval.hour:
         case Interval.minute:
@@ -167,8 +187,7 @@ export const getAnnotationDatetimeGroup = (
           // floors to closest start of month for the date
           return parseUTCDate(dateString).startOf('month').format('YYYY-MM-DD')
         case Interval.week:
-          // floors to closest start of week for the date
-          return parseUTCDate(dateString).startOf('week').format('YYYY-MM-DD')
+          return getWeekGroup(dateString, firstBucket)
         case Interval.day:
           // floors to date
           return dateString
@@ -188,10 +207,11 @@ export const groupAnnotationsByDatetime = <
   T extends Pick<Annotation, 'datetime' | 'granularity'>
 >(
   annotations: T[],
-  interval: Interval
+  interval: Interval,
+  firstBucket?: string | null
 ): Record<string, T[] | undefined> => {
   return annotations.reduce<Record<string, T[]>>((acc, annotation) => {
-    const label = getAnnotationDatetimeGroup(annotation, interval)
+    const label = getAnnotationDatetimeGroup(annotation, interval, firstBucket)
     return { ...acc, [label]: [...(acc[label] ?? []), annotation] }
   }, {})
 }
