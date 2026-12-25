@@ -92,6 +92,11 @@ defmodule Plausible.Ingestion.SourceTest do
     assert Source.resolve(%{@base_request | referrer: "https://kagi.com"}) == "Kagi"
   end
 
+  test "hottub.tech referrer is Search by Hottub" do
+    assert Source.resolve(%{@base_request | referrer: "https://hottub.tech/"}) ==
+             "Search by Hottub"
+  end
+
   test "l.threads.com referrer is Threads" do
     assert Source.resolve(%{@base_request | referrer: "https://l.threads.com"}) == "Threads"
   end
