@@ -389,17 +389,19 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
   describe "sync_enterprise" do
     test "syncs new enterprise plan" do
       team = new_site().team
+      team_id_prefix = String.slice(team.identifier, 0, 8)
 
-      insert(:enterprise_plan,
-        team: team,
-        monthly_pageview_limit: 200_000,
-        billing_interval: :monthly,
-        site_limit: 50,
-        hourly_api_request_limit: 2000,
-        team_member_limit: 20,
-        features: [Plausible.Billing.Feature.SitesAPI],
-        paddle_plan_id: "123"
-      )
+      plan =
+        insert(:enterprise_plan,
+          team: team,
+          monthly_pageview_limit: 200_000,
+          billing_interval: :monthly,
+          site_limit: 50,
+          hourly_api_request_limit: 2000,
+          team_member_limit: 20,
+          features: [Plausible.Billing.Feature.SitesAPI],
+          paddle_plan_id: "123"
+        )
 
       stub(Plausible.HTTPClient.Mock, :post, fn
         "https://vendors.paddle.com/api/2.0/subscription/plans", _headers, _params ->
@@ -412,8 +414,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
            })}
 
         "https://sandbox-api.paddle.com/products", _headers, params ->
-          product_name =
-            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
+          product_name = "Enterprise Plan #{plan.id} Team #{team_id_prefix}"
 
           assert %{
                    name: ^product_name,
@@ -486,17 +487,19 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
     test "updates existing enterprise plan" do
       team = new_site().team
+      team_id_prefix = String.slice(team.identifier, 0, 8)
 
-      insert(:enterprise_plan,
-        team: team,
-        monthly_pageview_limit: 200_000,
-        billing_interval: :monthly,
-        site_limit: 50,
-        hourly_api_request_limit: 2000,
-        team_member_limit: 20,
-        features: [Plausible.Billing.Feature.SitesAPI],
-        paddle_plan_id: "123"
-      )
+      plan =
+        insert(:enterprise_plan,
+          team: team,
+          monthly_pageview_limit: 200_000,
+          billing_interval: :monthly,
+          site_limit: 50,
+          hourly_api_request_limit: 2000,
+          team_member_limit: 20,
+          features: [Plausible.Billing.Feature.SitesAPI],
+          paddle_plan_id: "123"
+        )
 
       stub(Plausible.HTTPClient.Mock, :post, fn
         "https://vendors.paddle.com/api/2.0/subscription/plans", _headers, _params ->
@@ -511,8 +514,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       expect(Plausible.HTTPClient.Mock, :patch, 2, fn
         "https://sandbox-api.paddle.com/products/prod_123", _headers, params ->
-          product_name =
-            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
+          product_name = "Enterprise Plan #{plan.id} Team #{team_id_prefix}"
 
           assert %{
                    name: ^product_name,
@@ -660,6 +662,8 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
     test "works" do
       team = new_site().team
 
+      team_id_prefix = String.slice(team.identifier, 0, 8)
+
       ep =
         build(:enterprise_plan,
           id: 123,
@@ -674,7 +678,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         )
 
       assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
+               "Enterprise Plan 123 Team #{team_id_prefix}"
     end
   end
 
