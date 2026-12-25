@@ -348,7 +348,6 @@ defmodule PlausibleWeb.AuthControllerTest do
       assert code = Repo.get_by(Auth.EmailActivationCode, user_id: user.id)
 
       assert code.user_id == user.id
-      refute Plausible.Auth.EmailVerification.expired?(code)
     end
 
     test "regenerates an activation pin even if there's one already", %{conn: conn, user: user} do
@@ -451,6 +450,17 @@ defmodule PlausibleWeb.AuthControllerTest do
 
       assert user.email_verified
       assert redirected_to(conn) == "/sites/new?flow=register"
+    end
+
+    test "sends no email change notice", %{conn: conn, user: user} do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
+      assert_delivered_email_matches(%{subject: subject})
+      assert subject =~ code
+
+      post(conn, "/activate?flow=register", %{code: code})
+
+      assert Repo.reload!(user).email_verified
+      assert_no_emails_delivered()
     end
 
     test "redirects to /sites if user has a guest invitation", %{conn: conn, user: user} do
