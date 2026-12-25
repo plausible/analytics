@@ -37,7 +37,7 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
 
   @impl true
   def call(conn, arguments) do
-    site = Repo.preload(conn.assigns.site, [:owners, :completed_imports])
+    site = Repo.preload(conn.assigns.credential_context.site, :completed_imports)
 
     case Query.parse_and_build(site, arguments,
            debug_metadata: debug_metadata(conn),
