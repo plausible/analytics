@@ -138,7 +138,7 @@ Pages
 
 
     <section id="moduledoc">
-<p>Periodic BEAM process sampling via OpenTelemetry observable gauges.</p><p>Uses <a href="https://hexdocs.pm/recon/2.5.4/recon.html#proc_count/2"><code class="inline">:recon.proc_count/2</code></a> to sample top-N processes by memory, reductions,
+<p>Periodic BEAM process sampling via OpenTelemetry observable gauges.</p><p>Uses <a href="https://hexdocs.pm/recon/2.5.6/recon.html#proc_count/2"><code class="inline">:recon.proc_count/2</code></a> to sample top-N processes by memory, reductions,
 and message queue length. Emits data as OTel observable gauge observations,
 exported via OTLP to the configured OTel Collector.</p><p>Disabled by default. Enable with <code class="inline">BEAM_METRICS_ENABLED=true</code>.
 Collection interval controlled by <code class="inline">BEAM_METRICS_INTERVAL_MS</code> (default: 5000).</p>
