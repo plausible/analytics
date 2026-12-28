@@ -1713,12 +1713,6 @@ defmodule PlausibleWeb.MCP.MCPControllerTest do
     {:ok, token: token}
   end
 
-  defp avoid_hour_change(_context) do
-    ms_to_next_hour = :timer.hours(1) - rem(System.system_time(:millisecond), :timer.hours(1))
-    if ms_to_next_hour < :timer.seconds(5), do: Process.sleep(ms_to_next_hour + 100)
-    :ok
-  end
-
   defp call_list_sites(token) do
     build_conn()
     |> put_req_header("authorization", "Bearer " <> token)
