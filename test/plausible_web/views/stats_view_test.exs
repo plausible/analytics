@@ -3,6 +3,14 @@ defmodule PlausibleWeb.StatsViewTest do
   alias PlausibleWeb.StatsView
   doctest PlausibleWeb.StatsView
 
+  describe "stats_container_class/1" do
+    test "embedded dashboard container fills the available width" do
+      conn = %{build_conn() | params: %{}} |> Plug.Conn.assign(:embedded, true)
+
+      assert StatsView.stats_container_class(conn) == "w-full max-w-screen-xl mx-auto px-6"
+    end
+  end
+
   describe "large_number_format" do
     test "numbers under 1000 stay the same" do
       assert StatsView.large_number_format(100) == "100"
