@@ -17,7 +17,27 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryValidationsTest do
           "date_range" => "all"
         })
 
-      assert json_response(conn, 200)["query"]["site_id"] == site.domain
+      response = json_response(conn, 200)
+
+      assert response["query"]["site_id"] == site.domain
+
+      assert response["meta"]["site_id_warning"] =~ site.domain
+    end
+
+    test "does not warn when the current domain is used after a rename", %{
+      conn: conn,
+      site: site
+    } do
+      {:ok, site} = Plausible.Site.Domain.change(site, "renamed-#{site.domain}")
+
+      conn =
+        post(conn, "/api/v2/query", %{
+          "site_id" => site.domain,
+          "metrics" => ["visitors"],
+          "date_range" => "all"
+        })
+
+      refute Map.has_key?(json_response(conn, 200)["meta"], "site_id_warning")
     end
   end
 

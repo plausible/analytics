@@ -25,6 +25,7 @@ defmodule Plausible.Stats.Query do
             revenue_currencies: %{},
             revenue_warning: nil,
             site_id: nil,
+            site_id_domain_changed: false,
             consolidated_site_ids: nil,
             site_native_stats_start_at: nil,
             # Contains information to determine how to combine legacy and new time on page metrics
@@ -48,8 +49,10 @@ defmodule Plausible.Stats.Query do
 
   def parse_and_build(%Plausible.Site{} = site, params, opts \\ []) do
     with :ok <- validate_site_id(site, params["site_id"]),
-         {:ok, %ParsedParams{} = parsed_query_params} <- ApiParser.parse(params, opts) do
-      Builder.build(site, parsed_query_params, Keyword.get(opts, :debug_metadata, %{}))
+         {:ok, %ParsedParams{} = parsed_query_params} <- ApiParser.parse(params, opts),
+         {:ok, query} <-
+           Builder.build(site, parsed_query_params, Keyword.get(opts, :debug_metadata, %{})) do
+      {:ok, set(query, site_id_domain_changed: params["site_id"] == site.domain_changed_from)}
     end
   end
 
