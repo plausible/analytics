@@ -251,9 +251,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
 
         <.async_result :let={usage} assign={@api_request_usage}>
           <:loading>
-            <div class="flex gap-2 items-center text-sm text-gray-500 dark:text-gray-400">
-              <.spinner /> Loading API usage...
-            </div>
+            <PlausibleWeb.Components.Billing.api_request_usage_skeleton />
           </:loading>
           <:failed>
             <p class="text-sm text-gray-500 dark:text-gray-400">

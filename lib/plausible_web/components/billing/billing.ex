@@ -312,7 +312,7 @@ defmodule PlausibleWeb.Components.Billing do
                   :if={count > 0}
                   aria-hidden="true"
                   class={[
-                    "w-full min-h-0.5 max-h-full rounded-t-sm",
+                    "w-full min-h-0.5 max-h-full rounded-t-sm origin-bottom animate-grow-y motion-reduce:animate-none",
                     if(count >= @limit,
                       do:
                         "bg-red-400 peer-checked:bg-red-500 dark:bg-red-500/60 dark:peer-checked:bg-red-500/90",
@@ -335,12 +335,12 @@ defmodule PlausibleWeb.Components.Billing do
           <span>Now</span>
         </div>
       </div>
-      <div
-        id="api-request-usage-breakdown"
-        x-show="counts[selected] > 0"
-        x-cloak={List.last(@per_hour).count == 0}
-      >
-        <.usage_breakdown open={false} x-on:api-request-hour-selected.window="open = true">
+      <div id="api-request-usage-breakdown">
+        <.usage_breakdown
+          open={false}
+          disabled="counts[selected] === 0"
+          x-on:api-request-hour-selected.window="open = true"
+        >
           <div
             :for={{usage, index} <- @hours}
             :if={usage.count > 0}
@@ -377,6 +377,28 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  def api_request_usage_skeleton(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2 min-w-0">
+      <div class="flex justify-between items-center gap-x-3 text-sm font-medium text-gray-900 dark:text-gray-100">
+        <span>Requests this hour</span>
+        <.spinner />
+        <span class="sr-only">Loading API usage</span>
+      </div>
+      <div aria-hidden="true" class="mt-1 flex flex-col gap-2">
+        <div class="flex items-end gap-0.5 h-24 border-b border-gray-200 dark:border-gray-700">
+          <span :for={_ <- 1..24} class="flex-1"></span>
+        </div>
+        <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400">
+          <span>24h ago</span>
+          <span>Now</span>
+        </div>
+      </div>
+      <.usage_breakdown open={false} disabled="true"></.usage_breakdown>
+    </div>
+    """
+  end
+
   defp api_request_count_label(1), do: "1 request"
 
   defp api_request_count_label(count),
@@ -394,33 +416,40 @@ defmodule PlausibleWeb.Components.Billing do
 
   attr :open, :boolean, required: true
   attr :label, :string, default: nil
+  attr :disabled, :string, default: nil, doc: "Alpine expression that disables the toggle"
   attr :rest, :global
   slot :inner_block, required: true
 
   defp usage_breakdown(assigns) do
+    assigns =
+      assign(assigns,
+        expanded: if(assigns.disabled, do: "open && !(#{assigns.disabled})", else: "open")
+      )
+
     ~H"""
     <div class="flex flex-col gap-4" x-data={"{ open: #{@open} }"} {@rest}>
       <div class="flex justify-between items-center flex-wrap gap-x-3 gap-y-1 text-xs">
         <p :if={@label} class="text-gray-600 dark:text-gray-400">{@label}</p>
         <button
           type="button"
-          class="ml-auto flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+          class="ml-auto flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 disabled:text-gray-400 dark:disabled:text-gray-500 disabled:cursor-default"
           x-on:click="open = !open"
+          x-bind:disabled={@disabled}
           aria-expanded={to_string(@open)}
-          x-bind:aria-expanded="open"
+          x-bind:aria-expanded={@expanded}
         >
-          <span x-text="open ? 'Hide breakdown' : 'Show breakdown'">
+          <span x-text={"#{@expanded} ? 'Hide breakdown' : 'Show breakdown'"}>
             {if @open, do: "Hide breakdown", else: "Show breakdown"}
           </span>
           <Heroicons.chevron_down
             mini
             class={["size-3.5 translate-y-px transition-transform", @open && "rotate-180"]}
-            x-bind:class="{ 'rotate-180': open }"
+            x-bind:class={"{ 'rotate-180': #{@expanded} }"}
           />
         </button>
       </div>
       <div
-        x-show="open"
+        x-show={@expanded}
         x-cloak={!@open}
         class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100"
       >
