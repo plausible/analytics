@@ -47,7 +47,7 @@ defmodule PlausibleWeb.StatsView do
   def stats_container_class(conn) do
     cond do
       conn.assigns[:embedded] && conn.params["width"] == "manual" -> "px-6"
-      conn.assigns[:embedded] -> "max-w-screen-xl mx-auto px-6"
+      conn.assigns[:embedded] -> "w-full max-w-screen-xl mx-auto px-6"
       !conn.assigns[:embedded] -> "container print:max-w-full"
     end
   end
@@ -63,14 +63,14 @@ defmodule PlausibleWeb.StatsView do
 
   ## Examples
 
-     iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "user.gittea.io/repo"})
-     "http://localhost:8000/user.gittea.io%2Frepo"
+      iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "user.gittea.io/repo"})
+      "http://localhost:8000/user.gittea.io%2Frepo"
 
-     iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "anakin.test"})
-     "http://localhost:8000/anakin.test"
+      iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "anakin.test"})
+      "http://localhost:8000/anakin.test"
 
-     iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "café.test"})
-     "http://localhost:8000/café.test"
+      iex> PlausibleWeb.StatsView.pretty_stats_url(%Plausible.Site{domain: "café.test"})
+      "http://localhost:8000/café.test"
 
   """
   def pretty_stats_url(%Plausible.Site{domain: domain}) when is_binary(domain) do

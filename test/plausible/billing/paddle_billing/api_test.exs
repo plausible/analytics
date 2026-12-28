@@ -383,6 +383,194 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
     end
   end
 
+  describe "preview_subscription_price_change/2" do
+    test "previews the new price, prorated and billed immediately" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456/preview"
+
+        assert json_map(params) == %{
+                 "items" => [%{"price_id" => @price_id, "quantity" => 1}],
+                 "proration_billing_mode" => "prorated_immediately"
+               }
+
+        {:ok, ok(%{"id" => "sub_456", "update_summary" => %{}})}
+      end)
+
+      assert {:ok, %{"id" => "sub_456", "update_summary" => %{}}} =
+               Api.preview_subscription_price_change("sub_456", @price_id)
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:error, non_200(400, %{"error" => %{"code" => "bad_request"}})}
+      end)
+
+      assert {:error, %{"code" => "bad_request"}} =
+               Api.preview_subscription_price_change("sub_456", @price_id)
+    end
+  end
+
+  describe "change_subscription_price/2" do
+    test "switches the subscription to the new price, prorated and billed immediately" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456"
+
+        assert json_map(params) == %{
+                 "items" => [%{"price_id" => @price_id, "quantity" => 1}],
+                 "proration_billing_mode" => "prorated_immediately"
+               }
+
+        {:ok, ok(%{"id" => "sub_456", "status" => "active"})}
+      end)
+
+      assert {:ok, %{"id" => "sub_456", "status" => "active"}} =
+               Api.change_subscription_price("sub_456", @price_id)
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn _url, _headers, _params ->
+        {:error, non_200(400, %{"error" => %{"code" => "subscription_locked_pending_changes"}})}
+      end)
+
+      assert {:error, %{"code" => "subscription_locked_pending_changes"}} =
+               Api.change_subscription_price("sub_456", @price_id)
+    end
+  end
+
+  describe "create_portal_session/2" do
+    test "requests session portal for a particular customer and subscription IDs" do
+      expect(Plausible.HTTPClient.Mock, :post, fn url, _headers, params ->
+        assert url == "https://sandbox-api.paddle.com/customers/cust_123/portal-sessions"
+
+        assert json_map(params) == %{"subscription_ids" => ["sub_456"]}
+
+        {:ok,
+         ok(
+           %{
+             "urls" => %{
+               "subscriptions" => [
+                 %{
+                   "cancel_subscription" => "https://example.com/cancel",
+                   "update_subscription_payment_method" => "https://example.com/update"
+                 }
+               ]
+             }
+           },
+           %{},
+           201
+         )}
+      end)
+
+      assert {:ok,
+              %{
+                "urls" => %{
+                  "subscriptions" => [
+                    %{
+                      "cancel_subscription" => "https://example.com/cancel",
+                      "update_subscription_payment_method" => "https://example.com/update"
+                    }
+                  ]
+                }
+              }} = Api.create_portal_session("cust_123", "sub_456")
+    end
+
+    test "returns Paddle's error body for a rejected request" do
+      expect(Plausible.HTTPClient.Mock, :post, fn _url, _headers, _params ->
+        {:error, non_200(403, %{"error" => %{"code" => "forbidden"}})}
+      end)
+
+      assert {:error, %{"code" => "forbidden"}} = Api.create_portal_session("cust_123", "sub_123")
+    end
+  end
+
+  describe "get_invoices/1" do
+    test "handles pagination, fetching extra pages when available" do
+      subscription_id = "sub_passthrough_123"
+
+      expect(Plausible.HTTPClient.Mock, :get, 3, fn url, _headers, params ->
+        assert json_map(params) == %{
+                 "subscription_id" => subscription_id,
+                 "order_by" => "billed_at[DESC]",
+                 "status" => "completed"
+               }
+
+        {next_url, has_more?, page} =
+          case url do
+            "https://sandbox-api.paddle.com/transactions" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page1", true, 1}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page1" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page2", true, 2}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page2" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page3", false, 3}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page3" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page4", false, 4}
+          end
+
+        {:ok,
+         ok(
+           [%{"id" => "txn_page_#{page}"}],
+           %{"pagination" => %{"has_more" => has_more?, "next" => next_url}},
+           200
+         )}
+      end)
+
+      assert {:ok,
+              [
+                %{"id" => "txn_page_1"},
+                %{"id" => "txn_page_2"},
+                %{"id" => "txn_page_3"}
+              ]} = Api.get_invoices(subscription_id)
+    end
+
+    test "does not fetch more than extra 3 pages" do
+      subscription_id = "sub_passthrough_123"
+
+      expect(Plausible.HTTPClient.Mock, :get, 4, fn url, _headers, params ->
+        assert json_map(params) == %{
+                 "subscription_id" => subscription_id,
+                 "order_by" => "billed_at[DESC]",
+                 "status" => "completed"
+               }
+
+        {next_url, has_more?, page} =
+          case url do
+            "https://sandbox-api.paddle.com/transactions" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page1", true, 1}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page1" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page2", true, 2}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page2" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page3", true, 3}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page3" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page4", true, 4}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page4" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page5", true, 5}
+          end
+
+        {:ok,
+         ok(
+           [%{"id" => "txn_page_#{page}"}],
+           %{"pagination" => %{"has_more" => has_more?, "next" => next_url}},
+           200
+         )}
+      end)
+
+      assert {:ok,
+              [
+                %{"id" => "txn_page_1"},
+                %{"id" => "txn_page_2"},
+                %{"id" => "txn_page_3"},
+                %{"id" => "txn_page_4"}
+              ]} = Api.get_invoices(subscription_id)
+    end
+  end
+
   describe "api_domain/0" do
     test "points at the sandbox outside of production" do
       assert Api.api_domain() == "https://sandbox-api.paddle.com"
@@ -392,9 +580,9 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
   # :USD => "USD" etc.
   defp json_map(params), do: params |> Jason.encode!() |> Jason.decode!()
 
-  defp ok(data, meta \\ %{}) do
+  defp ok(data, meta \\ %{}, status \\ 200) do
     %Finch.Response{
-      status: 200,
+      status: status,
       headers: [{"content-type", "application/json"}],
       body: %{"data" => data, "meta" => meta}
     }
@@ -408,5 +596,30 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
       headers: [{"content-type", "application/json"}],
       body: body
     })
+  end
+
+  describe "API domain" do
+    test "is the sandbox in sandbox mode" do
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, _params ->
+        assert url == "https://sandbox-api.paddle.com/subscriptions/sub_456"
+        {:ok, ok(%{"id" => "sub_456"})}
+      end)
+
+      assert {:ok, _} = Api.change_subscription_price("sub_456", @price_id)
+    end
+
+    test "is the live API outside sandbox mode" do
+      patch_env(
+        :paddle_billing,
+        Keyword.put(Application.get_env(:plausible, :paddle_billing), :sandbox_mode, false)
+      )
+
+      expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, _params ->
+        assert url == "https://api.paddle.com/subscriptions/sub_456"
+        {:ok, ok(%{"id" => "sub_456"})}
+      end)
+
+      assert {:ok, _} = Api.change_subscription_price("sub_456", @price_id)
+    end
   end
 end

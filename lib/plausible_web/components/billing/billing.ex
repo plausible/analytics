@@ -59,7 +59,8 @@ defmodule PlausibleWeb.Components.Billing do
   def render_monthly_pageview_usage(%{usage: usage} = assigns)
       when is_map_key(usage, :last_30_days) do
     ~H"""
-    <.monthly_pageview_usage_breakdown
+    <.pageview_usage_period
+      label="Total billable pageviews"
       usage={@usage.last_30_days}
       limit={@limit}
       period={:last_30_days}
@@ -78,8 +79,9 @@ defmodule PlausibleWeb.Components.Billing do
     assigns = assign(assigns, :show_all, show_all)
 
     ~H"""
-    <div id="monthly_pageview_usage_container" class="flex flex-col gap-12 pb-2">
-      <.monthly_pageview_usage_breakdown
+    <div id="monthly_pageview_usage_container" class="flex flex-col gap-8">
+      <.pageview_usage_period
+        label={if @show_all, do: "Current cycle", else: "Total billable pageviews"}
         usage={@usage.current_cycle}
         limit={@limit}
         period={:current_cycle}
@@ -87,14 +89,16 @@ defmodule PlausibleWeb.Components.Billing do
         total_pageview_usage_domain={@total_pageview_usage_domain}
       />
       <%= if @show_all do %>
-        <.monthly_pageview_usage_breakdown
+        <.pageview_usage_period
+          label="Last cycle"
           usage={@usage.last_cycle}
           limit={@limit}
           period={:last_cycle}
           expanded={false}
           total_pageview_usage_domain={@total_pageview_usage_domain}
         />
-        <.monthly_pageview_usage_breakdown
+        <.pageview_usage_period
+          label="Cycle before last"
           usage={@usage.penultimate_cycle}
           limit={@limit}
           period={:penultimate_cycle}
@@ -106,75 +110,123 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  attr(:label, :string, required: true)
   attr(:usage, :map, required: true)
   attr(:limit, :any, required: true)
   attr(:period, :atom, required: true)
   attr(:expanded, :boolean, required: true)
   attr(:total_pageview_usage_domain, :string, default: nil)
 
-  defp monthly_pageview_usage_breakdown(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :total_link,
-        dashboard_url(
-          assigns.total_pageview_usage_domain,
-          assigns.usage.date_range
-        )
-      )
-
+  defp pageview_usage_period(assigns) do
     ~H"""
-    <div class="flex flex-col gap-3" x-data={"{ open: #{@expanded} }"}>
-      <div class="flex flex-col gap-2">
-        <p class="text-xs text-gray-600 dark:text-gray-400">
-          {PlausibleWeb.TextHelpers.format_date_range(@usage.date_range)}
-          <span :if={@period in [:current_cycle, :last_30_days]}>{cycle_label(@period)}</span>
-        </p>
-        <.usage_progress_bar
-          :if={@limit != :unlimited}
-          id={"total_pageviews_#{@period}"}
-          usage={@usage.total}
-          limit={@limit}
-        />
+    <.usage_item
+      progress_bar_id={"total_pageviews_#{@period}"}
+      usage={@usage.total}
+      limit={if @limit != :unlimited, do: @limit}
+    >
+      <:label>
+        {@label}
+        <.tooltip :if={@total_pageview_usage_domain} centered?={true}>
+          <:tooltip_content>View billing period in dashboard</:tooltip_content>
+          <.link
+            href={dashboard_url(@total_pageview_usage_domain, @usage.date_range)}
+            class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
+            data-test-id="total-pageviews-dashboard-link"
+          >
+            <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
+          </.link>
+        </.tooltip>
+      </:label>
+      <.pageview_usage_breakdown
+        open={@expanded}
+        usage={@usage}
+        period={@period}
+        period_label={pageview_period_label(@period, @usage.date_range)}
+      />
+    </.usage_item>
+    """
+  end
+
+  attr :progress_bar_id, :string, required: true
+  attr :usage, :integer, required: true
+
+  attr :limit, :any,
+    required: true,
+    doc: "An integer, `:unlimited`, or `nil` to show the usage alone, with no progress bar"
+
+  attr :value_test_id, :string, default: nil
+  slot :label, required: true
+  slot :inner_block
+
+  def usage_item(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2 min-w-0">
+      <div class="flex justify-between items-baseline flex-wrap gap-x-3 text-sm font-medium text-gray-900 dark:text-gray-100">
+        <span class="flex items-center gap-1">{render_slot(@label)}</span>
+        <span data-test-id={@value_test_id}>
+          {PlausibleWeb.TextHelpers.number_format(@usage)}
+          <span :if={@limit} class="font-normal text-gray-500 dark:text-gray-400">
+            / {if @limit == :unlimited,
+              do: "Unlimited",
+              else: PlausibleWeb.TextHelpers.number_format(@limit)}
+          </span>
+        </span>
       </div>
-      <button
-        class="flex justify-between items-center flex-wrap w-full text-left"
-        x-on:click="open = !open"
-      >
-        <span class="flex items-center gap-1 text-sm font-medium text-gray-900 dark:text-gray-100">
-          <Heroicons.chevron_right
+      <.usage_progress_bar
+        :if={@limit}
+        id={@progress_bar_id}
+        usage={@usage}
+        limit={@limit}
+      />
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  attr :open, :boolean, required: true
+  attr :usage, :map, required: true
+  attr :period, :atom, required: true
+  attr :period_label, :string, required: true
+
+  defp pageview_usage_breakdown(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" x-data={"{ open: #{@open} }"}>
+      <div class="flex justify-between items-center flex-wrap gap-x-3 gap-y-1 text-xs">
+        <p class="text-gray-600 dark:text-gray-400">{@period_label}</p>
+        <button
+          type="button"
+          class="flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+          x-on:click="open = !open"
+          aria-expanded={to_string(@open)}
+          x-bind:aria-expanded="open"
+        >
+          <span x-text="open ? 'Hide breakdown' : 'Show breakdown'">
+            {if @open, do: "Hide breakdown", else: "Show breakdown"}
+          </span>
+          <Heroicons.chevron_down
             mini
-            class="size-4 transition-transform"
-            x-bind:class="open ? 'rotate-90' : ''"
-          /> Total billable pageviews
-          <.tooltip :if={@total_link} centered?={true}>
-            <:tooltip_content>View billing period in dashboard</:tooltip_content>
-            <.link
-              href={@total_link}
-              class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
-              data-test-id="total-pageviews-dashboard-link"
-              x-on:click.stop
-            >
-              <.external_link_icon class="ml-0.5 size-3.5 [&_path]:stroke-2" />
-            </.link>
-          </.tooltip>
-        </span>
-        <span class="ml-5 text-sm font-medium text-gray-900 dark:text-gray-100">
-          {PlausibleWeb.TextHelpers.number_format(@usage.total)}
-          {if is_number(@limit), do: "/ #{PlausibleWeb.TextHelpers.number_format(@limit)}"}
-        </span>
-      </button>
-      <div x-show="open" class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100">
-        <.pageview_usage_row
-          id={"pageviews_#{@period}"}
-          label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
-          value={@usage.pageviews}
-        />
-        <.pageview_usage_row
-          id={"custom_events_#{@period}"}
-          label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
-          value={@usage.custom_events}
-        />
+            class={["size-3.5 transition-transform", @open && "rotate-180"]}
+            x-bind:class="{ 'rotate-180': open }"
+          />
+        </button>
+      </div>
+      <div
+        x-show="open"
+        x-cloak={!@open}
+        class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100"
+      >
+        <ul role="list" class="flex flex-col gap-3">
+          <.pageview_usage_row
+            id={"pageviews_#{@period}"}
+            label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
+            value={@usage.pageviews}
+          />
+          <.pageview_usage_row
+            id={"custom_events_#{@period}"}
+            label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
+            value={@usage.custom_events}
+          />
+        </ul>
         <div
           :if={not Enum.empty?(@usage.per_site)}
           id={"per_site_breakdown_#{@period}"}
@@ -197,8 +249,10 @@ defmodule PlausibleWeb.Components.Billing do
               </span>
               <span class="shrink-0">{PlausibleWeb.TextHelpers.number_format(site.total)}</span>
             </div>
-            <.pageview_usage_row label="Pageviews" value={site.pageviews} />
-            <.pageview_usage_row label="Custom events" value={site.custom_events} />
+            <ul role="list" class="flex flex-col gap-3">
+              <.pageview_usage_row label="Pageviews" value={site.pageviews} />
+              <.pageview_usage_row label="Custom events" value={site.custom_events} />
+            </ul>
           </div>
         </div>
       </div>
@@ -212,13 +266,13 @@ defmodule PlausibleWeb.Components.Billing do
 
   defp pageview_usage_row(assigns) do
     ~H"""
-    <div id={@id} class="flex justify-between flex-wrap">
-      <span class="flex items-center gap-1">
-        <span class="inline-block size-4 text-center">•</span>
+    <li id={@id} class="flex justify-between items-baseline flex-wrap">
+      <span class="flex items-baseline gap-1">
+        <span class="w-4 shrink-0 text-center" aria-hidden="true">•</span>
         {@label}
       </span>
       <span class="ml-5">{PlausibleWeb.TextHelpers.number_format(@value)}</span>
-    </div>
+    </li>
     """
   end
 
@@ -231,8 +285,11 @@ defmodule PlausibleWeb.Components.Billing do
       "?period=custom&from=#{Date.to_iso8601(date_range.first)}&to=#{Date.to_iso8601(date_range.last)}"
   end
 
-  defp cycle_label(:current_cycle), do: "(current cycle)"
-  defp cycle_label(:last_30_days), do: "(last 30 days)"
+  defp pageview_period_label(:last_30_days, date_range),
+    do: "#{PlausibleWeb.TextHelpers.format_date_range(date_range)} (last 30 days)"
+
+  defp pageview_period_label(_past_cycle, date_range),
+    do: PlausibleWeb.TextHelpers.format_date_range(date_range)
 
   @doc """
   Renders a color-coded progress bar based on usage percentage.
@@ -322,8 +379,11 @@ defmodule PlausibleWeb.Components.Billing do
   slot :inner_block, required: true
 
   def paddle_button(assigns) do
-    js_action_expr =
-      start_paddle_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user)
+    {checkout_disabled, js_action_expr} =
+      case start_checkout_expr(assigns.paddle_product_id, assigns.team, assigns.user) do
+        {:ok, expr} -> {assigns.checkout_disabled, expr}
+        {:error, _} -> {true, ""}
+      end
 
     confirmed =
       if assigns.confirm_message, do: "confirm(\"#{assigns.confirm_message}\")", else: "true"
@@ -332,6 +392,7 @@ defmodule PlausibleWeb.Components.Billing do
       assigns
       |> assign(:confirmed, confirmed)
       |> assign(:js_action_expr, js_action_expr)
+      |> assign(:checkout_disabled, checkout_disabled)
 
     ~H"""
     <button
@@ -348,12 +409,71 @@ defmodule PlausibleWeb.Components.Billing do
     """
   end
 
+  defp start_checkout_expr(paddle_product_id, team, user) do
+    case Plausible.Teams.Billing.new_subscription_type(team) do
+      :classic -> {:ok, start_paddle_checkout_expr(paddle_product_id, team, user)}
+      :billing -> start_billing_checkout_expr(paddle_product_id, team, user)
+    end
+  end
+
+  defp start_billing_checkout_expr(paddle_product_id, team, user) do
+    with {:ok, price_id} <- Plausible.Billing.billing_price_id(team && team.id, paddle_product_id) do
+      custom_data =
+        if team, do: %{user_id: user.id, team_id: team.id}, else: %{user_id: user.id}
+
+      checkout_params =
+        Jason.encode!(%{
+          items: [%{priceId: price_id, quantity: 1}],
+          customer: %{email: user.email},
+          customData: custom_data,
+          settings: %{
+            displayMode: "overlay",
+            allowLogout: false,
+            successUrl: PlausibleWeb.Endpoint.url() <> ~p"/billing/upgrade-success"
+          }
+        })
+
+      {:ok, "Paddle.Checkout.open(#{checkout_params})"}
+    end
+  end
+
+  attr :team, :map, default: nil
+
+  def paddle_script(assigns) do
+    ~H"""
+    <%= case Plausible.Teams.Billing.new_subscription_type(@team) do %>
+      <% :classic -> %>
+        <.paddle_classic_script />
+      <% :billing -> %>
+        <.paddle_billing_script />
+    <% end %>
+    """
+  end
+
+  defp paddle_billing_script(assigns) do
+    assigns =
+      assigns
+      |> assign(:sandbox_mode?, Plausible.Billing.PaddleBilling.sandbox_mode?())
+      |> assign(:client_token, Plausible.Billing.PaddleBilling.client_token())
+
+    ~H"""
+    <script type="text/javascript" src="https://cdn.paddle.com/paddle/v2/paddle.js">
+    </script>
+    <script :if={@sandbox_mode?}>
+      Paddle.Environment.set("sandbox")
+    </script>
+    <script data-token={@client_token}>
+      Paddle.Initialize({token: document.currentScript.dataset.token})
+    </script>
+    """
+  end
+
   if Mix.env() == :dev do
     def start_paddle_checkout_expr(paddle_product_id, _team, _user) do
       "window.location = '#{~p"/dev/billing/create-subscription-form/#{paddle_product_id}"}'"
     end
 
-    def paddle_script(assigns), do: ~H""
+    defp paddle_classic_script(assigns), do: ~H""
   else
     def start_paddle_checkout_expr(paddle_product_id, team, user) do
       passthrough =
@@ -376,7 +496,7 @@ defmodule PlausibleWeb.Components.Billing do
       "Paddle.Checkout.open(#{paddle_checkout_params})"
     end
 
-    def paddle_script(assigns) do
+    defp paddle_classic_script(assigns) do
       ~H"""
       <script type="text/javascript" src="https://cdn.paddle.com/paddle/paddle.js">
       </script>

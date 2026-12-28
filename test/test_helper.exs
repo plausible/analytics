@@ -16,6 +16,8 @@ if Mix.env() != :e2e_test do
   FunWithFlags.enable(:annotations)
 
   Ecto.Adapters.SQL.Sandbox.mode(Plausible.Repo, :manual)
+
+  :ok = :telemetry.detach({OpentelemetryPhoenix, :endpoint_start})
 end
 
 # warn about minio if it's included in tests but not running
@@ -23,7 +25,12 @@ if :minio in Keyword.fetch!(ExUnit.configuration(), :include) do
   Plausible.TestUtils.ensure_minio()
 end
 
-default_exclude = [:slow, :minio, :migrations]
+default_exclude =
+  if System.get_env("BILLING_SUBSCRIPTIONS") == "1" do
+    [:skip_extra_billing_run, :slow, :minio, :migrations]
+  else
+    [:slow, :minio, :migrations]
+  end
 
 # avoid slowdowns contacting the code server
 for {app, _, _} <- Application.loaded_applications() do

@@ -6,7 +6,7 @@ config :plausible, PlausibleWeb.Endpoint, server: false
 
 config :bcrypt_elixir, :log_rounds, 4
 
-config :sentry, test_mode: true
+config :sentry, test_mode: true, dedup_events: false
 
 config :plausible, Plausible.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
@@ -20,6 +20,7 @@ config :plausible, Plausible.Mailer, adapter: Bamboo.TestAdapter
 
 config :plausible,
   paddle_classic_api: Plausible.Billing.PaddleClassic.TestApiMock,
+  paddle_billing_api: Plausible.Billing.PaddleBilling.TestApiMock,
   google_api: Plausible.Google.API.Mock
 
 config :bamboo, :refute_timeout, 10
@@ -30,6 +31,8 @@ config :plausible,
 
 config :plausible,
   dns_lookup_impl: Plausible.DnsLookup.Mock
+
+config :plausible, ssrf_ip_check: Plausible.IP.Tools.Mock
 
 config :plausible, Plausible.Cache, enabled: false
 
@@ -47,11 +50,6 @@ config :plausible, Plausible.InstallationSupport.Checks.FetchBody,
 config :plausible, Plausible.InstallationSupport.Checks.Installation,
   req_opts: [
     plug: {Req.Test, Plausible.InstallationSupport.Checks.Installation}
-  ]
-
-config :plausible, Plausible.HelpScout,
-  req_opts: [
-    plug: {Req.Test, Plausible.HelpScout}
   ]
 
 config :plausible, Plausible.Postmark,
@@ -75,6 +73,13 @@ config :plausible, Plausible.OAuth.CIMD,
     plug: {Req.Test, Plausible.OAuth.CIMD}
   ]
 
+config :plausible, Plausible.Auth.SSO.Domain.Verification,
+  req_opts: [
+    plug: {Req.Test, Plausible.Auth.SSO.Domain.Verification}
+  ]
+
 config :plausible, Plausible.Session.Salts, interval: :timer.hours(1)
+
+config :plausible, Plausible.ApiRequestLog.HourlyUsage, interval: 100
 
 config :plausible, max_goals_per_site: 10

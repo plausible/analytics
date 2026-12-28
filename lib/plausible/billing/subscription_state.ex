@@ -11,7 +11,7 @@ defmodule Plausible.Billing.SubscriptionState do
   """
   use Plausible.Repo
 
-  alias Plausible.Billing.{EnterprisePlan, SiteLocker, Subscription}
+  alias Plausible.Billing.{EnterprisePlan, PaddleClassic, Plans, SiteLocker}
   alias Plausible.TeamDeletionSchedules
   alias Plausible.Teams
 
@@ -23,7 +23,7 @@ defmodule Plausible.Billing.SubscriptionState do
   returned, after reporting to Sentry if the incoming data differs from it.
   """
   def create(team, attrs) do
-    changeset = Subscription.create_changeset(team, attrs)
+    changeset = PaddleClassic.Subscription.create_changeset(team, attrs)
 
     case Repo.insert(changeset,
            on_conflict: :nothing,
@@ -42,7 +42,7 @@ defmodule Plausible.Billing.SubscriptionState do
   """
   def update(subscription, attrs) do
     subscription
-    |> Subscription.changeset(attrs)
+    |> PaddleClassic.Subscription.changeset(attrs)
     |> Repo.update!()
     |> apply_subscription_state()
   end
@@ -57,16 +57,27 @@ defmodule Plausible.Billing.SubscriptionState do
 
     updated =
       subscription
-      |> Subscription.changeset(attrs)
+      |> PaddleClassic.Subscription.changeset(attrs)
       |> Repo.update!()
 
-    for recipient <- subscription.team.owners ++ subscription.team.billing_members do
+    notify_cancellation(subscription.team)
+
+    updated
+  end
+
+  @doc """
+  Sends the cancellation email to the team's owners and billing members.
+  """
+  def notify_cancellation(team) do
+    team = Repo.preload(team, [:owners, :billing_members])
+
+    for recipient <- team.owners ++ team.billing_members do
       recipient
       |> PlausibleWeb.Email.cancellation_email()
       |> Plausible.Mailer.send()
     end
 
-    updated
+    :ok
   end
 
   @doc """
@@ -76,7 +87,7 @@ defmodule Plausible.Billing.SubscriptionState do
   def record_payment(subscription, attrs) do
     subscription =
       subscription
-      |> Subscription.changeset(attrs)
+      |> PaddleClassic.Subscription.changeset(attrs)
       |> Repo.update!()
       |> Repo.preload(:team)
 
@@ -112,24 +123,23 @@ defmodule Plausible.Billing.SubscriptionState do
   end
 
   defp maybe_adjust_api_key_limits(team) do
-    plan =
-      Repo.get_by(EnterprisePlan,
-        team_id: team.id,
-        paddle_plan_id: team.subscription.paddle_plan_id
-      )
+    case Plans.get_enterprise_plan(team.subscription) do
+      %EnterprisePlan{hourly_api_request_limit: limit} ->
+        Repo.update_all(
+          from(t in Teams.Team, where: t.id == ^team.id),
+          set: [hourly_api_request_limit: limit]
+        )
 
-    if plan do
-      Repo.update_all(
-        from(t in Teams.Team, where: t.id == ^team.id),
-        set: [hourly_api_request_limit: plan.hourly_api_request_limit]
-      )
+      _ ->
+        :ok
     end
 
     team
   end
 
   defp handle_conflict(webhook_type, paddle_subscription_id, changeset) do
-    existing = Repo.get_by!(Subscription, paddle_subscription_id: paddle_subscription_id)
+    existing =
+      Repo.get_by!(PaddleClassic.Subscription, paddle_subscription_id: paddle_subscription_id)
 
     diff = changeset_diff(changeset, existing)
 

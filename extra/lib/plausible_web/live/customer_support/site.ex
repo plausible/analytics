@@ -29,7 +29,7 @@ defmodule PlausibleWeb.Live.CustomerSupport.Site do
         |> assign(:site, site)
         |> assign(:tab, tab)
 
-      {:noreply, go_to_tab(socket, tab, params, :site, tab_component(tab))}
+      {:noreply, socket}
     else
       {:noreply, redirect(socket, to: ~p"/cs")}
     end

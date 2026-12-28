@@ -1,0 +1,140 @@
+defmodule Plausible.Stats.Query.DashboardParserTest do
+  use Plausible.DataCase
+  import Plausible.Stats.Query.DashboardParser
+  alias Plausible.Stats.QueryError
+  alias Plausible.Stats.Query.ParsedParams
+
+  @base_params %{
+    "date_range" => "28d",
+    "relative_date" => nil,
+    "filters" => [],
+    "dimensions" => [],
+    "metrics" => ["visitors"],
+    "include" => %{
+      "imports" => true,
+      "imports_meta" => false,
+      "compare" => nil,
+      "compare_match_day_of_week" => true
+    }
+  }
+
+  describe "input_date_range" do
+    test "parses date_range" do
+      params = Map.merge(@base_params, %{"date_range" => ["2021-01-01", "2021-03-05"]})
+      {:ok, parsed} = parse(params)
+
+      assert %ParsedParams{
+               input_date_range: {:date_range, ~D[2021-01-01], ~D[2021-03-05]}
+             } = parsed
+    end
+  end
+
+  describe "relative_date" do
+    test "parses relative_date" do
+      params = Map.merge(@base_params, %{"relative_date" => "2021-05-05"})
+      {:ok, parsed} = parse(params)
+      assert %ParsedParams{relative_date: ~D[2021-05-05]} = parsed
+    end
+  end
+
+  describe "include.imports" do
+    test "true -> true" do
+      params = %{@base_params | "include" => %{@base_params["include"] | "imports" => true}}
+      {:ok, parsed} = parse(params)
+      assert parsed.include.imports == true
+    end
+
+    test "invalid -> false" do
+      params = %{@base_params | "include" => %{@base_params["include"] | "imports" => "foo"}}
+      {:ok, parsed} = parse(params)
+      assert parsed.include.imports == false
+    end
+
+    test "false -> false" do
+      params = %{@base_params | "include" => %{@base_params["include"] | "imports" => false}}
+      {:ok, parsed} = parse(params)
+      assert parsed.include.imports == false
+    end
+  end
+
+  describe "include.compare" do
+    test "parses compare" do
+      params = %{
+        @base_params
+        | "include" => %{@base_params["include"] | "compare" => "previous_period"}
+      }
+
+      {:ok, parsed} = parse(params)
+      assert parsed.include.compare == :previous_period
+    end
+  end
+
+  describe "include.compare_match_day_of_week" do
+    test "parses compare_match_day_of_week" do
+      params = %{
+        @base_params
+        | "include" => %{@base_params["include"] | "compare_match_day_of_week" => true}
+      }
+
+      {:ok, parsed} = parse(params)
+      assert parsed.include.compare_match_day_of_week == true
+    end
+  end
+
+  describe "dimensions" do
+    test "parses breakdown-only dimensions" do
+      params = Map.merge(@base_params, %{"dimensions" => ["event:prop_key"]})
+      {:ok, parsed} = parse(params)
+      assert parsed.dimensions == ["event:prop_key"]
+    end
+  end
+
+  describe "order_by" do
+    test "breakdown-only dimensions can be used in order_by" do
+      params =
+        Map.merge(@base_params, %{
+          "dimensions" => ["event:prop_key"],
+          "order_by" => [["event:prop_key", "asc"]]
+        })
+
+      {:ok, parsed} = parse(params)
+      assert parsed.order_by == [{"event:prop_key", :asc}]
+    end
+  end
+
+  describe "filters" do
+    test "parses filters" do
+      params = Map.merge(@base_params, %{"filters" => [["is", "visit:source", ["Bing"]]]})
+      {:ok, parsed} = parse(params)
+      assert parsed.filters == [[:is, "visit:source", ["Bing"]]]
+    end
+  end
+
+  describe "metrics" do
+    test "valid metrics" do
+      params = Map.merge(@base_params, %{"metrics" => ["visitors", "group_conversion_rate"]})
+      assert {:ok, parsed} = parse(params)
+      assert parsed.metrics == [:visitors, :group_conversion_rate]
+    end
+
+    test "at least one metric required" do
+      params = Map.merge(@base_params, %{"metrics" => []})
+      assert {:error, %QueryError{code: :invalid_metrics}} = parse(params)
+    end
+  end
+
+  describe "fixing now" do
+    test "now can't be fixed externally via params" do
+      params = Map.merge(@base_params, %{"now" => "2026-02-17T10:08:52.272894Z"})
+      {:ok, parsed} = parse(params)
+
+      assert parsed.now == nil
+    end
+
+    test "now can be fixed as an optional extra argument to parse/2" do
+      {:ok, parsed} = parse(@base_params, now: ~U[2026-02-17 10:08:00Z])
+
+      assert parsed.now == ~U[2026-02-17 10:08:00Z]
+    end
+  end
+end

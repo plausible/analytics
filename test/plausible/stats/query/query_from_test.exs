@@ -171,18 +171,6 @@ defmodule Plausible.Stats.Query.QueryFromTest do
     assert q.utc_time_range.last == ~U[2019-01-16 04:59:59Z]
   end
 
-  @tag :ee_only
-  test "adds sample_threshold :no_sampling to query struct", %{site: site} do
-    q = Query.from(site, %{"period" => "30d", "sample_threshold" => "infinite"})
-    assert q.sample_threshold == :no_sampling
-  end
-
-  @tag :ee_only
-  test "casts sample_threshold to integer in query struct", %{site: site} do
-    q = Query.from(site, %{"period" => "30d", "sample_threshold" => "30000000"})
-    assert q.sample_threshold == 30_000_000
-  end
-
   describe "&date_range/2" do
     defp date_range({first, last}, timezone, now \\ nil, opts \\ []) do
       %Query{

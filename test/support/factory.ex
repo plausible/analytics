@@ -2,7 +2,8 @@ defmodule Plausible.Factory do
   @moduledoc """
   See https://ecto.hexdocs.pm/test-factories.html
   """
-  use ExMachina.Ecto, repo: Plausible.Repo
+  use ExMachina
+  use Plausible.Factory.BillingModeStrategy, repo: Plausible.Repo
   require Plausible.Billing.Subscription.Status
   alias Plausible.Billing.Subscription
 
@@ -201,11 +202,40 @@ defmodule Plausible.Factory do
   end
 
   def subscription_factory do
-    %Plausible.Billing.Subscription{
+    %Plausible.Billing.PaddleClassic.Subscription{
       paddle_subscription_id: sequence(:paddle_subscription_id, &"subscription-#{&1}"),
       paddle_plan_id: sequence(:paddle_plan_id, &"plan-#{&1}"),
       cancel_url: "cancel.com",
       update_url: "cancel.com",
+      status: Subscription.Status.active(),
+      next_bill_amount: "6.00",
+      next_bill_date: Date.utc_today(),
+      last_bill_date: Date.utc_today(),
+      currency_code: "USD"
+    }
+  end
+
+  def free_subscription_factory do
+    build(:subscription,
+      paddle_subscription_id: nil,
+      paddle_plan_id: "free_10k",
+      cancel_url: nil,
+      update_url: nil,
+      status: Plausible.Billing.Subscription.Status.active(),
+      next_bill_date: nil,
+      last_bill_date: nil,
+      next_bill_amount: "0",
+      currency_code: "EUR"
+    )
+  end
+
+  def billing_subscription_factory do
+    %Plausible.Billing.PaddleBilling.Subscription{
+      billing_subscription_id: sequence(:billing_subscription_id, &"sub_#{&1}"),
+      billing_customer_id: sequence(:billing_customer_id, &"ctm_#{&1}"),
+      billing_product_id: "pro_test",
+      billing_price_id: sequence(:billing_price_id, &"pri_#{&1}"),
+      billing_interval: :monthly,
       status: Subscription.Status.active(),
       next_bill_amount: "6.00",
       next_bill_date: Date.utc_today(),

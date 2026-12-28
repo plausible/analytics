@@ -8,6 +8,9 @@ defmodule PlausibleWeb.SettingsController do
 
   require Logger
 
+  @api_key_token_salt "new-api-key"
+  @api_key_token_max_age_seconds 3600
+
   plug Plausible.Plugs.AuthorizeTeamAccess,
        [:owner, :admin]
        when action in [:update_team_name]
@@ -22,9 +25,15 @@ defmodule PlausibleWeb.SettingsController do
             ]
 
   plug Plausible.Plugs.RestrictUserType,
-       [deny: :sso] when action in [:update_name, :update_email, :update_password]
-
-  plug :require_mcp_feature_flag when action in [:connected_apps, :revoke_connected_app]
+       [deny: :sso]
+       when action in [
+              :update_name,
+              :update_email,
+              :update_password,
+              :confirm_email_change,
+              :resend_email_change_code,
+              :cancel_email_change
+            ]
 
   def index(conn, _params) do
     redirect(conn, to: ~p"/settings/preferences")
@@ -174,46 +183,71 @@ defmodule PlausibleWeb.SettingsController do
   end
 
   def new_api_key(conn, _params) do
+    current_user = conn.assigns.current_user
     current_team = conn.assigns[:current_team]
 
     sites_api_enabled? =
       Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
 
     changeset = Auth.ApiKey.changeset(%Auth.ApiKey{type: "stats_api"}, current_team, %{})
+    key = Ecto.Changeset.get_change(changeset, :key)
 
-    render(conn, "new_api_key.html", changeset: changeset, sites_api_enabled?: sites_api_enabled?)
+    key_token =
+      Phoenix.Token.sign(
+        conn,
+        @api_key_token_salt,
+        {current_user.id, current_team.id, Auth.ApiKey.do_hash(key)}
+      )
+
+    render(conn, "new_api_key.html",
+      changeset: changeset,
+      key_token: key_token,
+      sites_api_enabled?: sites_api_enabled?
+    )
   end
 
-  def create_api_key(conn, %{"api_key" => %{"name" => name, "key" => key, "type" => type}}) do
+  def create_api_key(conn, %{"api_key" => %{} = params}) do
     current_user = conn.assigns.current_user
     current_team = conn.assigns.current_team
 
-    sites_api_enabled? =
-      Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
-
-    api_key_fn =
-      if type == "sites_api" do
+    create_key =
+      if params["type"] == "sites_api" do
         &Auth.create_sites_api_key/4
       else
         &Auth.create_stats_api_key/4
       end
 
-    case api_key_fn.(current_user, current_team, name, key) do
-      {:ok, _api_key} ->
-        conn
-        |> put_flash(:success, "API key created successfully")
-        |> redirect(to: ~p"/settings/api-keys#api-keys")
-
+    with %{"name" => name, "type" => _, "key" => key, "key_token" => key_token}
+         when is_binary(key) and is_binary(key_token) <- params,
+         expected = {current_user.id, current_team.id, Auth.ApiKey.do_hash(key)},
+         {:ok, ^expected} <-
+           Phoenix.Token.verify(conn, @api_key_token_salt, key_token,
+             max_age: @api_key_token_max_age_seconds
+           ),
+         {:ok, _api_key} <- create_key.(current_user, current_team, name, key) do
+      conn
+      |> put_flash(:success, "API key created successfully")
+      |> redirect(to: ~p"/settings/api-keys#api-keys")
+    else
       {:error, :upgrade_required} ->
         conn
         |> put_flash(:error, "Your current subscription plan does not include Sites API access")
         |> redirect(to: ~p"/settings/api-keys/new")
 
-      {:error, changeset} ->
+      {:error, %Ecto.Changeset{} = changeset} ->
+        sites_api_enabled? =
+          Plausible.Billing.Feature.SitesAPI.check_availability(current_team) == :ok
+
         render(conn, "new_api_key.html",
-          changeset: changeset,
+          changeset: Ecto.Changeset.put_change(changeset, :type, params["type"]),
+          key_token: params["key_token"],
           sites_api_enabled?: sites_api_enabled?
         )
+
+      _ ->
+        conn
+        |> put_flash(:error, "This API key form is no longer valid. Please try again.")
+        |> redirect(to: ~p"/settings/api-keys/new")
     end
   end
 
@@ -231,34 +265,45 @@ defmodule PlausibleWeb.SettingsController do
     end
   end
 
-  def connected_apps(conn, _params) do
-    grants = Plausible.OAuth.list_grants(conn.assigns.current_user)
+  def connected_apps(conn, params) do
+    include_revoked = params["include_revoked"] == "true"
 
-    render(conn, :connected_apps, layout: {PlausibleWeb.LayoutView, :settings}, grants: grants)
+    page =
+      with page when is_binary(page) <- params["page"],
+           {page, ""} when page >= 1 <- Integer.parse(page) do
+        page
+      else
+        _ -> 1
+      end
+
+    grants =
+      Plausible.OAuth.list_grants(conn.assigns.current_user,
+        include_revoked: include_revoked,
+        page: page
+      )
+
+    render(conn, :connected_apps,
+      layout: {PlausibleWeb.LayoutView, :settings},
+      grants: grants,
+      grant_counts: Plausible.OAuth.count_grants(conn.assigns.current_user),
+      include_revoked: include_revoked
+    )
   end
 
-  def revoke_connected_app(conn, %{"id" => id}) do
+  def revoke_connected_app(conn, %{"id" => id} = params) do
+    query = Map.take(params, ["page", "include_revoked"])
+    redirect_path = ~p"/settings/connected-apps?#{query}" <> "#connected-apps"
+
     case Plausible.OAuth.revoke_user_grant(conn.assigns.current_user, id) do
       :ok ->
         conn
         |> put_flash(:success, "Access revoked successfully")
-        |> redirect(to: ~p"/settings/connected-apps#connected-apps")
+        |> redirect(to: redirect_path)
 
       {:error, :not_found} ->
         conn
         |> put_flash(:error, "Could not find connected app to revoke")
-        |> redirect(to: ~p"/settings/connected-apps#connected-apps")
-    end
-  end
-
-  # remove on rollout
-  defp require_mcp_feature_flag(conn, _opts) do
-    if FunWithFlags.enabled?(:mcp, for: conn.assigns.current_user) do
-      conn
-    else
-      conn
-      |> render_error(404)
-      |> halt()
+        |> redirect(to: redirect_path)
     end
   end
 
@@ -350,15 +395,22 @@ defmodule PlausibleWeb.SettingsController do
     user = conn.assigns.current_user
 
     with :ok <- Auth.rate_limit(:email_change_user, user),
-         changes = Auth.User.email_changeset(user, params),
-         {:ok, user} <- Repo.update(changes) do
-      if user.email_verified do
-        handle_email_updated(conn)
-      else
-        Auth.EmailVerification.issue_code(user)
-        redirect(conn, to: ~p"/activate")
+         {:ok, outcome, user} <-
+           Auth.EmailChange.request(user, params["email"], params["password"]) do
+      case outcome do
+        :pending -> redirect(conn, to: ~p"/settings/security")
+        :changed -> handle_email_updated(conn, user.email)
       end
     else
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{params["email"]}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
+
       {:error, %Ecto.Changeset{} = changeset} ->
         render_security(conn, email_changeset: changeset)
 
@@ -390,6 +442,70 @@ defmodule PlausibleWeb.SettingsController do
         )
         |> redirect(to: ~p"/activate")
     end
+  end
+
+  def confirm_email_change(conn, %{"code" => code}) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_ip, conn),
+         :ok <- Auth.rate_limit(:activation_user, user),
+         {:ok, user} <- Auth.EmailChange.confirm(user, code) do
+      handle_email_updated(conn, user.email)
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many attempts. Please wait a few minutes before trying again."
+        )
+
+      {:error, :incorrect} ->
+        render_security(conn, email_change_error: "That code didn't work. Please try again.")
+
+      {:error, :expired} ->
+        render_security(conn,
+          email_change_error: "The code has expired. Please request a new one."
+        )
+
+      {:error, %Ecto.Changeset{errors: [email: _]}} ->
+        render_security(conn, email_change_error: "This email address is already taken.")
+    end
+  end
+
+  def resend_email_change_code(conn, _params) do
+    user = conn.assigns.current_user
+
+    with :ok <- Auth.rate_limit(:activation_request_ip, conn),
+         :ok <- Auth.rate_limit(:activation_request_user, user),
+         :ok <- Auth.EmailChange.resend_code(user) do
+      conn
+      |> put_flash(:success, "We sent a new code to #{user.pending_email}.")
+      |> redirect(to: ~p"/settings/security")
+    else
+      {:error, {:rate_limit, _}} ->
+        render_security(conn,
+          email_change_error: "Too many code requests. Please wait before requesting another."
+        )
+
+      {:error, :not_pending} ->
+        redirect(conn, to: ~p"/settings/security")
+
+      {:error, mail_error} when mail_error in [:unknown_error, :suppressed] ->
+        conn
+        |> put_flash(
+          :error,
+          "We couldn't send a code to #{user.pending_email}. " <>
+            "Check the address, then cancel the change and try again."
+        )
+        |> redirect(to: ~p"/settings/security")
+    end
+  end
+
+  def cancel_email_change(conn, _params) do
+    user = conn.assigns.current_user
+    Auth.EmailChange.cancel(user)
+
+    conn
+    |> put_flash(:success, "Email change cancelled. Your email is still #{user.email}.")
+    |> redirect(to: ~p"/settings/security")
   end
 
   def update_password(conn, %{"user" => params}) do
@@ -439,6 +555,7 @@ defmodule PlausibleWeb.SettingsController do
       totp_enabled?: Auth.TOTP.enabled?(conn.assigns.current_user),
       user_sessions: user_sessions,
       email_changeset: email_changeset,
+      email_change_error: Keyword.get(opts, :email_change_error),
       password_changeset: password_changeset,
       layout: {PlausibleWeb.LayoutView, :settings},
       connect_live_socket: true
@@ -487,9 +604,9 @@ defmodule PlausibleWeb.SettingsController do
     end
   end
 
-  defp handle_email_updated(conn) do
+  defp handle_email_updated(conn, email) do
     conn
-    |> put_flash(:success, "Email updated")
+    |> put_flash(:success, "Email changed to #{email}")
     |> redirect(to: ~p"/settings/security#update-email")
   end
 end

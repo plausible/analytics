@@ -6,10 +6,13 @@ defmodule Plausible.Stats.Time do
   alias Plausible.Stats.{Query, DateTimeRange}
 
   @spec utc_boundaries(Query.t()) :: {NaiveDateTime.t(), NaiveDateTime.t()}
-  def utc_boundaries(%Query{
-        utc_time_range: time_range,
-        site_native_stats_start_at: native_stats_start_at
-      }) do
+  def utc_boundaries(%Query{} = query) do
+    utc_boundaries(query.utc_time_range, query.site_native_stats_start_at)
+  end
+
+  @spec utc_boundaries(DateTimeRange.t(), NaiveDateTime.t()) ::
+          {NaiveDateTime.t(), NaiveDateTime.t()}
+  def utc_boundaries(%DateTimeRange{} = time_range, native_stats_start_at) do
     first =
       time_range.first
       |> DateTime.to_naive()

@@ -49,15 +49,4 @@ defmodule PlausibleWeb.Components.Billing.Helpers do
       "Upgrade"
     end
   end
-
-  def format_invoices(invoice_list) do
-    Enum.map(invoice_list, fn invoice ->
-      %{
-        date: invoice["payout_date"] |> Date.from_iso8601!() |> Calendar.strftime("%b %-d, %Y"),
-        amount: (invoice["amount"] / 1) |> :erlang.float_to_binary(decimals: 2),
-        currency: invoice["currency"] |> PlausibleWeb.BillingView.present_currency(),
-        url: invoice["receipt_url"]
-      }
-    end)
-  end
 end

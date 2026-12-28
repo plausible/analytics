@@ -7,7 +7,7 @@ defmodule Plausible.Stats.Query do
             input_date_range: nil,
             dimensions: [],
             filters: [],
-            sample_threshold: nil,
+            sample_rate: nil,
             imports_exist: false,
             imports_in_range: [],
             include_imported: false,
@@ -18,7 +18,7 @@ defmodule Plausible.Stats.Query do
             timezone: nil,
             legacy_breakdown: false,
             preloaded_goals: [],
-            include: Plausible.Stats.ApiQueryParser.default_include(),
+            include: Plausible.Stats.Query.ApiParser.default_include(),
             debug_metadata: %{},
             pagination: nil,
             # Revenue metric specific metadata
@@ -35,15 +35,14 @@ defmodule Plausible.Stats.Query do
   alias OpenTelemetry.Tracer
 
   alias Plausible.Stats.{
-    DateTimeRange,
     Imported,
     Legacy,
     Comparisons,
-    ApiQueryParser,
-    ParsedQueryParams,
-    QueryBuilder,
-    QueryError
+    QueryError,
+    QueryCore
   }
+
+  alias Plausible.Stats.Query.{ParsedParams, ApiParser, Builder}
 
   @type t :: %__MODULE__{}
 
@@ -52,9 +51,9 @@ defmodule Plausible.Stats.Query do
         %{"site_id" => domain} = params,
         opts \\ []
       ) do
-    with {:ok, %ParsedQueryParams{} = parsed_query_params} <-
-           ApiQueryParser.parse(params, opts) do
-      QueryBuilder.build(site, parsed_query_params, Keyword.get(opts, :debug_metadata, %{}))
+    with {:ok, %ParsedParams{} = parsed_query_params} <-
+           ApiParser.parse(params, opts) do
+      Builder.build(site, parsed_query_params, Keyword.get(opts, :debug_metadata, %{}))
     end
   end
 
@@ -70,7 +69,7 @@ defmodule Plausible.Stats.Query do
 
   @doc """
   Builds query from old-style stats APIv1 params. New code should use `Query.parse_and_build`
-  or `QueryBuilder.build` with already parsed params.
+  or `Query.Builder.build` with already parsed params.
   """
   def from(site, params, opts \\ []) do
     Legacy.QueryBuilder.from(
@@ -82,26 +81,7 @@ defmodule Plausible.Stats.Query do
   end
 
   def date_range(query, options \\ []) do
-    date_range = DateTimeRange.to_date_range(query.utc_time_range, query.timezone)
-
-    if Keyword.get(options, :trim_trailing) do
-      today = query.now |> DateTime.shift_zone!(query.timezone) |> DateTime.to_date()
-
-      Date.range(
-        date_range.first,
-        clamp(today, date_range)
-      )
-    else
-      date_range
-    end
-  end
-
-  defp clamp(date, date_range) do
-    cond do
-      date in date_range -> date
-      Date.before?(date, date_range.first) -> date_range.first
-      Date.after?(date, date_range.last) -> date_range.last
-    end
+    query |> to_core() |> QueryCore.date_range(options)
   end
 
   def set(query, keywords) do
@@ -112,6 +92,19 @@ defmodule Plausible.Stats.Query do
     else
       refresh_imported_opts(new_query)
     end
+  end
+
+  def to_core(%__MODULE__{} = query) do
+    %QueryCore{
+      site_ids: query.consolidated_site_ids || [query.site_id],
+      utc_time_range: query.utc_time_range,
+      site_native_stats_start_at: query.site_native_stats_start_at,
+      now: query.now,
+      filters: query.filters,
+      sample_rate: query.sample_rate,
+      timezone: query.timezone,
+      input_date_range: query.input_date_range
+    }
   end
 
   def set_include(query, key, value) do

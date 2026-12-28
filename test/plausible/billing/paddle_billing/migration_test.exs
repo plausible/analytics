@@ -1,23 +1,23 @@
 defmodule Plausible.Billing.PaddleBilling.MigrationTest do
   use Plausible.DataCase
+
   @moduletag :ee_only
 
   import ExUnit.CaptureIO
   import Mox
 
   alias Plausible.Billing.PaddleBilling.Migration
-  alias Plausible.Billing.Plans
 
   setup :verify_on_exit!
 
   describe "sync_standard" do
     test "creates products and prices for given plans" do
-      plans = [plan(:growth, "10k", 4), plan(:growth, "150M", 1)]
+      plans = [billing_plan(4, :growth, 10_000), billing_plan(1, :growth, 150_000_000)]
 
       stub_standard_post()
       stub_empty_products()
 
-      assert sync_standard(false, plans) == %{
+      assert sync_standard(:live, false, plans) == %{
                "857097" => %{
                  billing_product_id: "prod_Growth (10k)",
                  billing_price_id: "price_857097"
@@ -48,7 +48,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       stub_empty_products()
 
-      sync_standard(false, [plan(:growth, "10k", 4)])
+      sync_standard(:live, false, [billing_plan(4, :growth, 10_000)])
 
       assert_received {:product, product}
 
@@ -86,6 +86,66 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
              } = yearly
     end
 
+    test "sends product and price details for sandbox" do
+      test_pid = self()
+
+      stub(Plausible.HTTPClient.Mock, :post, fn
+        "https://sandbox-api.paddle.com/products", _headers, params ->
+          send(test_pid, {:product, params})
+          {:ok, ok_response(%{"data" => %{"id" => "prod_1"}}, 201)}
+
+        "https://sandbox-api.paddle.com/prices", _headers, params ->
+          send(test_pid, {:price, params})
+          {:ok, ok_response(%{"data" => %{"id" => "price_1"}}, 201)}
+      end)
+
+      stub_empty_products()
+
+      # Plan product IDs altered to match the sandbox ones
+      plan = %{
+        billing_plan(4, :growth, 10_000)
+        | monthly_product_id: "63842",
+          yearly_product_id: "63859"
+      }
+
+      sync_standard(:sandbox, false, [plan])
+
+      assert_received {:product, product}
+
+      assert %{
+               name: "Growth (10k)",
+               type: "standard",
+               description: "[v4] Growth (10k)",
+               tax_category: "saas",
+               custom_data: %{
+                 canonical_plan: %{monthly_product_id: "63842", yearly_product_id: "63859"}
+               }
+             } = product
+
+      assert_received {:price, monthly}
+      assert_received {:price, yearly}
+
+      assert %{
+               description: "[v4] monthly Growth (10k)",
+               billing_cycle: %{interval: "month", frequency: 1},
+               unit_price: %{amount: "900", currency_code: :USD},
+               custom_data: %{"paddle_classic_plan_id" => "63842"},
+               product_id: "prod_1",
+               type: "standard",
+               unit_price_overrides: [
+                 %{unit_price: %{currency_code: "EUR"}},
+                 %{country_codes: ["GB"], unit_price: %{currency_code: "GBP"}}
+               ]
+             } = monthly
+
+      assert %{
+               description: "[v4] yearly Growth (10k)",
+               billing_cycle: %{interval: "year", frequency: 1},
+               unit_price: %{amount: "9000", currency_code: :USD},
+               custom_data: %{"paddle_classic_plan_id" => "63859"}
+             } = yearly
+    end
+
     test "creates a single price and no overrides for a yearly-only, single currency plan" do
       test_pid = self()
 
@@ -101,7 +161,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       stub_empty_products()
 
       assert %{"648089" => _} =
-               mapping = sync_standard(false, [plan(:growth, "150M", 1)])
+               mapping = sync_standard(:live, false, [billing_plan(1, :growth, 150_000_000)])
 
       assert map_size(mapping) == 1
 
@@ -116,7 +176,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         flunk("unexpected request")
       end)
 
-      assert sync_standard(false, [plan(:growth, "10k", 4)]) == %{
+      assert sync_standard(:live, false, [billing_plan(4, :growth, 10_000)]) == %{
                "857097" => %{billing_product_id: "prod_123", billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
              }
@@ -127,7 +187,10 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       stub_standard_post()
 
       mapping =
-        sync_standard(false, [plan(:growth, "10k", 4), plan(:growth, "150M", 1)])
+        sync_standard(:live, false, [
+          billing_plan(4, :growth, 10_000),
+          billing_plan(1, :growth, 150_000_000)
+        ])
 
       assert mapping["857097"].billing_product_id == "prod_123"
 
@@ -150,7 +213,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         flunk("unexpected request")
       end)
 
-      assert sync_standard(true, [plan(:growth, "10k", 4)]) == %{
+      assert sync_standard(:live, true, [billing_plan(4, :growth, 10_000)]) == %{
                "857097" => %{billing_product_id: "prod_123", billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
              }
@@ -202,7 +265,124 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       assert %{
                "857097" => %{billing_price_id: "price_monthly"},
                "857079" => %{billing_product_id: "prod_123", billing_price_id: "price_yearly"}
-             } = sync_standard(true, [plan(:growth, "10k", 4)])
+             } = sync_standard(:live, true, [billing_plan(4, :growth, 10_000)])
+    end
+  end
+
+  describe "update_plan_files" do
+    @describetag :tmp_dir
+
+    test "writes billing ids into plans matched by Classic ids", %{tmp_dir: dir} do
+      path = Path.join(dir, "plans_v4.json")
+      File.write!(path, JSON.encode!(plans_fixture("857097", "857079", "857098", nil)))
+      stub_billing_products()
+
+      assert :ok = update_plan_files(dir, ["plans_v4"])
+
+      assert [p10k, p100k] = path |> File.read!() |> JSON.decode!()
+
+      assert %{
+               "billing_product_id" => "prod_10k",
+               "billing_monthly_price_id" => "price_10k_m",
+               "billing_yearly_price_id" => "price_10k_y"
+             } = p10k
+
+      assert %{
+               "billing_product_id" => "prod_100k",
+               "billing_monthly_price_id" => "price_100k_m",
+               "billing_yearly_price_id" => nil
+             } = p100k
+    end
+
+    test "keeps the key order and appends the new keys", %{tmp_dir: dir} do
+      path = Path.join(dir, "plans_v4.json")
+      File.write!(path, JSON.encode!(plans_fixture("857097", "857079", "857098", nil)))
+      stub_billing_products()
+
+      keys_before = plan_keys(path)
+
+      update_plan_files(dir, ["plans_v4"])
+      raw = File.read!(path)
+
+      assert plan_keys(path) ==
+               keys_before ++
+                 ["billing_product_id", "billing_monthly_price_id", "billing_yearly_price_id"]
+
+      update_plan_files(dir, ["plans_v4"])
+      assert File.read!(path) == raw
+    end
+
+    test "raises when a plan isn't in Paddle Billing", %{tmp_dir: dir} do
+      File.write!(
+        Path.join(dir, "plans_v4.json"),
+        JSON.encode!(plans_fixture("857097", "857079", "000000", nil))
+      )
+
+      stub_billing_products()
+
+      assert_raise KeyError, fn -> update_plan_files(dir, ["plans_v4"]) end
+    end
+  end
+
+  describe "update_sandbox_plan_files" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      File.write!(
+        Path.join(dir, "plans_v4.json"),
+        JSON.encode!(plans_fixture("857097", "857079", "857098", nil))
+      )
+
+      File.write!(
+        Path.join(dir, "sandbox_plans_v4.json"),
+        JSON.encode!(plans_fixture("63842", "63843", "63844", nil))
+      )
+
+      stub_billing_products()
+
+      :ok
+    end
+
+    test "writes billing ids into sandbox plans matched by generation, kind and volume", %{
+      tmp_dir: dir
+    } do
+      assert :ok = update_sandbox_plan_files(dir, ["plans_v4"])
+
+      assert [p10k, p100k] =
+               dir |> Path.join("sandbox_plans_v4.json") |> File.read!() |> JSON.decode!()
+
+      assert %{
+               "monthly_product_id" => "63842",
+               "yearly_product_id" => "63843",
+               "billing_product_id" => "prod_10k",
+               "billing_monthly_price_id" => "price_10k_m",
+               "billing_yearly_price_id" => "price_10k_y"
+             } = p10k
+
+      assert %{
+               "billing_product_id" => "prod_100k",
+               "billing_monthly_price_id" => "price_100k_m",
+               "billing_yearly_price_id" => nil
+             } = p100k
+    end
+
+    test "is idempotent", %{tmp_dir: dir} do
+      path = Path.join(dir, "sandbox_plans_v4.json")
+
+      update_sandbox_plan_files(dir, ["plans_v4"])
+      first = File.read!(path)
+      update_sandbox_plan_files(dir, ["plans_v4"])
+
+      assert File.read!(path) == first
+    end
+
+    test "raises when the production plan isn't in Paddle Billing", %{tmp_dir: dir} do
+      File.write!(
+        Path.join(dir, "plans_v4.json"),
+        JSON.encode!(plans_fixture("857097", "857079", "000000", nil))
+      )
+
+      assert_raise KeyError, fn -> update_sandbox_plan_files(dir, ["plans_v4"]) end
     end
   end
 
@@ -232,8 +412,11 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
            })}
 
         "https://sandbox-api.paddle.com/products", _headers, params ->
+          product_name =
+            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
+
           assert %{
-                   name: "Plausible Enterprise 200k/50 sites/20 members/2k API calls/Sites API",
+                   name: ^product_name,
                    type: "standard",
                    custom_data: %{
                      "canonical_enterprise_plan" => %{
@@ -296,6 +479,9 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
       assert %{
                "123" => %{billing_product_id: "prod_123", billing_price_id: "price_456"}
              } = sync_enterprise()
+
+      assert %{billing_product_id: "prod_123", billing_price_id: "price_456"} =
+               Repo.get_by!(Plausible.Billing.EnterprisePlan, team_id: team.id)
     end
 
     test "updates existing enterprise plan" do
@@ -325,8 +511,11 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       expect(Plausible.HTTPClient.Mock, :patch, 2, fn
         "https://sandbox-api.paddle.com/products/prod_123", _headers, params ->
+          product_name =
+            "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
+
           assert %{
-                   name: "Plausible Enterprise 200k/50 sites/20 members/2k API calls/Sites API",
+                   name: ^product_name,
                    custom_data: %{
                      "canonical_enterprise_plan" => %{
                        features: [Plausible.Billing.Feature.SitesAPI],
@@ -473,6 +662,7 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
 
       ep =
         build(:enterprise_plan,
+          id: 123,
           team: team,
           monthly_pageview_limit: 1_000_000,
           billing_interval: :yearly,
@@ -484,78 +674,76 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
         )
 
       assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise 1M/10 sites"
-
-      ep =
-        build(:enterprise_plan,
-          team: team,
-          monthly_pageview_limit: 1_000_000,
-          billing_interval: :yearly,
-          site_limit: 10,
-          hourly_api_request_limit: 600,
-          team_member_limit: 20,
-          features: [],
-          paddle_plan_id: "123"
-        )
-
-      assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise 1M/10 sites/20 members"
-
-      ep =
-        build(:enterprise_plan,
-          team: team,
-          monthly_pageview_limit: 1_000_000,
-          billing_interval: :yearly,
-          site_limit: 10,
-          hourly_api_request_limit: 2500,
-          team_member_limit: :unlimited,
-          features: [],
-          paddle_plan_id: "123"
-        )
-
-      assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise 1M/10 sites/2.5k API calls"
-
-      ep =
-        build(:enterprise_plan,
-          team: team,
-          monthly_pageview_limit: 200_000,
-          billing_interval: :monthly,
-          site_limit: 50,
-          hourly_api_request_limit: 2000,
-          team_member_limit: 20,
-          features: [Plausible.Billing.Feature.SitesAPI],
-          paddle_plan_id: "123"
-        )
-
-      assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise 200k/50 sites/20 members/2k API calls/Sites API"
-
-      ep =
-        build(:enterprise_plan,
-          team: team,
-          monthly_pageview_limit: 200_000,
-          billing_interval: :monthly,
-          site_limit: 50,
-          hourly_api_request_limit: 2000,
-          team_member_limit: 20,
-          features: [Plausible.Billing.Feature.SitesAPI, Plausible.Billing.Feature.SSO],
-          paddle_plan_id: "123"
-        )
-
-      assert Migration.enterprise_product_name(ep) ==
-               "Plausible Enterprise 200k/50 sites/20 members/2k API calls/Sites API,Single Sign-On"
+               "Plausible Enterprise - #{team.name} (#{String.slice(team.identifier, 0, 8)})"
     end
   end
 
-  defp sync_standard(overwrite?, plans) do
-    {mapping, _progress} = with_io(fn -> Migration.sync_standard(overwrite?, plans) end)
+  defp sync_standard(source, overwrite?, plans) do
+    {mapping, _progress} = with_io(fn -> Migration.sync_standard(source, overwrite?, plans) end)
     mapping
   end
 
   defp sync_enterprise(overwrite? \\ false) do
     {mapping, _progress} = with_io(fn -> Migration.sync_enterprise(overwrite?) end)
     mapping
+  end
+
+  defp update_plan_files(dir, plan_files) do
+    {result, _io} = with_io(fn -> Migration.update_plan_files(dir, plan_files) end)
+    result
+  end
+
+  defp update_sandbox_plan_files(dir, plan_files) do
+    {result, _io} = with_io(fn -> Migration.update_sandbox_plan_files(dir, plan_files) end)
+    result
+  end
+
+  defp stub_billing_products() do
+    stub(Plausible.HTTPClient.Mock, :get, fn "https://sandbox-api.paddle.com/products" <> _,
+                                             _headers ->
+      {:ok,
+       ok_response(%{
+         "data" => [
+           product("prod_10k", %{"857097" => "price_10k_m", "857079" => "price_10k_y"}),
+           product("prod_100k", %{"857098" => "price_100k_m"})
+         ],
+         "meta" => %{"has_more" => false}
+       })}
+    end)
+  end
+
+  defp plans_fixture(p10k_monthly, p10k_yearly, p100k_monthly, p100k_yearly) do
+    for {limit, monthly, yearly} <- [
+          {10_000, p10k_monthly, p10k_yearly},
+          {100_000, p100k_monthly, p100k_yearly}
+        ] do
+      %{
+        "kind" => "growth",
+        "generation" => 4,
+        "monthly_pageview_limit" => limit,
+        "monthly_product_id" => monthly,
+        "yearly_product_id" => yearly,
+        "site_limit" => 10,
+        "team_member_limit" => 3,
+        "features" => ["goals"]
+      }
+    end
+  end
+
+  defp plan_keys(path) do
+    [first_plan | _] = path |> File.read!() |> Jason.decode!(objects: :ordered_objects)
+    Enum.map(first_plan.values, fn {key, _value} -> key end)
+  end
+
+  defp product(id, price_ids_by_classic_id) do
+    %{
+      "id" => id,
+      "custom_data" => %{},
+      "prices" =>
+        for {classic_id, price_id} <- price_ids_by_classic_id do
+          %{"id" => price_id, "custom_data" => %{"paddle_classic_plan_id" => classic_id}}
+        end
+    }
   end
 
   defp insert_enterprise_plan(paddle_plan_id) do
@@ -610,13 +798,6 @@ defmodule Plausible.Billing.PaddleBilling.MigrationTest do
          "meta" => %{"has_more" => false}
        })}
     end)
-  end
-
-  defp plan(kind, volume, generation) do
-    Enum.find(
-      Plans.all(),
-      &(&1.kind == kind and &1.volume == volume and &1.generation == generation)
-    )
   end
 
   defp growth_10k_custom_data() do

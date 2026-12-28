@@ -2,6 +2,7 @@ defmodule Plausible.Billing.PlanBenefits do
   @moduledoc false
 
   alias Plausible.Billing.Plan
+  alias Plausible.Billing.Feature.StatsAPI
 
   @doc """
   This function takes a starter plan and returns a list representing
@@ -16,7 +17,7 @@ defmodule Plausible.Billing.PlanBenefits do
       "Google Analytics import"
     ]
     |> Kernel.++(feature_benefits(starter_plan))
-    |> Kernel.++(benefits_available_on_lowest_plan())
+    |> Kernel.++(benefits_available_on_lowest_plan(starter_plan))
   end
 
   @doc """
@@ -37,7 +38,7 @@ defmodule Plausible.Billing.PlanBenefits do
     ])
     |> Kernel.++(
       if(lowest_plan?,
-        do: ["No retention limit" | benefits_available_on_lowest_plan()],
+        do: ["No retention limit" | benefits_available_on_lowest_plan(growth_plan)],
         else: []
       )
     )
@@ -75,8 +76,8 @@ defmodule Plausible.Billing.PlanBenefits do
     team_members =
       cond do
         "Unlimited team members" in business_benefits -> nil
-        "Up to 10 team members" in business_benefits -> "10+ team members"
-        "Up to 50 team members" in business_benefits -> "50+ team members"
+        "Up to 10 team members" in business_benefits -> "10+"
+        "Up to 50 team members" in business_benefits -> "50+"
         # if there's nothing about team members in Business benefits, then
         # Growth has unlimited team members already. In that case, we don't
         # mention team members at all.
@@ -85,30 +86,40 @@ defmodule Plausible.Billing.PlanBenefits do
 
     sites =
       cond do
-        "Up to 10 sites" in business_benefits -> "10+ sites"
-        "Up to 50 sites" in business_benefits -> "50+ sites"
+        "Up to 10 sites" in business_benefits -> "10+"
+        "Up to 50 sites" in business_benefits -> "50+"
         # Before v4, every plan (both Growth and Business) had 50 sites.
         # Therefore, if Business benefits do not mention site limit, then
         # it's 50. Newer Business plans always define a higher site limit.
-        true -> "50+ sites"
+        true -> "50+"
+      end
+
+    # One line for sites and team members keeps the Enterprise list as long
+    # as the Business one.
+    sites_and_team_members =
+      cond do
+        is_nil(team_members) -> "#{sites} sites"
+        sites == team_members -> "#{sites} sites and team members"
+        true -> "#{sites} sites and #{team_members} team members"
       end
 
     [
       "Everything in Business",
-      sites,
-      team_members,
-      "600+ Stats API requests per hour",
+      sites_and_team_members,
+      "600+ API/MCP calls/hr",
       "Sites API",
       "Single Sign-On (SSO)",
       "Managed Proxy",
       "Scheduled raw event data exports",
+      "Annual billing by invoice",
       "Priority support"
     ]
-    |> Enum.filter(& &1)
   end
 
-  defp benefits_available_on_lowest_plan do
-    ["Saved Segments", "Annotations"]
+  defp benefits_available_on_lowest_plan(%Plan{} = plan) do
+    if StatsAPI in plan.features,
+      do: ["Saved Segments", "Annotations"],
+      else: ["Saved Segments", "Annotations", "AI integration (300 MCP calls/hr)"]
   end
 
   defp team_member_limit_benefit(%Plan{} = plan) do
@@ -129,7 +140,7 @@ defmodule Plausible.Billing.PlanBenefits do
     Enum.flat_map(plan.features, fn feature_mod ->
       case feature_mod.name() do
         :goals -> ["Goals and custom events"]
-        :stats_api -> ["Stats API (600 requests per hour)", "Data Studio Connector"]
+        :stats_api -> ["Stats API", "600 API/MCP calls/hr", "Data Studio Connector"]
         :shared_links -> ["Shared Links", "Embedded Dashboards"]
         :revenue_goals -> ["Ecommerce revenue attribution"]
         _ -> [feature_mod.display_name()]

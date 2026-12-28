@@ -15,14 +15,12 @@ defmodule Plausible.Test.Support.Sentry do
   def setup(test_pid) do
     Sentry.put_config(:test_mode, true)
     Sentry.put_config(:send_result, :sync)
-    Sentry.put_config(:dedup_events, false)
 
     :ok = Sentry.Test.start_collecting(owner: test_pid)
 
     ExUnit.Callbacks.on_exit(fn ->
       Sentry.put_config(:test_mode, false)
       Sentry.put_config(:send_result, :none)
-      Sentry.put_config(:dedup_events, true)
     end)
   end
 end

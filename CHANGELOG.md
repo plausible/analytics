@@ -21,6 +21,8 @@ All notable changes to this project will be documented in this file.
 - Added vertical indicator line to graph to make it easier to see what's hovered / selected
 - Added light-mode support to tooltips
 - Added the ability to remove yourself as a guest member via Account Settings
+- Create a new team from any team in the team switcher, and choose to move My Personal Sites into it or start with an empty team
+- Show API key creation date in Settings > API Keys
 
 ### Removed
 
@@ -49,12 +51,16 @@ All notable changes to this project will be documented in this file.
 - Team names are now limited to 50 characters and cannot contain URLs with an explicit scheme (e.g. `https://`)
 - Replaced the options menu on site cards with individual Settings and Pin/Unpin buttons that appear on hover
 - "Last used" times for login sessions, SSO sessions and Plugins API tokens now account for how often they are recorded, e.g. "Less than 10 minutes ago" or "About 5 hours ago"
+- My Personal Sites always shows in the team switcher, and teams are sorted by name
+- Changing your email keeps the current email until you confirm the new one with a code
 
 ### Fixed
 
 - Top pages, Entry pages and Exit pages details broken down by URL now keep separate sort orders
+- Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
+- Fixed a `400` error when retrying to create an API key after the first attempt failed validation, and the selected key type being lost on the re-rendered form
 - Stats API `/api/v1/stats/breakdown` now returns a `400` error for an invalid `page` parameter instead of crashing with a `500`
 - Fixed "Create Team" going through when the team name was rejected, creating the team under a name the user never entered
 - Improve team member removal/team role change
@@ -71,6 +77,7 @@ All notable changes to this project will be documented in this file.
 - Fixed period arrow keys hijacking custom-range calendar
 - Fixed dashboard CSV export failing when the dashboard is filtered by entry page or exit page
 - Fixed entry page hostname breakdown crashing when revenue metrics are queried
+- Fixed issue with cell contents overflowing when longer than expected in various settings tables
 
 ## v3.2.0 - 2026-01-16
 

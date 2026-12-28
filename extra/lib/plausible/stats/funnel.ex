@@ -7,14 +7,13 @@ defmodule Plausible.Stats.Funnel do
   @funnel_window_duration 86_400
 
   alias Plausible.Funnel
-  alias Plausible.Funnels
 
   import Ecto.Query
   import Plausible.Stats.SQL.Fragments
   import Plausible.Stats.Util, only: [percentage: 2]
 
   alias Plausible.ClickhouseRepo
-  alias Plausible.Stats.{Base, Comparisons, DateTimeRange, Query}
+  alias Plausible.Stats.{Base, Comparisons, DateTimeRange, FunnelQuery}
   alias Plausible.Stats.Exploration
   alias Plausible.Stats.Goal.Revenue
 
@@ -69,34 +68,20 @@ defmodule Plausible.Stats.Funnel do
     end
   end
 
-  @spec funnel(Plausible.Site.t(), Plausible.Stats.Query.t(), Funnel.t() | pos_integer()) ::
-          {:ok, map()} | {:error, :funnel_not_found}
-  def funnel(site, query, funnel_id) when is_integer(funnel_id) do
-    case Funnels.get(site.id, funnel_id) do
-      %Funnel{} = funnel ->
-        funnel(site, query, funnel)
-
-      nil ->
-        {:error, :funnel_not_found}
-    end
-  end
-
-  def funnel(site, query, %Funnel{} = funnel) do
-    revenue_steps = revenue_steps(site, Funnel.steps(funnel))
-
+  def funnel(%FunnelQuery{funnel: funnel} = query) do
     comparison_funnel =
       if query.comparison_utc_time_range do
         comparison_query = Comparisons.get_comparison_query(query)
 
         comparison_query
-        |> compute(funnel, revenue_steps)
-        |> recompute_flexible(comparison_query, site, funnel)
+        |> compute(funnel)
+        |> recompute_flexible(comparison_query, funnel)
       end
 
     final_funnel =
       query
-      |> compute(funnel, revenue_steps)
-      |> recompute_flexible(query, site, funnel)
+      |> compute(funnel)
+      |> recompute_flexible(query, funnel)
 
     {:ok,
      final_funnel
@@ -112,14 +97,13 @@ defmodule Plausible.Stats.Funnel do
      })}
   end
 
-  defp recompute_flexible(final_funnel, query, site, %{funnel_type: :flexible} = funnel) do
+  defp recompute_flexible(final_funnel, query, %{funnel_type: :flexible} = funnel) do
     if length(Funnel.steps(funnel)) > 2 do
       short_funnel = convert_to_first_and_last(funnel)
-      revenue_steps = revenue_steps(site, Funnel.steps(short_funnel))
 
       [_, last_step] =
         query
-        |> compute(short_funnel, revenue_steps)
+        |> compute(short_funnel)
         |> Map.fetch!(:steps)
 
       steps = List.replace_at(final_funnel.steps, -1, last_step)
@@ -130,7 +114,7 @@ defmodule Plausible.Stats.Funnel do
     end
   end
 
-  defp recompute_flexible(final_funnel, _query, _site, _funnel),
+  defp recompute_flexible(final_funnel, _query, _funnel),
     do: final_funnel
 
   defp convert_to_first_and_last(funnel) do
@@ -138,21 +122,22 @@ defmodule Plausible.Stats.Funnel do
     Funnel.swap(funnel, funnel_type: :sequential, steps: [List.first(steps), List.last(steps)])
   end
 
-  defp revenue_steps(site, steps) do
-    if Revenue.available?(site) do
+  defp revenue_steps(%FunnelQuery{} = query, steps) do
+    if query.revenue_available do
       Enum.reject(steps, &is_nil(Funnel.as_goal(&1).currency))
     else
       []
     end
   end
 
-  defp compute(query, funnel, revenue_steps) do
-    goals = Funnel.goals(funnel)
+  defp compute(query, funnel) do
+    revenue_steps = revenue_steps(query, Funnel.steps(funnel))
 
     funnel_data =
       query
-      |> Query.set(preloaded_goals: %{all: [], matching_toplevel_filters: goals})
+      |> FunnelQuery.to_core()
       |> Base.base_event_query()
+      |> maybe_exclude_engagement_events(funnel)
       |> funnel_query(funnel, revenue_steps)
       # We pass the query struct to record query metadata for
       # the CH debug console.
@@ -180,6 +165,16 @@ defmodule Plausible.Stats.Funnel do
       never_entering_visitors: all_visitors - visitors_at_first_step,
       never_entering_visitors_percentage: percentage(not_entering_visitors, all_visitors)
     }
+  end
+
+  # Performance optimization -- filter out engagement events
+  # unless a scroll depth goal step needs them.
+  defp maybe_exclude_engagement_events(q, funnel) do
+    if Enum.any?(Funnel.goals(funnel), &(Plausible.Goal.type(&1) == :scroll)) do
+      q
+    else
+      from(e in q, where: e.name != "engagement")
+    end
   end
 
   defp funnel_query(query, funnel_definition, revenue_steps) do

@@ -1,6 +1,6 @@
 defmodule Plausible.Billing.MigrationAudit.ClassicCatalogTest do
   use Plausible.DataCase, async: true
-
+  @moduletag :skip_extra_billing_run
   alias Plausible.Billing.MigrationAudit.ClassicCatalog
   alias Plausible.Billing.Plans
 
@@ -155,6 +155,30 @@ defmodule Plausible.Billing.MigrationAudit.ClassicCatalogTest do
                result.by_currency
 
       refute inspect(result) =~ "secret"
+    end
+
+    test "reads is_recurring as returned by Paddle: 0 or 1" do
+      modifiers = [
+        %{
+          "modifier_id" => 1,
+          "subscription_id" => 1,
+          "amount" => "-1.0",
+          "currency" => "USD",
+          "is_recurring" => 1
+        },
+        %{
+          "modifier_id" => 2,
+          "subscription_id" => 1,
+          "amount" => "-2.0",
+          "currency" => "USD",
+          "is_recurring" => 0
+        }
+      ]
+
+      assert {:ok, %{modifiers: result}} =
+               ClassicCatalog.audit(today: @today, plans: [], modifiers: modifiers)
+
+      assert {result.recurring, result.one_time, result.recurrence_unknown} == {1, 1, 0}
     end
   end
 
