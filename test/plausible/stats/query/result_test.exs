@@ -16,7 +16,7 @@ defmodule Plausible.Stats.Query.ResultTest do
   end
 
   test "parse_and_build!/2 raises on error on site_id mismatch", %{site: site} do
-    assert_raise FunctionClauseError, fn ->
+    assert_raise RuntimeError, ~r/Failed to build query: .*Invalid site_id/, fn ->
       Query.parse_and_build!(
         site,
         %{
