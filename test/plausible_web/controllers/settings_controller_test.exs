@@ -763,7 +763,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         assert text(html) =~ "API and MCP usage"
         assert text(html) =~ "Requests this hour 0 / 1,234"
-        assert element_exists?(html, "#api-request-usage-breakdown[hidden]")
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(0))}")
       end
 
       test "shows API and MCP usage when the team's hourly limit is zero", %{
@@ -795,9 +795,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
         record_api_request(team, grant, hour)
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hour)
+        html = render_api_request_usage(conn)
 
-        per_credential = text_of_element(html, "#api-request-usage-per-credential")
+        per_credential = breakdown_text(html, hour, "per-credential")
         assert per_credential =~ "Claude 2"
         assert per_credential =~ "API key (#{api_key.key_prefix}...) 1"
       end
@@ -817,9 +817,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
         Repo.delete!(deleted_site)
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hour)
+        html = render_api_request_usage(conn)
 
-        per_site = text_of_element(html, "#api-request-usage-per-site")
+        per_site = breakdown_text(html, hour, "per-site")
         assert per_site =~ "example.com 2"
         assert per_site =~ "No site 1"
         assert per_site =~ "Removed site 1"
@@ -837,9 +837,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hour)
+        html = render_api_request_usage(conn)
 
-        assert text_of_element(html, "#api-request-usage-per-credential") =~ "2 others 3"
+        assert breakdown_text(html, hour, "per-credential") =~ "2 others 3"
         refute text(html) =~ "Client 11"
         refute text(html) =~ "Client 12"
       end
@@ -856,9 +856,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hour)
+        html = render_api_request_usage(conn)
 
-        assert text_of_element(html, "#api-request-usage-per-site") =~ "2 others 3"
+        assert breakdown_text(html, hour, "per-site") =~ "2 others 3"
         refute text(html) =~ "site11.example.com"
         refute text(html) =~ "site12.example.com"
       end
@@ -873,9 +873,9 @@ defmodule PlausibleWeb.SettingsControllerTest do
         record_api_request(team, grant, hour, site: other_site)
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hour)
+        html = render_api_request_usage(conn)
 
-        assert text_of_element(html, "#api-request-usage-per-site") =~ "Removed site"
+        assert breakdown_text(html, hour, "per-site") =~ "Removed site"
         refute text(html) =~ "other-team.example.com"
       end
 
@@ -890,31 +890,25 @@ defmodule PlausibleWeb.SettingsControllerTest do
         record_api_request(team, grant, hour, site: consolidated_view)
         flush_api_request_log()
 
-        html = conn |> set_current_team(team) |> select_api_request_hour(hour)
+        html = conn |> set_current_team(team) |> render_api_request_usage()
 
-        assert text_of_element(html, "#api-request-usage-per-site") =~ "Consolidated view 1"
-        refute text_of_element(html, "#api-request-usage-per-site") =~ consolidated_view.domain
+        assert breakdown_text(html, hour, "per-site") =~ "Consolidated view 1"
+        refute breakdown_text(html, hour, "per-site") =~ consolidated_view.domain
       end
 
-      test "shows the breakdown of the current hour when expanded", %{conn: conn, user: user} do
+      test "shows the breakdown of the current hour", %{conn: conn, user: user} do
         new_site(owner: user, domain: "example.com")
         team = team_of(user)
         grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+        hour = hours_ago(0)
 
-        record_api_request(team, grant, hours_ago(0))
+        record_api_request(team, grant, hour)
         flush_api_request_log()
 
-        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
-        html = render_async(view)
+        html = render_api_request_usage(conn)
 
-        refute element_exists?(html, "#api-request-usage-breakdown[hidden]")
-        refute element_exists?(html, "#api-request-usage-per-credential")
-
-        render_click(view, "load-api-request-breakdown")
-        html = render_async(view)
-
-        assert text_of_element(html, "#api-request-usage-per-credential") =~ "Claude 1"
-        assert text_of_element(html, "#api-request-usage-per-site") =~ "No site 1"
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 1"
+        assert breakdown_text(html, hour, "per-site") =~ "No site 1"
       end
 
       test "shows API and MCP requests of each of the last 24 hours", %{conn: conn, user: user} do
@@ -934,7 +928,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
         assert chart =~ "Requests this hour: 0"
       end
 
-      test "shows the breakdown of the selected hour", %{conn: conn, user: user} do
+      test "breaks down each hour separately", %{conn: conn, user: user} do
         new_site(owner: user)
         team = team_of(user)
         grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
@@ -946,28 +940,18 @@ defmodule PlausibleWeb.SettingsControllerTest do
         record_api_request(team, api_key, hours_ago(0))
         flush_api_request_log()
 
-        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
-        render_async(view)
-        render_click(view, "load-api-request-breakdown")
-
-        per_credential =
-          view |> render_async() |> text_of_element("#api-request-usage-per-credential")
-
-        assert per_credential =~ "API key (#{api_key.key_prefix}...) 1"
-        refute per_credential =~ "Claude"
-
-        view
-        |> form("#api-request-usage-chart", %{index: chart_index(hour)})
-        |> render_change()
-
-        html = render_async(view)
+        html = render_api_request_usage(conn)
 
         assert text(html) =~ ~r/#{Regex.escape(hour_range(hour))} \(\d hours ago\) 2 \//
-        assert text_of_element(html, "#api-request-usage-per-credential") =~ "Claude 2"
-        refute text_of_element(html, "#api-request-usage-per-credential") =~ "API key"
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 2"
+        refute breakdown_text(html, hour, "per-credential") =~ "API key"
+
+        current_hour_credentials = breakdown_text(html, hours_ago(0), "per-credential")
+        assert current_hour_credentials =~ "API key (#{api_key.key_prefix}...) 1"
+        refute current_hour_credentials =~ "Claude"
       end
 
-      test "does not load a breakdown for an hour without requests", %{conn: conn, user: user} do
+      test "does not show a breakdown for an hour without requests", %{conn: conn, user: user} do
         new_site(owner: user)
         team = team_of(user)
         grant = insert(:oauth_grant, user: user, team: team)
@@ -975,10 +959,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
         record_api_request(team, grant, hours_ago(3))
         flush_api_request_log()
 
-        html = select_api_request_hour(conn, hours_ago(5))
+        html = render_api_request_usage(conn)
 
-        assert element_exists?(html, "#api-request-usage-breakdown[hidden]")
-        refute element_exists?(html, "#api-request-usage-per-credential")
+        assert element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(3))}")
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(5))}")
       end
     else
       setup [:create_user, :log_in]
@@ -2866,15 +2850,16 @@ defmodule PlausibleWeb.SettingsControllerTest do
         |> Plausible.ApiRequestLog.WriteBuffer.insert()
     end
 
-    defp select_api_request_hour(conn, hour) do
+    defp render_api_request_usage(conn) do
       {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
       render_async(view)
+    end
 
-      view
-      |> form("#api-request-usage-chart", %{index: chart_index(hour)})
-      |> render_change()
-
-      render_async(view)
+    defp breakdown_text(html, hour, breakdown) do
+      text_of_element(
+        html,
+        "#api-request-usage-hour-#{chart_index(hour)} [data-breakdown=#{breakdown}]"
+      )
     end
 
     defp hours_ago(hours) do

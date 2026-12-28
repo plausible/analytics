@@ -237,96 +237,141 @@ defmodule PlausibleWeb.Components.Billing do
 
   attr :per_hour, :list, required: true
   attr :limit, :integer, required: true
-  attr :selected, :map, required: true
-  slot :inner_block
 
-  def api_request_usage_chart(assigns) do
-    assigns = assign(assigns, :current_hour, List.last(assigns.per_hour).hour)
+  def api_request_usage(assigns) do
+    current_index = length(assigns.per_hour) - 1
+
+    assigns =
+      assign(assigns,
+        hours: Enum.with_index(assigns.per_hour),
+        current_hour: List.last(assigns.per_hour).hour,
+        current_index: current_index,
+        x_data:
+          Jason.encode!(%{
+            selected: current_index,
+            counts: Enum.map(assigns.per_hour, & &1.count)
+          })
+      )
 
     ~H"""
-    <div class="flex flex-col gap-2 min-w-0">
-      <div
-        aria-live="polite"
-        class="flex justify-between items-baseline flex-wrap gap-x-3 text-sm font-medium text-gray-900 dark:text-gray-100"
-      >
-        <span>{api_request_hour_label(@selected.hour, @current_hour)}</span>
-        <span>
-          {PlausibleWeb.TextHelpers.number_format(@selected.count)}
-          <span class="font-normal text-gray-500 dark:text-gray-400">
-            / {PlausibleWeb.TextHelpers.number_format(@limit)}
+    <div class="flex flex-col gap-2 min-w-0" x-data={@x_data}>
+      <div aria-live="polite" class="text-sm font-medium text-gray-900 dark:text-gray-100">
+        <div
+          :for={{%{hour: hour, count: count}, index} <- @hours}
+          x-show={"selected === #{index}"}
+          x-cloak={index != @current_index}
+          class="flex justify-between items-baseline flex-wrap gap-x-3"
+        >
+          <span>{api_request_hour_label(hour, @current_hour)}</span>
+          <span>
+            {PlausibleWeb.TextHelpers.number_format(count)}
+            <span class="font-normal text-gray-500 dark:text-gray-400">
+              / {PlausibleWeb.TextHelpers.number_format(@limit)}
+            </span>
           </span>
-        </span>
-      </div>
-      <form
-        id="api-request-usage-chart"
-        phx-change="select-api-request-hour"
-        x-data
-        x-on:change="$dispatch('api-request-hour-selected')"
-        class="mt-1"
-      >
-        <div class="flex flex-col gap-2">
-          <fieldset>
-            <legend class="sr-only">Requests per hour in the last 24 hours</legend>
-            <div class="flex items-end gap-0.5 h-24 border-b border-gray-200 dark:border-gray-700">
-              <.tooltip
-                :for={{%{hour: hour, count: count}, index} <- Enum.with_index(@per_hour)}
-                enabled?={hour != @selected.hour}
-                hover_only?={true}
-                interactive?={false}
-                centered?={true}
-                class="flex-1"
-              >
-                <:tooltip_content>
-                  <div class="flex flex-col gap-0.5">
-                    <span class="font-semibold">
-                      {Calendar.strftime(hour, "%H:00 UTC")} · {api_request_count_label(count)}
-                    </span>
-                    <span class="opacity-75">Click for details</span>
-                  </div>
-                </:tooltip_content>
-                <label class="relative flex flex-1 h-24 items-end cursor-pointer rounded-t-sm hover:bg-gray-100 has-checked:bg-gray-100 dark:hover:bg-gray-800 dark:has-checked:bg-gray-800 has-focus-visible:ring-2 has-focus-visible:ring-indigo-500 has-focus-visible:ring-offset-2 dark:has-focus-visible:ring-offset-gray-900">
-                  <input
-                    type="radio"
-                    name="index"
-                    value={index}
-                    checked={hour == @selected.hour}
-                    class="peer sr-only"
-                  />
-                  <span class="sr-only">
-                    {api_request_hour_label(hour, @current_hour)}: {PlausibleWeb.TextHelpers.number_format(
-                      count
-                    )}
-                  </span>
-                  <span
-                    :if={count > 0}
-                    aria-hidden="true"
-                    class={[
-                      "w-full min-h-0.5 max-h-full rounded-t-sm",
-                      if(count >= @limit,
-                        do:
-                          "bg-red-400 peer-checked:bg-red-500 dark:bg-red-500/60 dark:peer-checked:bg-red-500/90",
-                        else:
-                          "bg-indigo-400 peer-checked:bg-indigo-500 dark:bg-indigo-500/60 dark:peer-checked:bg-indigo-500/90"
-                      )
-                    ]}
-                    style={"height: #{div(count * 100, max(@limit, 1))}%"}
-                  >
-                  </span>
-                </label>
-              </.tooltip>
-            </div>
-          </fieldset>
-          <div
-            aria-hidden="true"
-            class="flex justify-between text-xs text-gray-500 dark:text-gray-400"
-          >
-            <span>24h ago</span>
-            <span>Now</span>
-          </div>
         </div>
-      </form>
-      <div id="api-request-usage-breakdown" hidden={@selected.count == 0}>
-        {render_slot(@inner_block)}
+      </div>
+      <div
+        id="api-request-usage-chart"
+        x-on:change="$dispatch('api-request-hour-selected')"
+        class="mt-1 flex flex-col gap-2"
+      >
+        <fieldset>
+          <legend class="sr-only">Requests per hour in the last 24 hours</legend>
+          <div class="flex items-end gap-0.5 h-24 border-b border-gray-200 dark:border-gray-700">
+            <.tooltip
+              :for={{%{hour: hour, count: count}, index} <- @hours}
+              hover_only?={true}
+              interactive?={false}
+              centered?={true}
+              class="flex-1"
+            >
+              <:tooltip_content>
+                <div class="flex flex-col gap-0.5">
+                  <span class="font-semibold">
+                    {Calendar.strftime(hour, "%H:00 UTC")} · {api_request_count_label(count)}
+                  </span>
+                  <span class="opacity-75">Click for details</span>
+                </div>
+              </:tooltip_content>
+              <label class="relative flex flex-1 h-24 items-end cursor-pointer rounded-t-sm hover:bg-gray-100 has-checked:bg-gray-100 dark:hover:bg-gray-800 dark:has-checked:bg-gray-800 has-focus-visible:ring-2 has-focus-visible:ring-indigo-500 has-focus-visible:ring-offset-2 dark:has-focus-visible:ring-offset-gray-900">
+                <input
+                  type="radio"
+                  name="api-request-usage-hour"
+                  value={index}
+                  checked={index == @current_index}
+                  x-model.number="selected"
+                  class="peer sr-only"
+                />
+                <span class="sr-only">
+                  {api_request_hour_label(hour, @current_hour)}: {PlausibleWeb.TextHelpers.number_format(
+                    count
+                  )}
+                </span>
+                <span
+                  :if={count > 0}
+                  aria-hidden="true"
+                  class={[
+                    "w-full min-h-0.5 max-h-full rounded-t-sm",
+                    if(count >= @limit,
+                      do:
+                        "bg-red-400 peer-checked:bg-red-500 dark:bg-red-500/60 dark:peer-checked:bg-red-500/90",
+                      else:
+                        "bg-indigo-400 peer-checked:bg-indigo-500 dark:bg-indigo-500/60 dark:peer-checked:bg-indigo-500/90"
+                    )
+                  ]}
+                  style={"height: #{div(count * 100, max(@limit, 1))}%"}
+                >
+                </span>
+              </label>
+            </.tooltip>
+          </div>
+        </fieldset>
+        <div
+          aria-hidden="true"
+          class="flex justify-between text-xs text-gray-500 dark:text-gray-400"
+        >
+          <span>24h ago</span>
+          <span>Now</span>
+        </div>
+      </div>
+      <div
+        id="api-request-usage-breakdown"
+        x-show="counts[selected] > 0"
+        x-cloak={List.last(@per_hour).count == 0}
+      >
+        <.usage_breakdown open={false} x-on:api-request-hour-selected.window="open = true">
+          <div
+            :for={{usage, index} <- @hours}
+            :if={usage.count > 0}
+            id={"api-request-usage-hour-#{index}"}
+            x-show={"selected === #{index}"}
+            x-cloak={index != @current_index}
+            class="flex flex-col gap-3"
+          >
+            <section class="flex flex-col gap-3" data-breakdown="per-credential">
+              <h3 class="font-medium">By credential</h3>
+              <ul role="list" class="flex flex-col gap-3">
+                <.usage_breakdown_row
+                  :for={row <- usage.per_credential}
+                  label={row.label}
+                  value={row.count}
+                />
+              </ul>
+            </section>
+            <hr class="border-gray-200 dark:border-gray-700" />
+            <section class="flex flex-col gap-3" data-breakdown="per-site">
+              <h3 class="font-medium">By site</h3>
+              <ul role="list" class="flex flex-col gap-3">
+                <.usage_breakdown_row
+                  :for={row <- usage.per_site}
+                  label={row.label}
+                  value={row.count}
+                />
+              </ul>
+            </section>
+          </div>
+        </.usage_breakdown>
       </div>
     </div>
     """
@@ -347,54 +392,8 @@ defmodule PlausibleWeb.Components.Billing do
       "(#{hours_ago} #{if hours_ago == 1, do: "hour", else: "hours"} ago)"
   end
 
-  attr :breakdown, Phoenix.LiveView.AsyncResult, required: true
-  attr :on_toggle, JS, required: true
-
-  def api_request_usage_breakdown(assigns) do
-    ~H"""
-    <.usage_breakdown
-      open={false}
-      on_toggle={@on_toggle}
-      x-on:api-request-hour-selected.window="open = true"
-    >
-      <p :if={@breakdown.failed} class="text-gray-500 dark:text-gray-400">
-        The breakdown is not available right now.
-      </p>
-      <.spinner :if={@breakdown.loading && !@breakdown.ok?} />
-      <div
-        :if={@breakdown.ok? && !@breakdown.failed}
-        aria-busy={to_string(!!@breakdown.loading)}
-        class={["flex flex-col gap-3 transition-opacity", @breakdown.loading && "opacity-50"]}
-      >
-        <section id="api-request-usage-per-credential" class="flex flex-col gap-3">
-          <h3 class="font-medium">By credential</h3>
-          <ul role="list" class="flex flex-col gap-3">
-            <.usage_breakdown_row
-              :for={row <- @breakdown.result.per_credential}
-              label={row.label}
-              value={row.count}
-            />
-          </ul>
-        </section>
-        <hr class="border-gray-200 dark:border-gray-700" />
-        <section id="api-request-usage-per-site" class="flex flex-col gap-3">
-          <h3 class="font-medium">By site</h3>
-          <ul role="list" class="flex flex-col gap-3">
-            <.usage_breakdown_row
-              :for={row <- @breakdown.result.per_site}
-              label={row.label}
-              value={row.count}
-            />
-          </ul>
-        </section>
-      </div>
-    </.usage_breakdown>
-    """
-  end
-
   attr :open, :boolean, required: true
   attr :label, :string, default: nil
-  attr :on_toggle, JS, default: nil
   attr :rest, :global
   slot :inner_block, required: true
 
@@ -407,7 +406,6 @@ defmodule PlausibleWeb.Components.Billing do
           type="button"
           class="ml-auto flex items-center gap-0.5 font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
           x-on:click="open = !open"
-          phx-click={@on_toggle}
           aria-expanded={to_string(@open)}
           x-bind:aria-expanded="open"
         >

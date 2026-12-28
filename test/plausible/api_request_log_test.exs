@@ -223,7 +223,10 @@ defmodule Plausible.ApiRequestLogTest do
         record_at(team, api_key, DateTime.add(hour, 20, :minute), billable: false)
         WriteBuffer.flush()
 
-        per_hour = ApiRequestLog.usage_by_hour(team, DateTime.add(hour, 30, :minute))
+        per_hour =
+          team
+          |> ApiRequestLog.usage_by_hour(DateTime.add(hour, 30, :minute))
+          |> Enum.map(&Map.take(&1, [:hour, :count]))
 
         assert length(per_hour) == 24
         assert hd(per_hour) == %{hour: DateTime.add(hour, -23, :hour), count: 1}
@@ -252,18 +255,16 @@ defmodule Plausible.ApiRequestLogTest do
 
         per_hour = ApiRequestLog.usage_by_hour(team, hour)
 
-        assert Enum.all?(per_hour, &(&1.count == 0))
+        assert Enum.all?(
+                 per_hour,
+                 &(&1 == %{hour: &1.hour, count: 0, per_credential: [], per_site: []})
+               )
       end
-    end
 
-    describe "usage_breakdown/2" do
-      test "counts the billable requests of each credential and site, most requests first", %{
-        user: user,
-        team: team,
-        site: site,
-        api_key: api_key
-      } do
+      test "breaks down the billable requests of each hour by credential and site, most requests first",
+           %{user: user, team: team, site: site, api_key: api_key} do
         hour = current_hour()
+        previous_hour = DateTime.add(hour, -1, :hour)
         grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
 
         record_at(team, api_key, hour, site_id: site.id)
@@ -271,9 +272,14 @@ defmodule Plausible.ApiRequestLogTest do
         record_at(team, grant, hour, site_id: site.id)
         record_at(team, grant, hour, site_id: nil)
         record_at(team, grant, hour, site_id: site.id, billable: false)
+        record_at(team, api_key, DateTime.add(hour, -1, :second))
         WriteBuffer.flush()
 
-        assert ApiRequestLog.usage_breakdown(team, hour) == %{
+        per_hour = ApiRequestLog.usage_by_hour(team, hour)
+
+        assert List.last(per_hour) == %{
+                 hour: hour,
+                 count: 4,
                  per_credential: [
                    %{type: "oauth_grant", label: "Claude", count: 3},
                    %{type: "api_key", label: api_key.key_prefix, count: 1}
@@ -282,6 +288,13 @@ defmodule Plausible.ApiRequestLogTest do
                    %{site_id: site.id, count: 3},
                    %{site_id: nil, count: 1}
                  ]
+               }
+
+        assert Enum.at(per_hour, -2) == %{
+                 hour: previous_hour,
+                 count: 1,
+                 per_credential: [%{type: "api_key", label: api_key.key_prefix, count: 1}],
+                 per_site: [%{site_id: nil, count: 1}]
                }
       end
 
@@ -301,44 +314,19 @@ defmodule Plausible.ApiRequestLogTest do
         record_at(team, api_key, hour, site_id: site.id)
         WriteBuffer.flush()
 
-        breakdown = ApiRequestLog.usage_breakdown(team, hour)
+        usage = team |> ApiRequestLog.usage_by_hour(hour) |> List.last()
 
-        assert Enum.map(breakdown.per_credential, & &1.label) == [
+        assert Enum.map(usage.per_credential, & &1.label) == [
                  api_key.key_prefix,
                  "First",
                  "Second"
                ]
 
-        assert breakdown.per_site == [
+        assert usage.per_site == [
                  %{site_id: site.id, count: 1},
                  %{site_id: other_site.id, count: 1},
                  %{site_id: nil, count: 1}
                ]
-      end
-
-      test "does not count requests of other teams", %{team: team, api_key: api_key} do
-        hour = current_hour()
-        other_team = team_of(new_user(trial_expiry_date: Date.utc_today()))
-
-        record_at(other_team, api_key, hour)
-        WriteBuffer.flush()
-
-        assert ApiRequestLog.usage_breakdown(team, hour) ==
-                 %{per_credential: [], per_site: []}
-      end
-
-      test "counts the requests of the given hour only", %{team: team, api_key: api_key} do
-        hour = DateTime.add(current_hour(), -1, :hour)
-
-        record_at(team, api_key, DateTime.add(hour, -1, :second))
-        record_at(team, api_key, hour)
-        record_at(team, api_key, DateTime.add(hour, 1, :hour))
-        WriteBuffer.flush()
-
-        assert ApiRequestLog.usage_breakdown(team, hour) == %{
-                 per_credential: [%{type: "api_key", label: api_key.key_prefix, count: 1}],
-                 per_site: [%{site_id: nil, count: 1}]
-               }
       end
     end
 

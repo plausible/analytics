@@ -52,65 +52,72 @@ defmodule Plausible.ApiRequestLog do
   end
 
   @doc """
-  Returns the team's billable request count for each of the last 24 UTC hours,
-  oldest first.
+  Returns the team's billable requests for each of the last 24 UTC hours,
+  oldest first. Each hour has the total count and the counts per credential
+  and per site, most requests first.
   """
-  @spec usage_by_hour(Plausible.Teams.Team.t(), DateTime.t()) ::
-          [%{hour: DateTime.t(), count: non_neg_integer()}]
+  @spec usage_by_hour(Plausible.Teams.Team.t(), DateTime.t()) :: [
+          %{
+            hour: DateTime.t(),
+            count: non_neg_integer(),
+            per_credential: [%{type: String.t(), label: String.t(), count: pos_integer()}],
+            per_site: [%{site_id: pos_integer() | nil, count: pos_integer()}]
+          }
+        ]
   def usage_by_hour(team, now \\ DateTime.utc_now(:second)) do
     current_hour = Times.beginning_of_hour(now)
     hours = for offset <- -23..0, do: DateTime.add(current_hour, offset, :hour)
 
-    counts =
-      from(e in billable_in(team, hd(hours), next_hour(current_hour)),
-        group_by: selected_as(:hour),
-        select:
-          {selected_as(type(fragment("toStartOfHour(?)", e.timestamp), :utc_datetime), :hour),
-           count()}
-      )
-      |> Plausible.ClickhouseRepo.all()
-      |> Map.new()
-
-    for hour <- hours, do: %{hour: hour, count: Map.get(counts, hour, 0)}
-  end
-
-  @doc """
-  Returns the team's billable request counts per credential and per site
-  in the given UTC hour, most requests first.
-  """
-  @spec usage_breakdown(Plausible.Teams.Team.t(), DateTime.t()) :: %{
-          per_credential: [%{type: String.t(), label: String.t(), count: pos_integer()}],
-          per_site: [%{site_id: pos_integer() | nil, count: pos_integer()}]
+    rows_by_hour =
+      from(e in Entry,
+        where:
+          e.billable == true and e.team_id == ^team.id and e.timestamp >= ^hd(hours) and
+            e.timestamp < ^DateTime.add(current_hour, 1, :hour),
+        group_by: [
+          selected_as(:hour),
+          e.credential_type,
+          e.credential_id,
+          e.credential_label,
+          e.site_id
+        ],
+        select: %{
+          hour:
+            selected_as(type(fragment("toStartOfHour(?)", e.timestamp), :utc_datetime), :hour),
+          type: e.credential_type,
+          id: e.credential_id,
+          label: e.credential_label,
+          site_id: fragment("nullIf(?, 0)", e.site_id),
+          count: count()
         }
-  def usage_breakdown(team, hour) do
-    base = billable_in(team, hour, next_hour(hour))
-
-    per_credential =
-      from(e in base,
-        group_by: [e.credential_type, e.credential_id, e.credential_label],
-        order_by: [desc: count(), asc: e.credential_type, asc: e.credential_id],
-        select: %{type: e.credential_type, label: e.credential_label, count: count()}
       )
       |> Plausible.ClickhouseRepo.all()
+      |> Enum.group_by(& &1.hour)
 
-    per_site =
-      from(e in base,
-        group_by: e.site_id,
-        order_by: [desc: count(), asc: e.site_id == 0, asc: e.site_id],
-        select: %{site_id: fragment("nullIf(?, 0)", e.site_id), count: count()}
-      )
-      |> Plausible.ClickhouseRepo.all()
+    for hour <- hours do
+      rows = Map.get(rows_by_hour, hour, [])
 
-    %{per_credential: per_credential, per_site: per_site}
+      %{
+        hour: hour,
+        count: Enum.sum_by(rows, & &1.count),
+        per_credential:
+          rows
+          |> sum_counts(&{&1.type, &1.id, &1.label})
+          |> Enum.sort_by(fn {{type, id, _label}, count} -> {-count, type, id} end)
+          |> Enum.map(fn {{type, _id, label}, count} ->
+            %{type: type, label: label, count: count}
+          end),
+        per_site:
+          rows
+          |> sum_counts(& &1.site_id)
+          |> Enum.sort_by(fn {site_id, count} -> {-count, is_nil(site_id), site_id} end)
+          |> Enum.map(fn {site_id, count} -> %{site_id: site_id, count: count} end)
+      }
+    end
   end
 
-  defp billable_in(team, starts_at, ends_at) do
-    from(e in Entry,
-      where:
-        e.billable == true and e.team_id == ^team.id and e.timestamp >= ^starts_at and
-          e.timestamp < ^ends_at
-    )
+  defp sum_counts(rows, key_fun) do
+    rows
+    |> Enum.group_by(key_fun, & &1.count)
+    |> Enum.map(fn {key, counts} -> {key, Enum.sum(counts)} end)
   end
-
-  defp next_hour(hour), do: DateTime.add(hour, 1, :hour)
 end

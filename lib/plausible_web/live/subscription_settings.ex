@@ -61,63 +61,21 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
   on_ee do
     alias Phoenix.LiveView.AsyncResult
 
-    def handle_event("select-api-request-hour", %{"index" => index}, socket) do
-      %{hour: hour, count: count} =
-        Enum.at(socket.assigns.api_request_usage.result.per_hour, String.to_integer(index))
-
-      socket = assign(socket, :selected_api_request_hour, hour)
-
-      {:noreply, if(count > 0, do: load_api_request_breakdown(socket), else: socket)}
-    end
-
-    def handle_event("load-api-request-breakdown", _params, socket) do
-      {:noreply, load_api_request_breakdown(socket)}
-    end
-
     defp assign_api_request_usage(socket, nil), do: assign(socket, :api_request_usage, nil)
 
     defp assign_api_request_usage(socket, team) do
-      socket =
-        assign(socket,
-          selected_api_request_hour: nil,
-          api_request_breakdown_hour: nil,
-          api_request_breakdown: %AsyncResult{}
-        )
-
       if connected?(socket) do
         assign_async(socket, :api_request_usage, fn ->
           {:ok,
            %{
              api_request_usage: %{
                limit: Teams.Billing.mcp_hourly_request_limit(team),
-               per_hour: Plausible.ApiRequestLog.usage_by_hour(team)
+               per_hour: Teams.Billing.api_request_usage_by_hour(team)
              }
            }}
         end)
       else
         assign(socket, :api_request_usage, AsyncResult.loading())
-      end
-    end
-
-    defp load_api_request_breakdown(socket) do
-      %{
-        current_team: team,
-        api_request_usage: usage,
-        selected_api_request_hour: selected_hour
-      } = socket.assigns
-
-      %{hour: hour} = selected_api_request_usage(usage.result.per_hour, selected_hour)
-
-      case socket.assigns do
-        %{api_request_breakdown_hour: ^hour, api_request_breakdown: %AsyncResult{failed: nil}} ->
-          socket
-
-        _ ->
-          socket
-          |> assign(:api_request_breakdown_hour, hour)
-          |> assign_async(:api_request_breakdown, fn ->
-            {:ok, %{api_request_breakdown: Teams.Billing.api_request_usage_breakdown(team, hour)}}
-          end)
       end
     end
   else
@@ -302,16 +260,10 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
               API usage is not available right now.
             </p>
           </:failed>
-          <PlausibleWeb.Components.Billing.api_request_usage_chart
+          <PlausibleWeb.Components.Billing.api_request_usage
             per_hour={usage.per_hour}
             limit={usage.limit}
-            selected={selected_api_request_usage(usage.per_hour, @selected_api_request_hour)}
-          >
-            <PlausibleWeb.Components.Billing.api_request_usage_breakdown
-              breakdown={@api_request_breakdown}
-              on_toggle={JS.push("load-api-request-breakdown")}
-            />
-          </PlausibleWeb.Components.Billing.api_request_usage_chart>
+          />
         </.async_result>
       </.tile>
 
@@ -386,9 +338,6 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
 
   defp invoice_url(%{url: url}), do: url
   defp invoice_url(%{transaction_id: transaction_id}), do: ~p"/billing/invoice/#{transaction_id}"
-
-  defp selected_api_request_usage(per_hour, nil), do: List.last(per_hour)
-  defp selected_api_request_usage(per_hour, hour), do: Enum.find(per_hour, &(&1.hour == hour))
 
   on_ee do
     defp consolidated_view_domain(team) do
