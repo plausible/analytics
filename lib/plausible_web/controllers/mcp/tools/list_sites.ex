@@ -12,7 +12,7 @@ defmodule PlausibleWeb.MCP.Tools.ListSites do
     description:
       "List the sites (websites) the authorized team has access to. Returns each site's domain and timezone.",
     inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
-    annotations: %{readOnlyHint: true}
+    annotations: %{readOnlyHint: true, openWorldHint: false, destructiveHint: false}
   }
 
   @access_requirements %{

@@ -152,7 +152,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           FunnelQuery.Builder.build!(site, funnel: funnel_definition, input_date_range: :all)
 
-        funnel_data = Stats.funnel(site, query)
+        funnel_data = Stats.funnel(query)
 
         assert {:ok,
                 %{
@@ -232,7 +232,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           FunnelQuery.Builder.build!(site, funnel: funnel_definition, input_date_range: :all)
 
-        funnel_data = Stats.funnel(site, query)
+        funnel_data = Stats.funnel(query)
 
         assert {:ok,
                 %{
@@ -292,7 +292,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        funnel_data = Stats.funnel(site, query)
+        funnel_data = Stats.funnel(query)
 
         assert {:ok,
                 %{
@@ -377,12 +377,12 @@ defmodule Plausible.Stats.FunnelTest do
             input_date_range: :all
           )
 
-        {:ok, non_strict_funnel_data} = Stats.funnel(site, query)
+        {:ok, non_strict_funnel_data} = Stats.funnel(query)
 
         strict_query =
           FunnelQuery.Builder.build!(site, funnel_id: strict_funnel.id, input_date_range: :all)
 
-        {:ok, strict_funnel_data} = Stats.funnel(site, strict_query)
+        {:ok, strict_funnel_data} = Stats.funnel(strict_query)
 
         assert Enum.at(non_strict_funnel_data.steps, 2).visitors == 1
         assert Enum.at(strict_funnel_data.steps, 2).visitors == 0
@@ -429,12 +429,12 @@ defmodule Plausible.Stats.FunnelTest do
             input_date_range: :all
           )
 
-        {:ok, non_flexible_funnel_data} = Stats.funnel(site, query)
+        {:ok, non_flexible_funnel_data} = Stats.funnel(query)
 
         flexible_query =
           FunnelQuery.Builder.build!(site, funnel_id: flexible_funnel.id, input_date_range: :all)
 
-        {:ok, flexible_funnel_data} = Stats.funnel(site, flexible_query)
+        {:ok, flexible_funnel_data} = Stats.funnel(flexible_query)
 
         assert Enum.at(non_flexible_funnel_data.steps, 0).visitors == 1
         assert Enum.at(non_flexible_funnel_data.steps, 1).visitors == 0
@@ -489,12 +489,12 @@ defmodule Plausible.Stats.FunnelTest do
             input_date_range: :all
           )
 
-        {:ok, non_flexible_funnel_data} = Stats.funnel(site, query)
+        {:ok, non_flexible_funnel_data} = Stats.funnel(query)
 
         flexible_query =
           FunnelQuery.Builder.build!(site, funnel_id: flexible_funnel.id, input_date_range: :all)
 
-        {:ok, flexible_funnel_data} = Stats.funnel(site, flexible_query)
+        {:ok, flexible_funnel_data} = Stats.funnel(flexible_query)
 
         assert Enum.at(non_flexible_funnel_data.steps, 0).visitors == 1
         assert Enum.at(non_flexible_funnel_data.steps, 1).visitors == 0
@@ -521,7 +521,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        funnel_data = Stats.funnel(site, query)
+        funnel_data = Stats.funnel(query)
 
         assert {:ok,
                 %{
@@ -586,7 +586,7 @@ defmodule Plausible.Stats.FunnelTest do
                   all_visitors: 3,
                   entering_visitors: 1,
                   never_entering_visitors: 2
-                }} = Stats.funnel(site, query)
+                }} = Stats.funnel(query)
       end
 
       @tag :slow
@@ -615,7 +615,7 @@ defmodule Plausible.Stats.FunnelTest do
         query =
           FunnelQuery.Builder.build!(site, funnel_id: funnel.id, input_date_range: :all)
 
-        {:ok, funnel_data} = Stats.funnel(site, %{query | sample_rate: 0.1})
+        {:ok, funnel_data} = Stats.funnel(%{query | sample_rate: 0.1})
         assert_in_delta funnel_data[:all_visitors], 50_000, 5000
       end
     end

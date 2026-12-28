@@ -250,6 +250,12 @@ defmodule Plausible.TestUtils do
     Plausible.Event.WriteBuffer.flush()
   end
 
+  def flush_api_request_log do
+    on_ee do
+      Plausible.ApiRequestLog.WriteBuffer.flush()
+    end
+  end
+
   defp populate_imported_stats(events) do
     Enum.group_by(events, &Map.fetch!(&1, :table), &Map.delete(&1, :table))
     |> Enum.map(fn {table, events} -> Plausible.Imported.Buffer.insert_all(table, events) end)

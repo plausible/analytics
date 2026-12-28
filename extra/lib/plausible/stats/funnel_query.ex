@@ -16,6 +16,7 @@ defmodule Plausible.Stats.FunnelQuery do
             now: nil,
             site_native_stats_start_at: nil,
             sample_rate: nil,
+            revenue_available: false,
             debug_metadata: %{}
 
   def to_core(%__MODULE__{} = funnel_query) do

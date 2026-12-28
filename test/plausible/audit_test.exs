@@ -242,6 +242,7 @@ defmodule Plausible.AuditTest do
                    "last_team_identifier" => nil,
                    "name" => "Jane Doe",
                    "previous_email" => nil,
+                   "pending_email" => nil,
                    "totp_enabled" => false
                  }
                }
@@ -284,6 +285,7 @@ defmodule Plausible.AuditTest do
                    "last_team_identifier" => nil,
                    "name" => "Jane Smith",
                    "previous_email" => nil,
+                   "pending_email" => nil,
                    "totp_enabled" => false
                  }
                }

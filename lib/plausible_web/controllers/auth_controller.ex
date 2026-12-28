@@ -147,6 +147,9 @@ defmodule PlausibleWeb.AuthController do
           has_email_code?: false,
           has_any_memberships?: has_any_memberships?
         )
+
+      {:error, :already_verified} ->
+        redirect(conn, to: ~p"/sites")
     end
   end
 
@@ -155,11 +158,15 @@ defmodule PlausibleWeb.AuthController do
 
     with :ok <- Auth.rate_limit(:activation_request_ip, conn),
          :ok <- Auth.rate_limit(:activation_request_user, user) do
-      Auth.EmailVerification.issue_code(user)
+      case Auth.EmailVerification.issue_code(user, for: :signup) do
+        {:error, :already_verified} ->
+          redirect(conn, to: ~p"/sites")
 
-      conn
-      |> put_flash(:success, "Activation code was sent to #{user.email}")
-      |> redirect(to: ~p"/activate")
+        _ ->
+          conn
+          |> put_flash(:success, "Activation code was sent to #{user.email}")
+          |> redirect(to: ~p"/activate")
+      end
     else
       {:error, {:rate_limit, _}} ->
         conn
@@ -289,7 +296,7 @@ defmodule PlausibleWeb.AuthController do
       redirect_path =
         cond do
           not is_nil(params["register_action"]) and not user.email_verified ->
-            Auth.EmailVerification.issue_code(user)
+            Auth.EmailVerification.issue_code(user, for: :signup)
 
             flow =
               if params["register_action"] == "register_form" do

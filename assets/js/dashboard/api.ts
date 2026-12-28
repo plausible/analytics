@@ -1,7 +1,7 @@
 import { Metric } from './stats/metrics'
 import { DashboardState } from './dashboard-state'
 import { PlausibleSite } from './site-context'
-import { StatsQuery } from './stats-query'
+import { FunnelQuery, StatsQuery } from './stats-query'
 import { formatISO } from './util/date'
 import { serializeApiFilters } from './util/filters'
 import * as url from './util/url'
@@ -168,11 +168,26 @@ function getSharedLinkSearchParams(): Record<string, string> {
 export async function stats<
   TResponse extends QueryApiResponse | MainGraphResponse
 >(site: PlausibleSite, statsQuery: StatsQuery) {
+  return (await postQuery(site, '/query', statsQuery)) as TResponse
+}
+
+export async function funnel<TResponse>(
+  site: PlausibleSite,
+  funnelQuery: FunnelQuery
+) {
+  return (await postQuery(site, '/query/funnel', funnelQuery)) as TResponse
+}
+
+async function postQuery(
+  site: PlausibleSite,
+  apiPath: string,
+  body: StatsQuery | FunnelQuery
+) {
   const sharedLinkParams = getSharedLinkSearchParams()
   const queryString = sharedLinkParams.auth
     ? new URLSearchParams(sharedLinkParams).toString()
     : ''
-  const path = url.apiPath(site, '/query')
+  const path = url.apiPath(site, apiPath)
   const response = await fetch(queryString ? `${path}?${queryString}` : path, {
     method: 'POST',
     signal: abortController.signal,
@@ -181,10 +196,10 @@ export async function stats<
       'Content-Type': 'application/json',
       Accept: 'application/json'
     },
-    body: JSON.stringify(statsQuery)
+    body: JSON.stringify(body)
   })
 
-  return (await handleApiResponse(response)) as TResponse
+  return handleApiResponse(response)
 }
 
 export async function csvExport(

@@ -14,7 +14,7 @@ defmodule PlausibleWeb.MCP.TestTools do
       title: title,
       description: description,
       inputSchema: %{type: "object", properties: %{}, additionalProperties: false},
-      annotations: %{readOnlyHint: true}
+      annotations: %{readOnlyHint: true, openWorldHint: false, destructiveHint: false}
     }
   end
 

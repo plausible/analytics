@@ -80,4 +80,62 @@ defmodule Plausible.Billing.EnterprisePlanTest do
              |> EnterprisePlan.create_changeset(%{paddle_plan_id: "123"})
              |> Plausible.Repo.insert()
   end
+
+  test "create_changeset/2 passes when paddle_plan_id empty but billing IDs set" do
+    team = new_user(trial_expiry_date: Date.utc_today()) |> team_of()
+    plan = build(:enterprise_plan, team_id: team.id, paddle_plan_id: nil)
+
+    assert {:ok,
+            %{paddle_plan_id: nil, billing_product_id: "pro_123", billing_price_id: "pri_456"}} =
+             plan
+             |> EnterprisePlan.create_changeset(%{
+               billing_product_id: "pro_123",
+               billing_price_id: "pri_456"
+             })
+             |> Plausible.Repo.insert()
+  end
+
+  test "create_changeset/2 fails when neither ID set" do
+    team = new_user(trial_expiry_date: Date.utc_today()) |> team_of()
+    plan = build(:enterprise_plan, team_id: team.id, paddle_plan_id: nil)
+
+    assert {:error, changeset} =
+             plan
+             |> EnterprisePlan.create_changeset(%{})
+             |> Plausible.Repo.insert()
+
+    assert changeset.errors[:paddle_plan_id]
+    assert changeset.errors[:billing_product_id]
+  end
+
+  test "create_changeset/2 fails when product ID set without price ID" do
+    team = new_user(trial_expiry_date: Date.utc_today()) |> team_of()
+    plan = build(:enterprise_plan, team_id: team.id, paddle_plan_id: nil)
+
+    assert {:error, changeset} =
+             plan
+             |> EnterprisePlan.create_changeset(%{
+               billing_product_id: "pro_123",
+               billing_price_id: ""
+             })
+             |> Plausible.Repo.insert()
+
+    assert changeset.errors[:billing_price_id]
+  end
+
+  test "create_changeset/2 fails when price ID set without product ID" do
+    team = new_user(trial_expiry_date: Date.utc_today()) |> team_of()
+    plan = build(:enterprise_plan, team_id: team.id, paddle_plan_id: nil)
+
+    assert {:error, changeset} =
+             plan
+             |> EnterprisePlan.create_changeset(%{
+               paddle_plan_id: "123",
+               billing_product_id: "",
+               billing_price_id: "pri_456"
+             })
+             |> Plausible.Repo.insert()
+
+    assert changeset.errors[:billing_product_id]
+  end
 end

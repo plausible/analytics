@@ -20,7 +20,7 @@ defmodule PlausibleWeb.MCP.Tools.QueryStats do
         "(POST /api/v2/query, see https://plausible.io/docs/stats-api): `site_id` is a domain from list_sites. " <>
         "Returns the results, along with the query as it was interpreted.",
     inputSchema: Utils.to_draft_2020_12(Plausible.Stats.JSONSchema.raw_schema()),
-    annotations: %{readOnlyHint: true}
+    annotations: %{readOnlyHint: true, openWorldHint: false, destructiveHint: false}
   }
 
   @access_requirements %{

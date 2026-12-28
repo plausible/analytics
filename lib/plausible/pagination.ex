@@ -13,7 +13,7 @@ defmodule Plausible.Pagination do
     page =
       Paginator.paginate(
         queryable,
-        Keyword.merge(opts, to_pagination_opts(params)),
+        Keyword.merge(opts, to_pagination_opts(params, opts[:maximum_limit])),
         Plausible.Repo,
         repo_opts
       )
@@ -28,7 +28,7 @@ defmodule Plausible.Pagination do
     }
   end
 
-  defp to_pagination_opts(params) do
+  defp to_pagination_opts(params, maximum_limit) do
     Enum.reduce(params, Keyword.new(), fn
       {"after", cursor}, acc ->
         put_verified_cursor(acc, :after, cursor)
@@ -39,7 +39,7 @@ defmodule Plausible.Pagination do
       {"limit", limit}, acc ->
         limit = to_int(limit)
 
-        if limit > 0 and limit <= @maximum_limit do
+        if limit > 0 and limit <= maximum_limit do
           Keyword.put(acc, :limit, limit)
         else
           acc

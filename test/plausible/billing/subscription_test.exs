@@ -51,12 +51,22 @@ defmodule Plausible.Billing.SubscriptionTest do
       assert Teams.Billing.new_subscription_type(team) == :billing
     end
 
-    test "stays Classic for a team with a Classic subscription, even with the flag" do
+    for status <- [:active, :past_due, :paused] do
+      test "stays Classic for a team with a #{status} Classic subscription, even with the flag" do
+        team = new_team()
+        insert(:subscription, team: team, status: unquote(status))
+        FunWithFlags.enable(:billing_subscriptions, for_actor: team)
+
+        assert Teams.Billing.new_subscription_type(team) == :classic
+      end
+    end
+
+    test "is Billing with the flag for a team with a deleted Classic subscription" do
       team = new_team()
       insert(:subscription, team: team, status: :deleted)
       FunWithFlags.enable(:billing_subscriptions, for_actor: team)
 
-      assert Teams.Billing.new_subscription_type(team) == :classic
+      assert Teams.Billing.new_subscription_type(team) == :billing
     end
 
     test "is Billing with the flag for a team whose Classic subscription expired" do

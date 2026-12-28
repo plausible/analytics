@@ -49,8 +49,7 @@ defmodule Plausible.Site.TrackerScriptConfiguration do
       :revenue_tracking,
       :tagged_events,
       :form_submissions,
-      :pageview_props,
-      :site_id
+      :pageview_props
     ])
     |> validate_required([:site_id])
   end

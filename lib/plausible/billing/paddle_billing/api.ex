@@ -107,13 +107,7 @@ defmodule Plausible.Billing.PaddleBilling.Api do
       end
 
     if params != %{} do
-      url =
-        prices_url()
-        |> URI.new!()
-        |> URI.append_path("/" <> price_id)
-        |> URI.to_string()
-
-      case HTTPClient.impl().patch(url, req_headers(), params) do
+      case HTTPClient.impl().patch(price_url(price_id), req_headers(), params) do
         {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
           {:ok, data}
 
@@ -128,6 +122,23 @@ defmodule Plausible.Billing.PaddleBilling.Api do
       end
     else
       {:error, :no_changes}
+    end
+  end
+
+  @spec get_price(String.t()) :: {:ok, map()} | {:error, any()}
+  def get_price(price_id) do
+    case HTTPClient.impl().get(price_url(price_id), req_headers()) do
+      {:ok, %Finch.Response{body: %{"data" => data}, status: 200}} ->
+        {:ok, data}
+
+      {:error, %Non200Error{reason: %Finch.Response{body: %{"error" => error}}}} ->
+        {:error, error}
+
+      {:error, error} ->
+        {:error, error}
+
+      unexpected ->
+        {:error, unexpected}
     end
   end
 
@@ -432,6 +443,10 @@ defmodule Plausible.Billing.PaddleBilling.Api do
 
   defp prices_url() do
     Path.join(api_domain(), "/prices")
+  end
+
+  defp price_url(price_id) when is_binary(price_id) do
+    path_safe_join!(prices_url(), price_id)
   end
 
   defp transactions_url() do

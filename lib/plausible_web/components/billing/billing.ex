@@ -215,16 +215,18 @@ defmodule PlausibleWeb.Components.Billing do
         x-cloak={!@open}
         class="flex flex-col gap-3 text-sm text-gray-900 dark:text-gray-100"
       >
-        <.pageview_usage_row
-          id={"pageviews_#{@period}"}
-          label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
-          value={@usage.pageviews}
-        />
-        <.pageview_usage_row
-          id={"custom_events_#{@period}"}
-          label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
-          value={@usage.custom_events}
-        />
+        <ul role="list" class="flex flex-col gap-3">
+          <.pageview_usage_row
+            id={"pageviews_#{@period}"}
+            label={if Enum.empty?(@usage.per_site), do: "Pageviews", else: "Total pageviews"}
+            value={@usage.pageviews}
+          />
+          <.pageview_usage_row
+            id={"custom_events_#{@period}"}
+            label={if Enum.empty?(@usage.per_site), do: "Custom events", else: "Total custom events"}
+            value={@usage.custom_events}
+          />
+        </ul>
         <div
           :if={not Enum.empty?(@usage.per_site)}
           id={"per_site_breakdown_#{@period}"}
@@ -247,8 +249,10 @@ defmodule PlausibleWeb.Components.Billing do
               </span>
               <span class="shrink-0">{PlausibleWeb.TextHelpers.number_format(site.total)}</span>
             </div>
-            <.pageview_usage_row label="Pageviews" value={site.pageviews} />
-            <.pageview_usage_row label="Custom events" value={site.custom_events} />
+            <ul role="list" class="flex flex-col gap-3">
+              <.pageview_usage_row label="Pageviews" value={site.pageviews} />
+              <.pageview_usage_row label="Custom events" value={site.custom_events} />
+            </ul>
           </div>
         </div>
       </div>
@@ -262,13 +266,13 @@ defmodule PlausibleWeb.Components.Billing do
 
   defp pageview_usage_row(assigns) do
     ~H"""
-    <div id={@id} class="flex justify-between flex-wrap">
-      <span class="flex items-center gap-1">
-        <span class="inline-block size-4 text-center">•</span>
+    <li id={@id} class="flex justify-between items-baseline flex-wrap">
+      <span class="flex items-baseline gap-1">
+        <span class="w-4 shrink-0 text-center" aria-hidden="true">•</span>
         {@label}
       </span>
       <span class="ml-5">{PlausibleWeb.TextHelpers.number_format(@value)}</span>
-    </div>
+    </li>
     """
   end
 

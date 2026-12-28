@@ -73,8 +73,7 @@ defmodule Plausible.Teams.Billing do
   defp importable?(%Subscription{paddle_plan_id: "free_10k"}), do: false
 
   defp importable?(%Subscription{paddle_plan_id: plan_id} = subscription) do
-    plan_id != Subscription.manual_plan_id() and
-      not Subscriptions.expired?(subscription)
+    plan_id != Subscription.manual_plan_id() and Subscriptions.resumable?(subscription)
   end
 
   @spec billing_subscriptions?(Teams.Team.t() | nil) :: boolean()
