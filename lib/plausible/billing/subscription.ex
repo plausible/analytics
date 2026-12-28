@@ -23,6 +23,7 @@ defmodule Plausible.Billing.Subscription do
     field :billing_price_id, :string
     field :legacy_paddle_subscription_id, :string
     field :billing_interval, Ecto.Enum, values: [:monthly, :yearly]
+    field :collection_mode, Ecto.Enum, values: [:automatic, :manual]
 
     # Common fields
     field :next_bill_amount, :string
@@ -43,6 +44,6 @@ defmodule Plausible.Billing.Subscription do
   """
   def manual_plan_id(), do: @manual_plan_id
 
-  def manual_subscription?(%__MODULE__{paddle_plan_id: @manual_plan_id}), do: true
+  def manual_subscription?(%__MODULE__{collection_mode: :manual}), do: true
   def manual_subscription?(_), do: false
 end

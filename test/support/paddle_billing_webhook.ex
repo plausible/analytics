@@ -41,6 +41,7 @@ defmodule Plausible.Billing.PaddleBilling.WebhookFixtures do
       "status" => "active",
       "customer_id" => "ctm_01hv6y1jedq4p1n0yqn5ba3ky4",
       "currency_code" => "USD",
+      "collection_mode" => "automatic",
       "started_at" => "2026-11-10T10:00:00.000000Z",
       "first_billed_at" => "2026-11-10T10:00:00.000000Z",
       "next_billed_at" => "2026-12-10T10:00:00.000000Z",

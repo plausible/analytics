@@ -20,7 +20,8 @@ defmodule Plausible.Billing.PaddleBilling.Subscription do
     :next_bill_amount,
     :next_bill_date,
     :currency_code,
-    :status
+    :status,
+    :collection_mode
   ]
 
   @optional_fields [:legacy_paddle_subscription_id, :last_bill_date]
@@ -37,6 +38,7 @@ defmodule Plausible.Billing.PaddleBilling.Subscription do
     field :last_bill_date, :date
     field :currency_code, :string
     field :status, Ecto.Enum, values: Status.valid_statuses()
+    field :collection_mode, Ecto.Enum, values: [:automatic, :manual], default: :automatic
 
     belongs_to :team, Plausible.Teams.Team
 
