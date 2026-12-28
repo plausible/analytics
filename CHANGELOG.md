@@ -56,6 +56,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Top pages, Entry pages and Exit pages details broken down by URL now keep separate sort orders
 - Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
 - "Previous period" comparison with "Match day of week" now shifts to the nearest matching weekday instead of always the next one, which could overlap the selected range
 - Cache warmer retries a failed warm-up of critical caches
