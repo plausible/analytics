@@ -741,8 +741,12 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert html_response(conn, 200)
     end
+  end
 
+  describe "GET /billing/subscription - API and MCP usage" do
     on_ee do
+      setup [:create_user, :log_in, :avoid_hour_change]
+
       test "shows API and MCP usage of the current hour against the team's limit", %{
         conn: conn,
         user: user
@@ -977,6 +981,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
         refute element_exists?(html, "#api-request-usage-per-credential")
       end
     else
+      setup [:create_user, :log_in]
+
       test "does not show API and MCP usage", %{conn: conn, user: user} do
         new_site(owner: user)
 
