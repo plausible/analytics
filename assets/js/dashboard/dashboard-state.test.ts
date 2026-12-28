@@ -7,11 +7,14 @@ import { DashboardPeriod } from './dashboard-time-periods'
 import { siteContextDefaultValue } from './site-context'
 import { formatISO } from './util/date'
 
-const site = { ...siteContextDefaultValue, statsBegin: '2026-11-15' }
-
-function shift(period: DashboardPeriod, date: string, direction: -1 | 1) {
+function shift(
+  period: DashboardPeriod,
+  date: string,
+  direction: -1 | 1,
+  statsBegin = '2026-11-15'
+) {
   const result = getDateForShiftedPeriod({
-    site,
+    site: { ...siteContextDefaultValue, statsBegin },
     dashboardState: {
       ...dashboardStateDefaultValue,
       period,
@@ -69,9 +72,33 @@ describe(`${getDateForShiftedPeriod.name}`, () => {
   })
 
   describe('period=year', () => {
-    it('does not shift before the year stats begin in or past the current year', () => {
-      expect(shift(DashboardPeriod.year, '2026-12-10', -1)).toBeNull()
-      expect(shift(DashboardPeriod.year, '2026-12-10', 1)).toBeNull()
+    const statsBegin = '2024-06-01'
+
+    it('shifts one year back and forward', () => {
+      expect(shift(DashboardPeriod.year, '2026-12-10', -1, statsBegin)).toBe(
+        '2025-12-10'
+      )
+      expect(shift(DashboardPeriod.year, '2025-12-10', 1, statsBegin)).toBe(
+        '2026-12-10'
+      )
+    })
+
+    it('shifts back into the year stats begin in', () => {
+      expect(shift(DashboardPeriod.year, '2025-03-01', -1, statsBegin)).toBe(
+        '2024-03-01'
+      )
+    })
+
+    it('does not shift before the year stats begin in', () => {
+      expect(
+        shift(DashboardPeriod.year, '2024-12-10', -1, statsBegin)
+      ).toBeNull()
+    })
+
+    it('does not shift past the current year', () => {
+      expect(
+        shift(DashboardPeriod.year, '2026-01-10', 1, statsBegin)
+      ).toBeNull()
     })
   })
 
