@@ -125,36 +125,6 @@ defmodule PlausibleWeb.TextHelpersTest do
     end
   end
 
-  describe "humanize_last_used_with_hourly_precision/2" do
-    for {shift, expected} <- [
-          {[second: 0], "Less than an hour ago"},
-          {[minute: -59, second: -59], "Less than an hour ago"},
-          {[minute: -60], "Less than 2 hours ago"},
-          {[hour: -1, minute: -59, second: -59], "Less than 2 hours ago"},
-          {[hour: -2], "About 2 hours ago"},
-          {[hour: -2, minute: -59, second: -59], "About 2 hours ago"},
-          {[hour: -3], "About 3 hours ago"},
-          {[hour: -23, minute: -59], "About 23 hours ago"},
-          {[hour: -24], "1 day ago"},
-          {[hour: -36, minute: -29, second: -59], "1 day ago"},
-          {[hour: -36, minute: -30], "2 days ago"},
-          {[hour: -48], "2 days ago"},
-          {[day: -10], "10 days ago"}
-        ] do
-      test "#{inspect(shift)} is #{inspect(expected)}" do
-        now = NaiveDateTime.utc_now(:second)
-        last_used_at = NaiveDateTime.shift(now, unquote(shift))
-
-        assert TextHelpers.humanize_last_used_with_hourly_precision(last_used_at, now) ==
-                 unquote(expected)
-      end
-    end
-
-    test "returns never when not used yet" do
-      assert TextHelpers.humanize_last_used_with_hourly_precision(nil) == "Never"
-    end
-  end
-
   describe "number_format" do
     test "numbers under 1000 stay the same" do
       assert TextHelpers.number_format(0) == "0"

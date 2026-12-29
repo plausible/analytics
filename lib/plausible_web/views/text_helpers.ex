@@ -47,7 +47,8 @@ defmodule PlausibleWeb.TextHelpers do
 
   @doc """
   Describes how long ago a credential was last used, for a `last_used_at` field
-  of type `Plausible.LastUsed`, like connected apps and Plugins API tokens.
+  of type `Plausible.LastUsed`, like connected apps, Plugins API tokens and
+  user sessions.
   """
   @spec humanize_last_used(Ecto.Schema.t(), NaiveDateTime.t()) :: String.t()
   def humanize_last_used(credential, now \\ NaiveDateTime.utc_now(:second)) do
@@ -84,32 +85,6 @@ defmodule PlausibleWeb.TextHelpers do
 
   defp duration_text(milliseconds) do
     Plausible.Times.humanize_seconds(div(milliseconds, to_timeout(second: 1)))
-  end
-
-  @doc """
-  Describes how long ago something was last used, for a timestamp rewritten at
-  most every hour while in use, like login and SSO sessions.
-  """
-  @spec humanize_last_used_with_hourly_precision(NaiveDateTime.t() | nil, NaiveDateTime.t()) ::
-          String.t()
-  def humanize_last_used_with_hourly_precision(
-        last_used_at,
-        now \\ NaiveDateTime.utc_now(:second)
-      )
-
-  def humanize_last_used_with_hourly_precision(nil, _now), do: "Never"
-
-  def humanize_last_used_with_hourly_precision(last_used_at, now) do
-    hours = NaiveDateTime.diff(now, last_used_at, :hour)
-
-    estimated_age = estimated_age(last_used_at, now, hour: 1)
-
-    cond do
-      hours < 1 -> "Less than an hour ago"
-      hours < 2 -> "Less than 2 hours ago"
-      hours < 24 -> about_hours_ago(round(estimated_age / to_timeout(hour: 1)))
-      true -> days_ago(round(estimated_age / to_timeout(day: 1)))
-    end
   end
 
   # The stored timestamp is only rewritten once it's older than `precision`, so
