@@ -75,7 +75,7 @@ defmodule Plausible.OAuth.Grant do
     field :revoked_at, :naive_datetime
 
     # Needed for a "connected applications" view.
-    field :last_used_at, :naive_datetime
+    field :last_used_at, Plausible.LastUsed, precision: :timer.minutes(5)
 
     belongs_to :user, Plausible.Auth.User
     belongs_to :team, Plausible.Teams.Team

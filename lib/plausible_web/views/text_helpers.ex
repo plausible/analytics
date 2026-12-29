@@ -47,7 +47,7 @@ defmodule PlausibleWeb.TextHelpers do
 
   @doc """
   Describes how long ago a credential was last used, for a `last_used_at` field
-  of type `Plausible.LastUsed`, like Plugins API tokens.
+  of type `Plausible.LastUsed`, like connected apps and Plugins API tokens.
   """
   @spec humanize_last_used(Ecto.Schema.t(), NaiveDateTime.t()) :: String.t()
   def humanize_last_used(credential, now \\ NaiveDateTime.utc_now(:second)) do
@@ -84,34 +84,6 @@ defmodule PlausibleWeb.TextHelpers do
 
   defp duration_text(milliseconds) do
     Plausible.Times.humanize_seconds(div(milliseconds, to_timeout(second: 1)))
-  end
-
-  @doc """
-  Describes how long ago something was last used, for a timestamp rewritten at
-  most every 5 minutes while in use, like connected apps.
-  """
-  @spec humanize_last_used_with_5_minute_precision(NaiveDateTime.t() | nil, NaiveDateTime.t()) ::
-          String.t()
-  def humanize_last_used_with_5_minute_precision(
-        last_used_at,
-        now \\ NaiveDateTime.utc_now(:second)
-      )
-
-  def humanize_last_used_with_5_minute_precision(nil, _now), do: "Never"
-
-  def humanize_last_used_with_5_minute_precision(last_used_at, now) do
-    minutes = NaiveDateTime.diff(now, last_used_at, :minute)
-    hours = NaiveDateTime.diff(now, last_used_at, :hour)
-
-    estimated_age = estimated_age(last_used_at, now, minute: 5)
-
-    cond do
-      minutes < 5 -> "Less than 5 minutes ago"
-      minutes < 10 -> "Less than 10 minutes ago"
-      minutes < 60 -> "About #{round(estimated_age / to_timeout(minute: 5)) * 5} minutes ago"
-      hours < 24 -> about_hours_ago(round(estimated_age / to_timeout(hour: 1)))
-      true -> days_ago(round(estimated_age / to_timeout(day: 1)))
-    end
   end
 
   @doc """
