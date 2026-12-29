@@ -80,7 +80,7 @@ defmodule Plausible.PendingStatsDeletionsTest do
       assert PendingStatsDeletions.batch() == []
     end
 
-    test "does not query the database when given an empty batch of site_ids" do
+    test "does not query the database when given an empty list of site_ids" do
       insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
 
       assert {0, nil} = PendingStatsDeletions.clear([])
