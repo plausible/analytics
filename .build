@@ -206,6 +206,7 @@ Plausible.InstallationSupport.Verification.Diagnostics.html
 Plausible.InstallationSupport.Verification.MockScenarios.html
 Plausible.InstallationSupport.html
 Plausible.InternalStatsApiVersion.html
+Plausible.LastUsedAt.html
 Plausible.License.html
 Plausible.Mailer.html
 Plausible.MigrationUtils.html
@@ -662,8 +663,8 @@ dist/lato-latin-ext-300-normal-VPGGJKJL.woff2
 dist/lato-latin-ext-400-normal-N27NCBWW.woff2
 dist/lato-latin-ext-700-normal-Q2L5DVMW.woff2
 dist/remixicon-NKANDIL5.woff2
-dist/search_data-C7C6ACB8.js
-dist/sidebar_items-7F02636B.js
+dist/search_data-99A9E46B.js
+dist/sidebar_items-73275CD8.js
 index.html
 readme.html
 search.html
