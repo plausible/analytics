@@ -39,9 +39,9 @@ defmodule Plausible.PendingStatsDeletionsTest do
     end
   end
 
-  describe "list/0" do
-    test "returns an empty list when there are no pending stats deletions" do
-      assert PendingStatsDeletions.list() == []
+  describe "batch/0" do
+    test "returns an empty batch when there are no pending stats deletions" do
+      assert PendingStatsDeletions.batch() == []
     end
 
     test "returns the distinct site_ids" do
@@ -49,7 +49,7 @@ defmodule Plausible.PendingStatsDeletionsTest do
       insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
       insert(:pending_stats_deletion, site_id: 2, reason: :user_request)
 
-      assert PendingStatsDeletions.list() == [1, 2]
+      assert PendingStatsDeletions.batch() == [1, 2]
     end
 
     test "returns site_ids regardless of reason" do
@@ -57,7 +57,7 @@ defmodule Plausible.PendingStatsDeletionsTest do
       insert(:pending_stats_deletion, site_id: 2, reason: :expired_trial)
       insert(:pending_stats_deletion, site_id: 3, reason: :churned_subscription)
 
-      assert PendingStatsDeletions.list() == [1, 2, 3]
+      assert PendingStatsDeletions.batch() == [1, 2, 3]
     end
   end
 
@@ -69,7 +69,7 @@ defmodule Plausible.PendingStatsDeletionsTest do
 
       assert {2, nil} = PendingStatsDeletions.clear([1, 2])
 
-      assert PendingStatsDeletions.list() == [3]
+      assert PendingStatsDeletions.batch() == [3]
     end
 
     test "removes all matching records regardless of how many accumulated for a site" do
@@ -77,10 +77,10 @@ defmodule Plausible.PendingStatsDeletionsTest do
       insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
 
       assert {2, nil} = PendingStatsDeletions.clear([1])
-      assert PendingStatsDeletions.list() == []
+      assert PendingStatsDeletions.batch() == []
     end
 
-    test "does not query the database when given an empty list of site_ids" do
+    test "does not query the database when given an empty batch of site_ids" do
       insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
 
       assert {0, nil} = PendingStatsDeletions.clear([])
