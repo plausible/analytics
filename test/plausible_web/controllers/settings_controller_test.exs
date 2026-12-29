@@ -1771,6 +1771,18 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert text(html) =~ PlausibleWeb.TextHelpers.format_date(~N[2025-03-14 10:00:00])
     end
+
+    test "shows when each key was last used", %{conn: conn, user: user} do
+      insert(:api_key, user: user, last_used_at: NaiveDateTime.utc_now(:second))
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-30 00:00:00])
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-29 23:59:59])
+
+      html = conn |> get(~p"/settings/api-keys") |> html_response(200)
+
+      assert text(html) =~ "Less than 5 minutes ago"
+      assert text(html) =~ "Never"
+      assert text(html) =~ "Unknown"
+    end
   end
 
   describe "POST /settings/api-keys" do

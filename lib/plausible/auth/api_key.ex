@@ -48,6 +48,10 @@ defmodule Plausible.Auth.ApiKey do
     field :key_hash, :string
     field :key_prefix, :string
 
+    field :last_used_at, Plausible.LastUsedAt,
+      recording_interval: :timer.minutes(5),
+      recorded_since: ~N[2026-12-30 00:00:00]
+
     belongs_to :team, Plausible.Teams.Team
     belongs_to :user, Plausible.Auth.User
 
