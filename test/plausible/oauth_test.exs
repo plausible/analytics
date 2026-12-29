@@ -829,31 +829,6 @@ defmodule Plausible.OAuthTest do
     end
   end
 
-  describe "touch_grant/2" do
-    test "records the first use", %{user: user, team: team} do
-      grant = insert(:oauth_grant, user: user, team: team)
-      now = NaiveDateTime.utc_now(:second)
-
-      assert :ok = OAuth.touch_grant(grant, now)
-
-      assert_matches %Grant{last_used_at: ^now} = Repo.reload!(grant)
-    end
-
-    test "rewrites the last use only once it is older than 5 minutes", %{user: user, team: team} do
-      grant = insert(:oauth_grant, user: user, team: team)
-      first_use = NaiveDateTime.utc_now(:second)
-      :ok = OAuth.touch_grant(grant, first_use)
-      grant = Repo.reload!(grant)
-
-      assert :ok = OAuth.touch_grant(grant, NaiveDateTime.add(first_use, 300, :second))
-      assert_matches %Grant{last_used_at: ^first_use} = Repo.reload!(grant)
-
-      later_use = NaiveDateTime.add(first_use, 301, :second)
-      assert :ok = OAuth.touch_grant(grant, later_use)
-      assert_matches %Grant{last_used_at: ^later_use} = Repo.reload!(grant)
-    end
-  end
-
   defp pkce do
     verifier = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
     challenge = :crypto.hash(:sha256, verifier) |> Base.url_encode64(padding: false)

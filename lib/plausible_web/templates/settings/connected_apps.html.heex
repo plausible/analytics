@@ -109,9 +109,7 @@
                   <dd>{PlausibleWeb.TextHelpers.format_date(grant.inserted_at)}</dd>
                   <dt class="text-gray-500 dark:text-gray-400">Last used:</dt>
                   <dd>
-                    {PlausibleWeb.TextHelpers.humanize_last_used_with_5_minute_precision(
-                      grant.last_used_at
-                    )}
+                    {PlausibleWeb.TextHelpers.humanize_last_used(grant)}
                   </dd>
                 </dl>
                 <.button
@@ -142,9 +140,7 @@
             {PlausibleWeb.TextHelpers.format_date(grant.inserted_at)}
           </.td>
           <.td hide_on_mobile data-testid="last-used-cell">
-            {PlausibleWeb.TextHelpers.humanize_last_used_with_5_minute_precision(
-              grant.last_used_at
-            )}
+            {PlausibleWeb.TextHelpers.humanize_last_used(grant)}
           </.td>
           <.td actions hide_on_mobile>
             <.form
