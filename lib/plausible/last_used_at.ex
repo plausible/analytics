@@ -88,9 +88,9 @@ defmodule Plausible.LastUsedAt do
   end
 
   @doc """
-  Records a use of the record at `now` and returns the record.
-
-  Writes to the database only when `should_record_use?/2` is true.
+  Checks with `should_record_use?/2` whether a new `last_used_at`
+  should be recorded. If so, updates and returns the record. Otherwise,
+  returns the record unchanged.
   """
   @spec record_use!(record, NaiveDateTime.t()) :: record when record: Ecto.Schema.t()
   def record_use!(record, now \\ NaiveDateTime.utc_now(:second)) do
