@@ -19,7 +19,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
       {:ok, redirect(socket, to: ~p"/sites")}
     else
       subscription = Teams.Billing.get_subscription(team)
-      invoices = Plausible.Billing.PaddleClassic.api().get_invoices(subscription)
+      invoices = Plausible.Billing.get_invoices(subscription)
       pageview_usage = Teams.Billing.monthly_pageview_usage(team)
       site_usage = Teams.Billing.site_usage(team)
       team_member_usage = Teams.Billing.team_member_usage(team)
@@ -52,9 +52,34 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         |> assign(:team_member_usage, team_member_usage)
         |> assign(:notification_type, notification_type)
         |> assign(:total_pageview_usage_domain, total_pageview_usage_domain)
+        |> assign_api_request_usage(team)
 
       {:ok, socket}
     end
+  end
+
+  on_ee do
+    alias Phoenix.LiveView.AsyncResult
+
+    defp assign_api_request_usage(socket, nil), do: assign(socket, :api_request_usage, nil)
+
+    defp assign_api_request_usage(socket, team) do
+      if connected?(socket) do
+        assign_async(socket, :api_request_usage, fn ->
+          {:ok,
+           %{
+             api_request_usage: %{
+               limit: Teams.Billing.mcp_hourly_request_limit(team),
+               per_hour: Teams.Billing.api_request_usage_by_hour(team)
+             }
+           }}
+        end)
+      else
+        assign(socket, :api_request_usage, AsyncResult.loading())
+      end
+    end
+  else
+    defp assign_api_request_usage(socket, _team), do: assign(socket, :api_request_usage, nil)
   end
 
   def render(assigns) do
@@ -158,10 +183,10 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
 
       <.tile docs="subscription-plans">
         <:title>
-          <a id="subscription">Monthly usage</a>
+          <a id="subscription">Pageview usage</a>
         </:title>
 
-        <div class="flex flex-col gap-12">
+        <div class="flex flex-col gap-8">
           <PlausibleWeb.Components.Billing.Notice.usage_notification
             :if={
               @notification_type in [
@@ -201,40 +226,43 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
             team={@current_team}
           />
           <div class="grid grid-cols-2 gap-8">
-            <div class="flex flex-col gap-3">
-              <PlausibleWeb.Components.Billing.usage_progress_bar
-                id="site-usage-row"
-                usage={@site_usage}
-                limit={@site_limit}
-              />
-              <div class="flex justify-between flex-wrap text-sm font-medium text-gray-900 dark:text-gray-100">
-                <span>Owned sites</span>
-                <span data-test-id="sites-usage">
-                  {PlausibleWeb.TextHelpers.number_format(@site_usage)}
-                  {if is_number(@site_limit),
-                    do: "/ #{PlausibleWeb.TextHelpers.number_format(@site_limit)}"}
-                  {if @site_limit == :unlimited, do: "/ Unlimited"}
-                </span>
-              </div>
-            </div>
-            <div class="flex flex-col gap-3">
-              <PlausibleWeb.Components.Billing.usage_progress_bar
-                id="team-member-usage-row"
-                usage={@team_member_usage}
-                limit={@team_member_limit}
-              />
-              <div class="flex justify-between flex-wrap text-sm font-medium text-gray-900 dark:text-gray-100">
-                <span>Team members</span>
-                <span data-test-id="team-member-usage">
-                  {PlausibleWeb.TextHelpers.number_format(@team_member_usage)}
-                  {if is_number(@team_member_limit),
-                    do: "/ #{PlausibleWeb.TextHelpers.number_format(@team_member_limit)}"}
-                  {if @team_member_limit == :unlimited, do: "/ Unlimited"}
-                </span>
-              </div>
-            </div>
+            <PlausibleWeb.Components.Billing.usage_item
+              progress_bar_id="site-usage-row"
+              usage={@site_usage}
+              limit={@site_limit}
+              value_test_id="sites-usage"
+            >
+              <:label>Owned sites</:label>
+            </PlausibleWeb.Components.Billing.usage_item>
+            <PlausibleWeb.Components.Billing.usage_item
+              progress_bar_id="team-member-usage-row"
+              usage={@team_member_usage}
+              limit={@team_member_limit}
+              value_test_id="team-member-usage"
+            >
+              <:label>Team members</:label>
+            </PlausibleWeb.Components.Billing.usage_item>
           </div>
         </div>
+      </.tile>
+
+      <.tile :if={@api_request_usage} docs="data-access">
+        <:title>API and MCP usage</:title>
+
+        <.async_result :let={usage} assign={@api_request_usage}>
+          <:loading>
+            <PlausibleWeb.Components.Billing.api_request_usage_skeleton />
+          </:loading>
+          <:failed>
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              API usage is not available right now.
+            </p>
+          </:failed>
+          <PlausibleWeb.Components.Billing.api_request_usage
+            per_hour={usage.per_hour}
+            limit={usage.limit}
+          />
+        </.async_result>
       </.tile>
 
       <.tile :if={@subscription} docs="download-invoices">
@@ -242,7 +270,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
           <a id="invoices">Invoices</a>
         </:title>
         <%= case @invoices do %>
-          <% {:error, :no_invoices} -> %>
+          <% {:ok, []} -> %>
             <p class="mt-10 mb-12 text-center text-sm text-gray-600 dark:text-gray-400">
               You don't have any invoices yet.
             </p>
@@ -253,7 +281,7 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
           <% {:ok, invoice_list} when is_list(invoice_list) -> %>
             <div x-data="{showAll: false}" x-cloak>
               <.table
-                rows={Enum.with_index(format_invoices(invoice_list))}
+                rows={Enum.with_index(invoice_list)}
                 row_attrs={
                   fn {_invoice, idx} ->
                     %{
@@ -264,9 +292,9 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
               >
                 <:tbody :let={{invoice, _idx}}>
                   <.td>{invoice.date}</.td>
-                  <.td>{invoice.currency <> invoice.amount}</.td>
+                  <.td>{invoice.price}</.td>
                   <.td class="flex justify-end">
-                    <.styled_link href={invoice.url} new_tab={true}></.styled_link>
+                    <.styled_link href={invoice_url(invoice)} new_tab={true}></.styled_link>
                   </.td>
                 </:tbody>
                 <tr :if={length(invoice_list) > 3}>
@@ -305,6 +333,9 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
     <% end %>
     """
   end
+
+  defp invoice_url(%{url: url}), do: url
+  defp invoice_url(%{transaction_id: transaction_id}), do: ~p"/billing/invoice/#{transaction_id}"
 
   on_ee do
     defp consolidated_view_domain(team) do

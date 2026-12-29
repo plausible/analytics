@@ -56,7 +56,12 @@ defmodule PlausibleWeb.BillingController do
         render(conn, "change_enterprise_plan_contact_us.html", skip_plausible_tracking: true)
 
       true ->
-        price = Plans.get_price_for(latest_enterprise_plan, PlausibleWeb.RemoteIP.get(conn))
+        price =
+          Plans.get_price_for(
+            latest_enterprise_plan,
+            PlausibleWeb.RemoteIP.get(conn),
+            Plausible.Teams.Billing.new_subscription_type(team)
+          )
 
         render(conn, "upgrade_to_enterprise_plan.html",
           latest_enterprise_plan: latest_enterprise_plan,
@@ -86,13 +91,14 @@ defmodule PlausibleWeb.BillingController do
           preview_info: preview_info
         )
 
-      _ ->
+      {:error, reason} ->
         msg =
           "Something went wrong with loading your plan change information. Please try again, or contact us at support@plausible.io if the issue persists."
 
         Sentry.capture_message("Error loading change plan preview",
           extra: %{
             message: msg,
+            reason: inspect(reason),
             new_plan_id: new_plan_id,
             team_id: team.id,
             user_id: current_user.id
@@ -177,6 +183,39 @@ defmodule PlausibleWeb.BillingController do
     else
       conn
       |> put_flash(:error, "No active subscription")
+      |> redirect(to: ~p"/settings/billing/subscription")
+    end
+  end
+
+  def redirect_billing_invoice(conn, %{"transaction_id" => transaction_id})
+      when is_binary(transaction_id) do
+    team = conn.assigns.current_team
+    subscription = Plausible.Teams.Billing.get_subscription(team)
+
+    if subscription && subscription.type == :billing do
+      case Plausible.Billing.PaddleBilling.api().get_invoice(
+             subscription.billing_subscription_id,
+             transaction_id
+           ) do
+        {:ok, %{"url" => invoice_url}} ->
+          redirect(conn, external: invoice_url)
+
+        other ->
+          Sentry.capture_message("Failed to obtain Paddle Billing invoice URL",
+            extra: %{
+              response: inspect(other),
+              team_id: conn.assigns.current_team.id,
+              transaction_id: transaction_id
+            }
+          )
+
+          conn
+          |> put_flash(:error, "Failed to make redirect")
+          |> redirect(to: ~p"/settings/billing/subscription")
+      end
+    else
+      conn
+      |> put_flash(:error, "Invalid transaction")
       |> redirect(to: ~p"/settings/billing/subscription")
     end
   end

@@ -12,7 +12,6 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
   use Plausible.Repo
 
   alias Plausible.Billing.EnterprisePlan
-  alias Plausible.Billing.Feature
   alias Plausible.Billing.PaddleBilling
   alias Plausible.Billing.PaddleClassic
   alias Plausible.Billing.Plan
@@ -274,7 +273,7 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     {:ok, product} =
       PaddleBilling.api().create_product(
         enterprise_product_name(enterprise_plan),
-        enterprise_product_data(enterprise_plan),
+        PaddleBilling.EnterprisePlans.product_data(enterprise_plan),
         enterprise?: true
       )
 
@@ -285,7 +284,7 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     {:ok, product} =
       PaddleBilling.api().update_product(existing_product["id"],
         name: enterprise_product_name(enterprise_plan),
-        custom_data: enterprise_product_data(enterprise_plan),
+        custom_data: PaddleBilling.EnterprisePlans.product_data(enterprise_plan),
         enterprise?: true,
         type: "standard"
       )
@@ -294,9 +293,9 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
   end
 
   defp sync_enterprise_price(product_id, plan, price, acc, update?) do
-    description = enterprise_price_description(plan)
+    description = PaddleBilling.EnterprisePlans.price_description(plan)
 
-    custom_data = %{"paddle_classic_plan_id" => plan.paddle_plan_id}
+    custom_data = PaddleBilling.EnterprisePlans.price_data(plan)
 
     billing_price =
       case Map.get(acc, plan.paddle_plan_id) do
@@ -339,8 +338,10 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     classic_plans_by_id = Map.new(classic_plans, &{to_string(&1["id"]), &1})
 
     from(ep in EnterprisePlan,
+      inner_join: t in assoc(ep, :team),
       where: ep.paddle_plan_id != ^manual_plan_id,
-      order_by: ep.id
+      order_by: ep.id,
+      preload: [team: t]
     )
     |> Repo.all()
     |> Enum.uniq_by(& &1.paddle_plan_id)
@@ -368,58 +369,8 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     known?
   end
 
-  defp enterprise_product_data(plan) do
-    %{
-      "canonical_enterprise_plan" =>
-        Map.take(plan, [
-          :paddle_plan_id,
-          :billing_interval,
-          :monthly_pageview_limit,
-          :site_limit,
-          :team_member_limit,
-          :hourly_api_request_limit,
-          :features
-        ])
-    }
-  end
-
   @doc false
-  def enterprise_product_name(plan) do
-    volume = PlausibleWeb.StatsView.large_number_format(plan.monthly_pageview_limit)
-
-    suffix = "#{volume}/#{plan.site_limit} sites"
-
-    suffix =
-      if plan.team_member_limit != :unlimited do
-        suffix <> "/#{plan.team_member_limit} members"
-      else
-        suffix
-      end
-
-    suffix =
-      if plan.hourly_api_request_limit != 600 do
-        api_request_limit =
-          PlausibleWeb.StatsView.large_number_format(plan.hourly_api_request_limit)
-
-        suffix <> "/#{api_request_limit} API calls"
-      else
-        suffix
-      end
-
-    features =
-      [Feature.SitesAPI, Feature.SSO]
-      |> Enum.filter(&(&1 in plan.features))
-      |> Enum.map_join(",", & &1.display_name())
-
-    suffix = if(features != "", do: suffix <> "/" <> features, else: suffix)
-
-    "Plausible Enterprise #{suffix}"
-  end
-
-  # Internal, like the standard price descriptions
-  defp enterprise_price_description(plan) do
-    "[enterprise] #{plan.billing_interval} (Classic plan #{plan.paddle_plan_id})"
-  end
+  defdelegate enterprise_product_name(plan), to: PaddleBilling.EnterprisePlans, as: :product_name
 
   defp create_product(source, canonical_plan, acc) do
     {:ok, product} =

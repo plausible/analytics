@@ -74,6 +74,85 @@ defmodule Plausible.Billing do
     end)
   end
 
+  def get_invoices(subscription) do
+    with {:ok, classic_invoices} <- get_classic_invoices(subscription),
+         {:ok, billing_invoices} <- get_billing_invoices(subscription) do
+      {:ok, billing_invoices ++ classic_invoices}
+    end
+  end
+
+  defp get_classic_invoices(subscription) do
+    case PaddleClassic.api().get_invoices(subscription) do
+      {:ok, data} ->
+        {:ok, Enum.map(data, &parse_classic_invoice/1)}
+
+      {:error, :request_failed} ->
+        {:error, :request_failed}
+    end
+  end
+
+  defp get_billing_invoices(nil) do
+    {:ok, []}
+  end
+
+  defp get_billing_invoices(%{billing_subscription_id: nil}) do
+    {:ok, []}
+  end
+
+  defp get_billing_invoices(subscription) do
+    case PaddleBilling.api().get_invoices(subscription.billing_subscription_id) do
+      {:ok, data} ->
+        {:ok, Enum.map(data, &parse_billing_invoice/1)}
+
+      {:error, reason} ->
+        Sentry.capture_message("Failed to retrieve invoices from Paddle Billing",
+          extra: %{
+            extra: inspect(reason),
+            billing_subscription_id: subscription.billing_subscription_id
+          }
+        )
+
+        {:error, :request_failed}
+    end
+  end
+
+  defp parse_classic_invoice(entry) do
+    date =
+      entry["payout_date"]
+      |> Date.from_iso8601!()
+      |> Calendar.strftime("%b %-d, %Y")
+
+    amount = (entry["amount"] / 1) |> :erlang.float_to_binary(decimals: 2)
+    currency_code = entry["currency"]
+    price = Money.new!(currency_code, amount)
+
+    %{
+      date: date,
+      price: format_price(price, no_fraction_if_integer?: false),
+      url: entry["receipt_url"]
+    }
+  end
+
+  defp parse_billing_invoice(entry) do
+    date =
+      entry["billed_at"]
+      |> NaiveDateTime.from_iso8601!()
+      |> Calendar.strftime("%b %-d, %Y")
+
+    amount =
+      (String.to_integer(entry["details"]["payout_totals"]["total"]) / 100)
+      |> :erlang.float_to_binary(decimals: 2)
+
+    currency_code = entry["currency_code"]
+    price = Money.new!(currency_code, amount)
+
+    %{
+      date: date,
+      price: format_price(price, no_fraction_if_integer?: false),
+      transaction_id: entry["id"]
+    }
+  end
+
   @doc """
   Returns the team's most recently created enterprise plan, or `nil` if it has none.
   """
@@ -90,7 +169,8 @@ defmodule Plausible.Billing do
   @doc """
   Returns the Paddle Billing price that a plan ID from the plan picker stands
   for. The plan ID is the Paddle Classic product ID of a standard plan, or the
-  `paddle_plan_id` of one of the team's enterprise plans.
+  `paddle_plan_id` or the `billing_product_id` of one of the team's enterprise
+  plans.
   """
   @spec billing_price_id(pos_integer(), String.t()) ::
           {:ok, String.t()} | {:error, :no_billing_price}
@@ -115,7 +195,9 @@ defmodule Plausible.Billing do
   defp team_enterprise_plan(team_id, plan_id) do
     Repo.one(
       from(ep in EnterprisePlan,
-        where: ep.team_id == ^team_id and ep.paddle_plan_id == ^plan_id,
+        where:
+          ep.team_id == ^team_id and
+            (ep.paddle_plan_id == ^plan_id or ep.billing_product_id == ^plan_id),
         order_by: [desc: ep.inserted_at, desc: ep.id],
         limit: 1
       )
@@ -203,9 +285,10 @@ defmodule Plausible.Billing do
     |> Decimal.round(digits)
   end
 
-  @spec format_price(Money.t()) :: String.t()
-  def format_price(money) do
-    Money.to_string!(money, fractional_digits: 2, no_fraction_if_integer: true)
+  @spec format_price(Money.t(), Keyword.t()) :: String.t()
+  def format_price(money, opts \\ []) do
+    no_fraction_if_integer? = Keyword.get(opts, :no_fraction_if_integer?, true)
+    Money.to_string!(money, fractional_digits: 2, no_fraction_if_integer: no_fraction_if_integer?)
   end
 
   def cancelled_subscription_notice_dismiss_id(id) do

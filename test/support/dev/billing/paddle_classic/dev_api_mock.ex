@@ -74,5 +74,5 @@ defmodule Plausible.Billing.PaddleClassic.DevApiMock do
      }}
   end
 
-  def get_invoices(_), do: {:error, :no_invoices}
+  def get_invoices(_), do: {:ok, []}
 end

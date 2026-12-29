@@ -36,6 +36,13 @@ defmodule Plausible.PaginationTest do
     assert pagination.metadata.limit == 10
   end
 
+  test "caller can raise the maximum limit", %{query: q} do
+    pagination =
+      Pagination.paginate(q, %{"limit" => 500}, cursor_fields: [id: :desc], maximum_limit: 1000)
+
+    assert pagination.metadata.limit == 500
+  end
+
   test "limit supplied as a string", %{query: q} do
     pagination = Pagination.paginate(q, %{"limit" => "3"}, cursor_fields: [id: :desc])
 

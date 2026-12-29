@@ -7,6 +7,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
   import Ecto.Query
 
+  on_ee do
+    import Phoenix.LiveViewTest
+  end
+
   require Plausible.Billing.Subscription.Status
 
   alias Plausible.Auth
@@ -505,6 +509,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       team_member_usage_text = text_of_element(html, "[data-test-id='team-member-usage']")
       assert team_member_usage_text =~ "/ Unlimited"
+      assert element_exists?(html, "#team-member-usage-row")
     end
 
     test "does not show invoice section for a free subscription", %{conn: conn, user: user} do
@@ -538,8 +543,59 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     @tag :ee_only
     @tag :skip_extra_billing_run
-    test "shows message on failed invoice request'", %{conn: conn, user: user} do
+    test "shows Classic and Billing invoices on the list if available", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+        legacy_paddle_subscription_id: "sub_classic_123"
+      )
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Dec 2, 2026"
+      assert html =~ "€160.00"
+      assert html =~ "Dec 24, 2020"
+      assert html =~ "€11.11"
+      assert html =~ "Nov 24, 2020"
+      assert html =~ "$22.00"
+    end
+
+    @tag :ee_only
+    test "shows Billing invoices on the list for Billing subscription", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id)
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Dec 2, 2026"
+      assert html =~ "€160.00"
+      refute html =~ "Dec 24, 2020"
+      refute html =~ "€11.11"
+    end
+
+    @tag :ee_only
+    @tag :skip_extra_billing_run
+    test "shows message on failed Classic invoice request'", %{conn: conn, user: user} do
       subscribe_to_plan(user, "558018", paddle_subscription_id: "invalid_subscription_id")
+
+      html =
+        conn
+        |> get(~p"/settings/billing/subscription")
+        |> html_response(200)
+
+      assert html =~ "Invoices"
+      assert text(html) =~ "We couldn't retrieve your invoices"
+    end
+
+    @tag :ee_only
+    @tag :skip_extra_billing_run
+    test "shows message on failed Billing invoice request'", %{conn: conn, user: user} do
+      subscribe_to_billing_plan(user, billing_plan(4, :growth, 10_000).billing_monthly_price_id,
+        billing_subscription_id: "invalid_subscription_id"
+      )
 
       html =
         conn
@@ -684,6 +740,240 @@ defmodule PlausibleWeb.SettingsControllerTest do
         |> get(~p"/settings/billing/subscription")
 
       assert html_response(conn, 200)
+    end
+  end
+
+  describe "GET /billing/subscription - API and MCP usage" do
+    on_ee do
+      setup [:create_user, :log_in, :avoid_hour_change]
+
+      test "shows API and MCP usage of the current hour against the team's limit", %{
+        conn: conn,
+        user: user
+      } do
+        new_site(owner: user)
+
+        user
+        |> team_of()
+        |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
+        |> Repo.update!()
+
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+        html = render_async(view)
+
+        assert text(html) =~ "API and MCP usage"
+        assert text(html) =~ "Requests this hour 0 / 1,234"
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(0))}")
+      end
+
+      test "shows API and MCP usage when the team's hourly limit is zero", %{
+        conn: conn,
+        user: user
+      } do
+        new_site(owner: user)
+
+        user
+        |> team_of()
+        |> Ecto.Changeset.change(hourly_api_request_limit: 0)
+        |> Repo.update!()
+
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+        html = render_async(view)
+
+        assert text(html) =~ "Requests this hour 0 / 0"
+      end
+
+      test "breaks down API and MCP requests by credential", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        api_key = insert(:api_key, user: user, team: team)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+
+        record_api_request(team, api_key, hour)
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        per_credential = breakdown_text(html, hour, "per-credential")
+        assert per_credential =~ "Claude 2"
+        assert per_credential =~ "API key (#{api_key.key_prefix}...) 1"
+      end
+
+      test "breaks down API and MCP requests by site, including requests without a site and deleted sites",
+           %{conn: conn, user: user} do
+        site = new_site(owner: user, domain: "example.com")
+        deleted_site = new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hour, site: site)
+        record_api_request(team, grant, hour, site: site)
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour, site: deleted_site)
+        Repo.delete!(deleted_site)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        per_site = breakdown_text(html, hour, "per-site")
+        assert per_site =~ "example.com 2"
+        assert per_site =~ "No site 1"
+        assert per_site =~ "Removed site 1"
+      end
+
+      test "groups credentials beyond the top 10 into one row", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+
+        for i <- 1..12 do
+          grant = insert(:oauth_grant, user: user, team: team, client_name: "Client #{i}")
+          for _ <- 1..(13 - i), do: record_api_request(team, grant, hour)
+        end
+
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-credential") =~ "2 others 3"
+        refute text(html) =~ "Client 11"
+        refute text(html) =~ "Client 12"
+      end
+
+      test "groups sites beyond the top 10 into one row", %{conn: conn, user: user} do
+        sites = for i <- 1..12, do: new_site(owner: user, domain: "site#{i}.example.com")
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        for {site, i} <- Enum.with_index(sites, 1), _ <- 1..(13 - i) do
+          record_api_request(team, grant, hour, site: site)
+        end
+
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-site") =~ "2 others 3"
+        refute text(html) =~ "site11.example.com"
+        refute text(html) =~ "site12.example.com"
+      end
+
+      test "does not show the domain of a site outside the team", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+        other_site = new_site(owner: new_user(), domain: "other-team.example.com")
+
+        record_api_request(team, grant, hour, site: other_site)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-site") =~ "Removed site"
+        refute text(html) =~ "other-team.example.com"
+      end
+
+      test "shows a consolidated view by name, not by domain", %{conn: conn, user: user} do
+        new_site(owner: user)
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        consolidated_view = new_consolidated_view(team)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hour, site: consolidated_view)
+        flush_api_request_log()
+
+        html = conn |> set_current_team(team) |> render_api_request_usage()
+
+        assert breakdown_text(html, hour, "per-site") =~ "Consolidated view 1"
+        refute breakdown_text(html, hour, "per-site") =~ consolidated_view.domain
+      end
+
+      test "shows the breakdown of the current hour", %{conn: conn, user: user} do
+        new_site(owner: user, domain: "example.com")
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+        hour = hours_ago(0)
+
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 1"
+        assert breakdown_text(html, hour, "per-site") =~ "No site 1"
+      end
+
+      test "shows API and MCP requests of each of the last 24 hours", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team)
+        hour = hours_ago(3)
+
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+
+        chart = view |> render_async() |> text_of_element("#api-request-usage-chart")
+        assert chart =~ ~r/#{Regex.escape(hour_range(hour))} \(\d hours ago\): 2/
+        assert chart =~ "Requests this hour: 0"
+      end
+
+      test "breaks down each hour separately", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+        api_key = insert(:api_key, user: user, team: team)
+        hour = hours_ago(3)
+
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        record_api_request(team, api_key, hours_ago(0))
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert text(html) =~ ~r/#{Regex.escape(hour_range(hour))} \(\d hours ago\) 2 \//
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 2"
+        refute breakdown_text(html, hour, "per-credential") =~ "API key"
+
+        current_hour_credentials = breakdown_text(html, hours_ago(0), "per-credential")
+        assert current_hour_credentials =~ "API key (#{api_key.key_prefix}...) 1"
+        refute current_hour_credentials =~ "Claude"
+      end
+
+      test "does not show a breakdown for an hour without requests", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hours_ago(3))
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(3))}")
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(5))}")
+      end
+    else
+      setup [:create_user, :log_in]
+
+      test "does not show API and MCP usage", %{conn: conn, user: user} do
+        new_site(owner: user)
+
+        html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
+
+        refute text(html) =~ "API and MCP usage"
+      end
     end
   end
 
@@ -1003,31 +1293,40 @@ defmodule PlausibleWeb.SettingsControllerTest do
   describe "POST /security/email" do
     setup [:create_user, :log_in]
 
-    test "updates email and forces reverification", %{conn: conn, user: user} do
+    test "keeps the current email until the code sent to the latest requested address is entered",
+         %{conn: conn, user: user} do
       password = "very-long-very-secret-123"
 
       user
       |> Auth.User.set_password(password)
       |> Repo.update!()
 
-      assert user.email_verified
+      new_email = "new" <> user.email
 
-      conn =
-        post(conn, ~p"/settings/security/email", %{
-          "user" => %{"email" => "new" <> user.email, "password" => password}
-        })
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => "typo" <> user.email, "password" => password}
+      })
 
-      assert redirected_to(conn, 302) == ~p"/activate"
+      post(conn, ~p"/settings/security/email", %{
+        "user" => %{"email" => new_email, "password" => password}
+      })
 
-      updated_user = Repo.reload!(user)
+      page = security_page(conn)
+      assert page =~ "Signed in as #{user.email}"
+      assert page =~ "Enter the code we sent to #{new_email}."
 
-      assert updated_user.email == "new" <> user.email
-      assert updated_user.previous_email == user.email
-      refute updated_user.email_verified
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}], subject: subject})
+      assert subject =~ code
 
-      assert_delivered_email_matches(%{to: [{_, user_email}], subject: subject})
-      assert user_email == updated_user.email
-      assert subject =~ "is your Plausible email verification code"
+      response =
+        post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Signed in as #{new_email}"
+      refute page =~ "Enter the code we sent to"
     end
 
     test "renders an error on third change attempt (allows 2 per hour)", %{conn: conn, user: user} do
@@ -1200,6 +1499,214 @@ defmodule PlausibleWeb.SettingsControllerTest do
     end
   end
 
+  describe "pending email change" do
+    setup [:create_user, :log_in]
+
+    setup %{user: user} do
+      new_email = "new" <> user.email
+      user = user |> Ecto.Changeset.change(pending_email: new_email) |> Repo.update!()
+
+      {:ok, user: user, new_email: new_email}
+    end
+
+    test "a code requested on /activate does not replace the change code", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/activate/request-code")
+      assert_no_emails_delivered()
+
+      conn = post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert redirected_to(conn, 302) == ~p"/settings/security#update-email"
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "submitting the change code on /activate keeps it valid", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      assert conn |> post(~p"/activate", %{"code" => code}) |> redirected_to(302) == ~p"/sites"
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "a wrong code shows an error and keeps the change pending", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      wrong_code = Integer.to_string(rem(String.to_integer(code) + 1, 10_000))
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => wrong_code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "That code didn't work. Please try again."
+      assert page =~ "Enter the code we sent to #{new_email}."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "an expired code shows an error and keeps the change pending", %{
+      conn: conn,
+      user: user
+    } do
+      one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
+
+      {:ok, %{code: code}} =
+        Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "The code has expired. Please request a new one."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "resending sends a new code to the pending email", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      one_day_ago = NaiveDateTime.shift(NaiveDateTime.utc_now(), day: -1)
+      Auth.EmailVerification.issue_code(user, for: :email_change, now: one_day_ago)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      response = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(response, 302) == ~p"/settings/security"
+      assert Phoenix.Flash.get(response.assigns.flash, :success) =~ new_email
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      %{code: code} = Repo.get_by!(Auth.EmailActivationCode, user_id: user.id)
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert Repo.reload!(user).email == new_email
+    end
+
+    test "resending works when the email change limit is used up", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      for _ <- 1..2, do: :ok = Auth.rate_limit(:email_change_user, user)
+
+      post(conn, ~p"/settings/security/email-change/resend")
+
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+    end
+
+    test "resending without a pending change sends nothing", %{conn: conn, user: user} do
+      Auth.EmailChange.cancel(user)
+
+      conn = post(conn, ~p"/settings/security/email-change/resend")
+
+      assert redirected_to(conn, 302) == ~p"/settings/security"
+      assert_no_emails_delivered()
+    end
+
+    test "keeps the current email when another account took the new one", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      insert(:user, email: new_email)
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "This email address is already taken."
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "too many wrong codes block the correct one", %{conn: conn, user: user} do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      eventually(
+        fn ->
+          page =
+            Enum.reduce(1..11, nil, fn _, _ ->
+              conn
+              |> post(~p"/settings/security/email-change/confirm", %{"code" => "0000"})
+              |> html_response(200)
+            end)
+
+          {page =~ "Too many attempts", nil}
+        end,
+        500
+      )
+
+      page =
+        conn
+        |> post(~p"/settings/security/email-change/confirm", %{"code" => code})
+        |> html_response(200)
+        |> text()
+
+      assert page =~ "Too many attempts"
+      assert page =~ "Signed in as #{user.email}"
+    end
+
+    test "a cancelled change cannot be confirmed", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      response = post(conn, ~p"/settings/security/email-change/cancel")
+
+      flash = Phoenix.Flash.get(response.assigns.flash, :success)
+      assert flash =~ user.email
+      refute flash =~ new_email
+
+      page = security_page(conn)
+      assert page =~ "Change email"
+      refute page =~ "Enter the code we sent to"
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+      assert security_page(conn) =~ "Signed in as #{user.email}"
+    end
+  end
+
+  on_ee do
+    describe "pending email change - SSO user" do
+      setup [:create_user, :create_site, :create_team, :setup_sso, :provision_sso_user, :log_in]
+
+      test "cannot confirm, resend or cancel", %{conn: conn, user: user} do
+        user =
+          user |> Ecto.Changeset.change(pending_email: "new" <> user.email) |> Repo.update!()
+
+        {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+        for {path, params} <- [
+              {~p"/settings/security/email-change/confirm", %{"code" => code}},
+              {~p"/settings/security/email-change/resend", %{}},
+              {~p"/settings/security/email-change/cancel", %{}}
+            ] do
+          assert conn |> post(path, params) |> redirected_to(302) == ~p"/sites"
+        end
+
+        assert security_page(conn) =~ "Signed in as #{user.email}"
+      end
+    end
+  end
+
   describe "GET /settings/api-keys" do
     setup [:create_user, :log_in]
 
@@ -1226,6 +1733,14 @@ defmodule PlausibleWeb.SettingsControllerTest do
       assert html =~ "Stats API"
       assert html =~ "Sites API"
     end
+
+    test "shows when each key was created", %{conn: conn, user: user} do
+      insert(:api_key, user: user, inserted_at: ~N[2025-03-14 10:00:00])
+
+      html = conn |> get(~p"/settings/api-keys") |> html_response(200)
+
+      assert text(html) =~ PlausibleWeb.TextHelpers.format_date(~N[2025-03-14 10:00:00])
+    end
   end
 
   describe "POST /settings/api-keys" do
@@ -1235,21 +1750,68 @@ defmodule PlausibleWeb.SettingsControllerTest do
       new_site(owner: user)
 
       team = team_of(user)
-
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", api_key_form_params(conn))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
       assert key.name == "all your code are belong to us"
       assert key.team_id == team.id
+    end
+
+    test "does not store a client-supplied replacement key", %{conn: conn, user: user} do
+      new_site(owner: user)
+
+      post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"key" => "foobar"}))
+
+      refute Repo.exists?(from key in Auth.ApiKey, where: key.user_id == ^user.id)
+    end
+
+    test "can create the same API key after correcting a blank name", %{conn: conn, user: user} do
+      new_site(owner: user)
+      params = api_key_form_params(conn, %{"name" => ""})
+
+      html = conn |> post(~p"/settings/api-keys", params) |> html_response(200)
+
+      assert text(html) =~ "can't be blank"
+
+      retry_params = api_key_params_from_html(html, %{"name" => "Development"})
+
+      assert retry_params["api_key"]["key"] == params["api_key"]["key"]
+      assert retry_params["api_key"]["key_token"] == params["api_key"]["key_token"]
+
+      assert conn |> post(~p"/settings/api-keys", retry_params) |> redirected_to(302) ==
+               ~p"/settings/api-keys#api-keys"
+
+      key = Repo.get_by!(Auth.ApiKey, user_id: user.id, name: "Development")
+      assert key.key_hash == Auth.ApiKey.do_hash(params["api_key"]["key"])
+    end
+
+    test "does not create an API key from a form older than one hour", %{conn: conn, user: user} do
+      new_site(owner: user)
+      params = api_key_form_params(conn)
+      key = params["api_key"]["key"]
+
+      expired_token =
+        Phoenix.Token.sign(
+          PlausibleWeb.Endpoint,
+          "new-api-key",
+          {user.id, team_of(user).id, Auth.ApiKey.do_hash(key)},
+          signed_at: System.system_time(:second) - 3601
+        )
+
+      conn =
+        post(
+          conn,
+          ~p"/settings/api-keys",
+          put_in(params, ["api_key", "key_token"], expired_token)
+        )
+
+      assert redirected_to(conn, 302) == ~p"/settings/api-keys/new"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "This API key form is no longer valid. Please try again."
+
+      refute Repo.exists?(from key in Auth.ApiKey, where: key.user_id == ^user.id)
     end
 
     test "can create a Sites API key", %{conn: conn, user: user} do
@@ -1266,14 +1828,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       team = team_of(user)
 
       conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "sites_api"
-          }
-        })
+        post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"type" => "sites_api"}))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
@@ -1288,14 +1843,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       new_site(owner: user)
 
       conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "sites_api"
-          }
-        })
+        post(conn, ~p"/settings/api-keys", api_key_form_params(conn, %{"type" => "sites_api"}))
 
       assert redirected_to(conn, 302) == ~p"/settings/api-keys/new"
 
@@ -1311,16 +1859,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
       add_member(team, user: user, role: :editor)
 
       conn = set_current_team(conn, team)
-
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", api_key_form_params(conn))
 
       key = Plausible.Auth.ApiKey |> where(user_id: ^user.id) |> Repo.one()
       assert conn.status == 302
@@ -1330,26 +1869,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
     test "cannot create a duplicate API key", %{conn: conn, user: user} do
       new_site(owner: user)
+      params = api_key_form_params(conn)
 
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
-
-      conn2 =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      conn = post(conn, ~p"/settings/api-keys", params)
+      conn2 = post(conn, ~p"/settings/api-keys", params)
 
       assert html_response(conn2, 200) =~ "has already been taken"
     end
@@ -1366,9 +1889,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
         new_site(owner: user)
 
-        params = %{
-          "api_key" => %{"name" => "duplicate", "key" => "swordfish", "type" => unquote(type)}
-        }
+        params = api_key_form_params(conn, %{"name" => "duplicate", "type" => unquote(type)})
 
         assert conn |> post(~p"/settings/api-keys", params) |> redirected_to(302)
 
@@ -1391,20 +1912,31 @@ defmodule PlausibleWeb.SettingsControllerTest do
       other_user = new_user()
       _other_site = new_site(owner: other_user)
 
-      conn =
-        post(conn, ~p"/settings/api-keys", %{
-          "api_key" => %{
-            "user_id" => other_user.id,
-            "name" => "all your code are belong to us",
-            "key" => "swordfish",
-            "type" => "stats_api"
-          }
-        })
+      params = api_key_form_params(conn, %{"user_id" => other_user.id})
+      conn = post(conn, ~p"/settings/api-keys", params)
 
       assert conn.status == 302
 
       refute Plausible.Auth.ApiKey |> where(user_id: ^other_user.id) |> Repo.one()
     end
+  end
+
+  defp api_key_form_params(conn, overrides \\ %{}) do
+    conn
+    |> get(~p"/settings/api-keys/new")
+    |> html_response(200)
+    |> api_key_params_from_html(overrides)
+  end
+
+  defp api_key_params_from_html(html, overrides) do
+    params = %{
+      "name" => "all your code are belong to us",
+      "type" => "stats_api",
+      "key" => text_of_attr(html, "#key-input", "value"),
+      "key_token" => text_of_attr(html, ~s|input[name="api_key[key_token]"]|, "value")
+    }
+
+    %{"api_key" => Map.merge(params, overrides)}
   end
 
   describe "DELETE /settings/api-keys/:id" do
@@ -2298,6 +2830,52 @@ defmodule PlausibleWeb.SettingsControllerTest do
     end
   end
 
+  on_ee do
+    defp record_api_request(team, credential, hour, opts \\ []) do
+      :ok =
+        %{
+          team_id: team.id,
+          site_id: opts[:site] && opts[:site].id,
+          credential: credential,
+          interface: if(match?(%Auth.ApiKey{}, credential), do: :rest, else: :mcp),
+          operation: "tools/call",
+          tool: "query_stats",
+          status: 200,
+          billable: true,
+          request_id: "request-id",
+          user_agent: "test"
+        }
+        |> Plausible.ApiRequestLog.Entry.new()
+        |> Map.put(:timestamp, hour)
+        |> Plausible.ApiRequestLog.WriteBuffer.insert()
+    end
+
+    defp render_api_request_usage(conn) do
+      {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+      render_async(view)
+    end
+
+    defp breakdown_text(html, hour, breakdown) do
+      text_of_element(
+        html,
+        "#api-request-usage-hour-#{chart_index(hour)} [data-breakdown=#{breakdown}]"
+      )
+    end
+
+    defp hours_ago(hours) do
+      DateTime.utc_now(:second)
+      |> Plausible.Times.beginning_of_hour()
+      |> DateTime.add(-hours, :hour)
+    end
+
+    defp chart_index(hour), do: 23 - div(DateTime.diff(hours_ago(0), hour), 3600)
+
+    defp hour_range(hour) do
+      next_hour = DateTime.add(hour, 1, :hour)
+      "#{Calendar.strftime(hour, "%H:00")}–#{Calendar.strftime(next_hour, "%H:00")} UTC"
+    end
+  end
+
   defp configure_enterprise_plan(user, attrs \\ []) do
     subscribe_to_enterprise_plan(
       user,
@@ -2380,4 +2958,8 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
   defp parse_link(link),
     do: {LazyHTML.text(link) |> String.trim(), LazyHTML.attribute(link, "href") |> List.first()}
+
+  defp security_page(conn) do
+    conn |> get(~p"/settings/security") |> html_response(200) |> text()
+  end
 end

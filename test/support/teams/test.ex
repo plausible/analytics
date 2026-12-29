@@ -335,6 +335,13 @@ defmodule Plausible.Teams.Test do
       else: :monthly
   end
 
+  def billing_plan(generation, kind, limit) do
+    Enum.find(
+      Plausible.Billing.Plans.all(),
+      &(&1.generation == generation and &1.kind == kind and &1.monthly_pageview_limit == limit)
+    )
+  end
+
   defp billing_product_id_for(price_id) do
     Enum.find_value(Plausible.Billing.Plans.all(), "pro_test", fn plan ->
       if price_id in [plan.billing_monthly_price_id, plan.billing_yearly_price_id],

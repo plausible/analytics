@@ -23,13 +23,14 @@ defmodule Plausible.Billing.PaddleBilling.Subscription do
     :status
   ]
 
-  @optional_fields [:last_bill_date]
+  @optional_fields [:legacy_paddle_subscription_id, :last_bill_date]
 
   schema "billing_subscriptions" do
     field :billing_subscription_id, :string
     field :billing_customer_id, :string
     field :billing_product_id, :string
     field :billing_price_id, :string
+    field :legacy_paddle_subscription_id, :string
     field :billing_interval, Ecto.Enum, values: [:monthly, :yearly]
     field :next_bill_amount, :string
     field :next_bill_date, :date

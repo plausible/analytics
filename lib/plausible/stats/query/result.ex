@@ -77,6 +77,7 @@ defmodule Plausible.Stats.Query.Result do
   defp meta(%Query.Runner{} = runner) do
     %{}
     |> add_imports_meta(runner.main_query)
+    |> add_site_id_warning_meta(runner)
     |> add_metric_warnings_meta(runner.main_query)
     |> add_empty_metrics_meta(runner.main_query)
     |> add_time_labels_meta(runner)
@@ -99,6 +100,19 @@ defmodule Plausible.Stats.Query.Result do
       }
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
       |> Map.merge(meta)
+    else
+      meta
+    end
+  end
+
+  defp add_site_id_warning_meta(meta, %Query.Runner{site: site, main_query: query}) do
+    if query.site_id_domain_changed do
+      Map.put(
+        meta,
+        :site_id_warning,
+        "Site #{inspect(site.domain_changed_from)} was renamed to #{inspect(site.domain)}. " <>
+          "The old site_id stops working 72 hours after the rename."
+      )
     else
       meta
     end

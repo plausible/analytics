@@ -9,7 +9,7 @@ defmodule Plausible.Billing.Plans do
 
   alias Plausible.Billing.Subscriptions
   use Plausible.Repo
-  alias Plausible.Billing.{PaddleClassic, Subscription, Plan, EnterprisePlan}
+  alias Plausible.Billing.{PaddleBilling, PaddleClassic, Subscription, Plan, EnterprisePlan}
   alias Plausible.Teams
 
   @allowed_structs [Subscription, PaddleClassic.Subscription]
@@ -223,7 +223,16 @@ defmodule Plausible.Billing.Plans do
   def subscribed_to_enterprise?(%Subscription{} = subscription, %EnterprisePlan{} = plan),
     do: plan.paddle_plan_id == subscription.paddle_plan_id
 
-  def get_price_for(%EnterprisePlan{paddle_plan_id: product_id}, customer_ip) do
+  def get_price_for(%EnterprisePlan{billing_price_id: nil}, _customer_ip, :billing), do: nil
+
+  def get_price_for(%EnterprisePlan{} = plan, _customer_ip, :billing) do
+    case PaddleBilling.EnterprisePlans.current_price(plan) do
+      {:ok, price} -> price
+      {:error, _} -> nil
+    end
+  end
+
+  def get_price_for(%EnterprisePlan{paddle_plan_id: product_id}, customer_ip, :classic) do
     case Plausible.Billing.PaddleClassic.api().fetch_prices([product_id], customer_ip) do
       {:ok, prices} -> Map.fetch!(prices, product_id)
       {:error, :api_error} -> nil

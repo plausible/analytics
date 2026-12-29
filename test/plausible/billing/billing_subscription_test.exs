@@ -24,14 +24,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
 
     @date_range Date.range(Date.utc_today(), Date.utc_today())
 
-    defp plan(generation, kind, limit) do
-      Enum.find(
-        Plans.all(),
-        &(&1.generation == generation and &1.kind == kind and &1.monthly_pageview_limit == limit)
-      )
-    end
-
-    defp growth_10k(), do: plan(4, :growth, 10_000)
+    defp growth_10k(), do: billing_plan(4, :growth, 10_000)
 
     defp yesterday(), do: Date.shift(Date.utc_today(), day: -1)
 
@@ -240,7 +233,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
       end
 
       test "tells the business tier" do
-        business = plan(5, :business, 10_000)
+        business = billing_plan(5, :business, 10_000)
 
         subscription =
           subscription_of(
@@ -335,7 +328,7 @@ defmodule Plausible.Billing.BillingSubscriptionTest do
         user = new_user() |> subscribe_to_billing_plan(growth_10k().billing_monthly_price_id)
         team = team_of(user)
         subscription = subscription_of(team)
-        new_plan = plan(4, :growth, 100_000)
+        new_plan = billing_plan(4, :growth, 100_000)
         new_price_id = new_plan.billing_yearly_price_id
 
         Mox.expect(Plausible.HTTPClient.Mock, :patch, fn url, _headers, params ->

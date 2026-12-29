@@ -168,7 +168,7 @@ defmodule PlausibleWeb.OAuth.AuthorizeController do
     )
   end
 
-  # The query carries `state` and the error, which only clutter the warning.
+  # Replaces the whole query with "?…" for the sake of readability
   defp redirect_target_hint(redirect_url) do
     URI.to_string(%{URI.parse(redirect_url) | query: nil}) <> "?…"
   end

@@ -143,7 +143,7 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
 
   defp process(kind, %{"event_id" => event_id, "data" => %{} = data} = event) do
     with {:ok, occurred_at} <- parse_datetime(event["occurred_at"]),
-         {:ok, attrs} <- subscription_attrs(data, occurred_at),
+         {:ok, attrs} <- subscription_attrs(kind, data, occurred_at),
          :ok <- lock_team_or_user(kind, data, attrs),
          :ok <- check_not_seen(event_id),
          {:ok, existing} <- find_existing(kind, attrs.billing_subscription_id),
@@ -452,26 +452,47 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
   Maps a Paddle subscription, from an event or an API response, to the
   attributes of the local subscription.
   """
-  @spec subscription_attrs(map(), NaiveDateTime.t()) :: {:ok, map()} | {:error, any()}
-  def subscription_attrs(data, occurred_at) do
+  @spec subscription_attrs(:created | :updated | :imported, map(), NaiveDateTime.t()) ::
+          {:ok, map()} | {:error, any()}
+  def subscription_attrs(kind, data, occurred_at) do
     with {:ok, status} <- status(data),
          {:ok, item} <- first_item(data),
-         {:ok, interval} <- interval(item) do
-      {:ok,
-       %{
-         billing_subscription_id: data["id"],
-         billing_customer_id: data["customer_id"],
-         billing_product_id: item["price"]["product_id"],
-         billing_price_id: item["price"]["id"],
-         billing_interval: interval,
-         next_bill_amount: next_bill_amount(item, data["currency_code"]),
-         next_bill_date: next_bill_date(data, status, occurred_at),
-         last_bill_date: to_date(get_in(data, ["current_billing_period", "starts_at"])),
-         currency_code: data["currency_code"],
-         status: status
-       }}
+         {:ok, interval} <- interval(item),
+         {:ok, paddle_subscription_id} <- paddle_subscription_id(kind, data) do
+      attrs = %{
+        billing_subscription_id: data["id"],
+        billing_customer_id: data["customer_id"],
+        billing_product_id: item["price"]["product_id"],
+        billing_price_id: item["price"]["id"],
+        billing_interval: interval,
+        next_bill_amount: next_bill_amount(item, data["currency_code"]),
+        next_bill_date: next_bill_date(data, status, occurred_at),
+        last_bill_date: to_date(get_in(data, ["current_billing_period", "starts_at"])),
+        currency_code: data["currency_code"],
+        status: status
+      }
+
+      attrs =
+        if paddle_subscription_id do
+          Map.put(attrs, :legacy_paddle_subscription_id, paddle_subscription_id)
+        else
+          attrs
+        end
+
+      {:ok, attrs}
     end
   end
+
+  defp paddle_subscription_id(:imported, %{"import_meta" => %{"external_id" => id}})
+       when is_binary(id) do
+    {:ok, id}
+  end
+
+  defp paddle_subscription_id(:imported, _) do
+    {:error, :invalid_import_meta}
+  end
+
+  defp paddle_subscription_id(_, _), do: {:ok, nil}
 
   defp status(%{"status" => status} = data) do
     cancellation_scheduled? = get_in(data, ["scheduled_change", "action"]) == "cancel"

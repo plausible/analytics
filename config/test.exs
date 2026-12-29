@@ -20,6 +20,7 @@ config :plausible, Plausible.Mailer, adapter: Bamboo.TestAdapter
 
 config :plausible,
   paddle_classic_api: Plausible.Billing.PaddleClassic.TestApiMock,
+  paddle_billing_api: Plausible.Billing.PaddleBilling.TestApiMock,
   google_api: Plausible.Google.API.Mock
 
 config :bamboo, :refute_timeout, 10
@@ -78,5 +79,7 @@ config :plausible, Plausible.Auth.SSO.Domain.Verification,
   ]
 
 config :plausible, Plausible.Session.Salts, interval: :timer.hours(1)
+
+config :plausible, Plausible.ApiRequestLog.HourlyUsage, interval: 100
 
 config :plausible, max_goals_per_site: 10

@@ -483,6 +483,94 @@ defmodule Plausible.Billing.PaddleBilling.ApiTest do
     end
   end
 
+  describe "get_invoices/1" do
+    test "handles pagination, fetching extra pages when available" do
+      subscription_id = "sub_passthrough_123"
+
+      expect(Plausible.HTTPClient.Mock, :get, 3, fn url, _headers, params ->
+        assert json_map(params) == %{
+                 "subscription_id" => subscription_id,
+                 "order_by" => "billed_at[DESC]",
+                 "status" => "completed"
+               }
+
+        {next_url, has_more?, page} =
+          case url do
+            "https://sandbox-api.paddle.com/transactions" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page1", true, 1}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page1" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page2", true, 2}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page2" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page3", false, 3}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page3" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page4", false, 4}
+          end
+
+        {:ok,
+         ok(
+           [%{"id" => "txn_page_#{page}"}],
+           %{"pagination" => %{"has_more" => has_more?, "next" => next_url}},
+           200
+         )}
+      end)
+
+      assert {:ok,
+              [
+                %{"id" => "txn_page_1"},
+                %{"id" => "txn_page_2"},
+                %{"id" => "txn_page_3"}
+              ]} = Api.get_invoices(subscription_id)
+    end
+
+    test "does not fetch more than extra 3 pages" do
+      subscription_id = "sub_passthrough_123"
+
+      expect(Plausible.HTTPClient.Mock, :get, 4, fn url, _headers, params ->
+        assert json_map(params) == %{
+                 "subscription_id" => subscription_id,
+                 "order_by" => "billed_at[DESC]",
+                 "status" => "completed"
+               }
+
+        {next_url, has_more?, page} =
+          case url do
+            "https://sandbox-api.paddle.com/transactions" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page1", true, 1}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page1" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page2", true, 2}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page2" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page3", true, 3}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page3" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page4", true, 4}
+
+            "https://sandbox-api.paddle.com/transactions?after=txn_page4" ->
+              {"https://sandbox-api.paddle.com/transactions?after=txn_page5", true, 5}
+          end
+
+        {:ok,
+         ok(
+           [%{"id" => "txn_page_#{page}"}],
+           %{"pagination" => %{"has_more" => has_more?, "next" => next_url}},
+           200
+         )}
+      end)
+
+      assert {:ok,
+              [
+                %{"id" => "txn_page_1"},
+                %{"id" => "txn_page_2"},
+                %{"id" => "txn_page_3"},
+                %{"id" => "txn_page_4"}
+              ]} = Api.get_invoices(subscription_id)
+    end
+  end
+
   describe "api_domain/0" do
     test "points at the sandbox outside of production" do
       assert Api.api_domain() == "https://sandbox-api.paddle.com"

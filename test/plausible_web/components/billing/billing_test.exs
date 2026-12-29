@@ -201,6 +201,15 @@ defmodule PlausibleWeb.Components.BillingTest do
       refute element_exists?(html, "#total_pageviews_penultimate_cycle")
     end
 
+    test "shows the date range of the current cycle" do
+      usage = %{current_cycle: @cycle, last_cycle: @cycle, penultimate_cycle: @cycle}
+
+      html = render_monthly_pageview_usage(usage, 10_000)
+
+      assert text_of_element(html, "#monthly_pageview_usage_container") =~
+               "Total billable pageviews 0 / 10,000 Jan 1, 2024 - Jan 31, 2024"
+    end
+
     test "shows all three cycles when last cycle is exceeded" do
       usage = %{
         current_cycle: @cycle,
@@ -213,6 +222,11 @@ defmodule PlausibleWeb.Components.BillingTest do
       assert element_exists?(html, "#total_pageviews_current_cycle")
       assert element_exists?(html, "#total_pageviews_last_cycle")
       assert element_exists?(html, "#total_pageviews_penultimate_cycle")
+      text = text_of_element(html, "#monthly_pageview_usage_container")
+      assert text =~ "Current cycle 0 / 10,000"
+      assert text =~ "Last cycle 11,000 / 10,000"
+      assert text =~ "Cycle before last 0 / 10,000"
+      refute text =~ "Total billable pageviews"
     end
 
     test "shows all three cycles when current cycle is exceeded" do
@@ -303,6 +317,7 @@ defmodule PlausibleWeb.Components.BillingTest do
       html = render_monthly_pageview_usage(usage, 10_000)
 
       assert html =~ "{ open: true }"
+      assert text_of_element(html, "button") =~ "Hide breakdown"
     end
 
     test "current cycle is not expanded by default when per-site breakdown is present" do
@@ -319,6 +334,7 @@ defmodule PlausibleWeb.Components.BillingTest do
       html = render_monthly_pageview_usage(usage, 10_000)
 
       refute html =~ "{ open: true }"
+      assert text_of_element(html, "button") =~ "Show breakdown"
     end
 
     test "renders a total link when total_pageview_usage_domain is provided" do
@@ -368,6 +384,17 @@ defmodule PlausibleWeb.Components.BillingTest do
 
       assert html =~
                "/my-site.example.com?period=custom&amp;from=2024-01-01&amp;to=2024-01-31"
+    end
+
+    test "shows no limit or progress bar for an unlimited pageview limit" do
+      usage = %{current_cycle: @cycle, last_cycle: @cycle, penultimate_cycle: @cycle}
+
+      html = render_monthly_pageview_usage(usage, :unlimited)
+
+      text = text_of_element(html, "#monthly_pageview_usage_container")
+      assert text =~ "Total billable pageviews 0"
+      refute text =~ "Unlimited"
+      refute element_exists?(html, "#total_pageviews_current_cycle")
     end
   end
 

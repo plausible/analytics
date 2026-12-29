@@ -721,9 +721,11 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       team: team,
       classic: classic
     } do
+      classic_paddle_subscription_id = classic.paddle_subscription_id
+
       assert Teams.with_subscription(team).subscription.type == :classic
 
-      assert {:ok, :applied} = imported(classic.paddle_subscription_id)
+      assert {:ok, :applied} = imported(classic_paddle_subscription_id)
 
       team = Teams.with_subscription(Repo.reload!(team))
       assert team.billing_customer_id == @customer_id
@@ -731,6 +733,7 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert %{
                type: :billing,
                billing_subscription_id: @subscription_id,
+               legacy_paddle_subscription_id: ^classic_paddle_subscription_id,
                status: Status.active(),
                next_bill_date: ~D[2026-12-10]
              } = team.subscription

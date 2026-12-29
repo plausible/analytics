@@ -98,6 +98,12 @@ defmodule Plausible.TestUtils do
     {:ok, conn: conn}
   end
 
+  def avoid_hour_change(_) do
+    ms_to_next_hour = :timer.hours(1) - rem(System.system_time(:millisecond), :timer.hours(1))
+    if ms_to_next_hour < :timer.seconds(5), do: Process.sleep(ms_to_next_hour + 100)
+    :ok
+  end
+
   def log_in(%{user: user, conn: conn}) do
     conn =
       conn
@@ -248,6 +254,12 @@ defmodule Plausible.TestUtils do
 
     Plausible.Session.WriteBuffer.flush()
     Plausible.Event.WriteBuffer.flush()
+  end
+
+  def flush_api_request_log do
+    on_ee do
+      Plausible.ApiRequestLog.WriteBuffer.flush()
+    end
   end
 
   defp populate_imported_stats(events) do

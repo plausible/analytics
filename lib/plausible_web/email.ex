@@ -13,9 +13,9 @@ defmodule PlausibleWeb.Email do
     Application.get_env(:plausible, :mailer_email)
   end
 
-  def activation_email(user, code) do
+  def activation_email(user, recipient, code) do
     priority_email()
-    |> to(user)
+    |> to({user.name, recipient})
     |> tag("activation-email")
     |> subject("#{code} is your Plausible email verification code")
     |> render("activation_email.html", user: user, code: code)
