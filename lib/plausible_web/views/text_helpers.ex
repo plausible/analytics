@@ -46,8 +46,49 @@ defmodule PlausibleWeb.TextHelpers do
   end
 
   @doc """
+  Describes how long ago a credential was last used, for a `last_used_at` field
+  of type `Plausible.LastUsed`, like Plugins API tokens.
+  """
+  @spec humanize_last_used(Ecto.Schema.t(), NaiveDateTime.t()) :: String.t()
+  def humanize_last_used(credential, now \\ NaiveDateTime.utc_now(:second)) do
+    case Plausible.LastUsed.last_use(credential) do
+      :never ->
+        "Never"
+
+      :unknown ->
+        "Unknown"
+
+      last_used_at ->
+        precision = Plausible.LastUsed.precision(credential)
+        age = NaiveDateTime.diff(now, last_used_at, :millisecond)
+        estimated_age = estimated_age(last_used_at, now, precision)
+
+        cond do
+          age < precision ->
+            "Less than #{duration_text(precision)} ago"
+
+          age < 2 * precision ->
+            "Less than #{duration_text(2 * precision)} ago"
+
+          age < to_timeout(hour: 1) ->
+            "About #{duration_text(round(estimated_age / precision) * precision)} ago"
+
+          age < to_timeout(day: 1) ->
+            about_hours_ago(round(estimated_age / to_timeout(hour: 1)))
+
+          true ->
+            days_ago(round(estimated_age / to_timeout(day: 1)))
+        end
+    end
+  end
+
+  defp duration_text(milliseconds) do
+    Plausible.Times.humanize_seconds(div(milliseconds, to_timeout(second: 1)))
+  end
+
+  @doc """
   Describes how long ago something was last used, for a timestamp rewritten at
-  most every 5 minutes while in use, like connected apps and Plugins API tokens.
+  most every 5 minutes while in use, like connected apps.
   """
   @spec humanize_last_used_with_5_minute_precision(NaiveDateTime.t() | nil, NaiveDateTime.t()) ::
           String.t()
