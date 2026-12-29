@@ -664,6 +664,16 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPITest do
     |> bypass_through(PlausibleWeb.Router)
   end
 
+  test "records when the API key was last used", %{conn: conn} do
+    user = new_user()
+    api_key = insert(:api_key, user: user, team: team_of(user))
+    now = NaiveDateTime.utc_now(:second)
+
+    refute authorize(conn, api_key, api_scope: "sites:read:*").halted
+
+    assert NaiveDateTime.diff(Repo.reload!(api_key).last_used_at, now) >= 0
+  end
+
   defp authorize(conn, api_key, opts) do
     context = opts |> Keyword.get(:api_context)
     scope = opts |> Keyword.fetch!(:api_scope)
