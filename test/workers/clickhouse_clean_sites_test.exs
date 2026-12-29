@@ -4,6 +4,7 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
 
   alias Plausible.Ingestion.Counters.Record
   alias Plausible.PendingStatsDeletion
+  alias Plausible.PendingStatsDeletions
   alias Plausible.Workers.ClickhouseCleanSites
 
   @moduletag :capture_log
@@ -102,32 +103,24 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
 
   @tag :slow
   test "processes a large backlog over multiple runs" do
-    deleted_site = new_site()
-    populate_stats(deleted_site, [build(:pageview)])
-    assert {:ok, _} = Plausible.Site.Removal.run(deleted_site)
+    [site1, site2, site3] = sites = for _ <- 1..3, do: new_site()
 
-    now = NaiveDateTime.utc_now(:second)
+    for site <- sites do
+      populate_stats(site, [build(:pageview)])
+      assert {:ok, _} = Plausible.Site.Removal.run(site)
+    end
 
-    1..10_000
-    |> Enum.map(
-      &%{
-        site_id: deleted_site.id + &1,
-        reason: :expired_trial,
-        inserted_at: now,
-        updated_at: now
-      }
-    )
-    |> Enum.chunk_every(5_000)
-    |> Enum.each(&Repo.insert_all(PendingStatsDeletion, &1))
+    ClickhouseCleanSites.perform(nil, 2)
 
-    ClickhouseCleanSites.perform(nil)
+    assert_count(site1, "events_v2", 0)
+    assert_count(site2, "events_v2", 0)
+    assert_count(site3, "events_v2", 1)
+    assert PendingStatsDeletions.list() == [site3.id]
 
-    assert_count(deleted_site, "events_v2", 0)
-    assert Repo.aggregate(PendingStatsDeletion, :count) == 1
+    ClickhouseCleanSites.perform(nil, 2)
 
-    ClickhouseCleanSites.perform(nil)
-
-    assert Repo.aggregate(PendingStatsDeletion, :count) == 0
+    assert_count(site3, "events_v2", 0)
+    assert PendingStatsDeletions.list() == []
   end
 
   @tag :slow
