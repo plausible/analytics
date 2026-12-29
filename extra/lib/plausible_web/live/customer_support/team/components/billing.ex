@@ -183,6 +183,19 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
               >
                 MANUAL SUBSCRIPTION
               </span>
+              <div class="mt-4">
+              <.button
+                :if={current_plan?(@team, plan) and manual_classic_subscription?(@team.subscription)}
+                id="extend-manual-subscription"
+                theme="secondary"
+                size="xs"
+                data-confirm={extend_manual_subscription_confirmation(@team.subscription)}
+                phx-click="extend-manual-subscription"
+                phx-target={@myself}
+              >
+                Extend by 1 year
+              </.button>
+            </div>
             </.td>
             <.td max_width="max-w-40">
               <.table rows={[
@@ -371,6 +384,24 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     else
       {:noreply,
        assign(socket, show_plan_form?: true, editing_plan: nil, price_form: price_form())}
+    end
+  end
+
+  def handle_event("extend-manual-subscription", _, socket) do
+    team = socket.assigns.team
+
+    case Plausible.Billing.extend_manual_subscription(team) do
+      {:ok, team} ->
+        navigate_with_success(
+          ~p"/cs/teams/team/#{team.id}?tab=billing",
+          "Subscription extended until #{format_bill_date(team.subscription.next_bill_date)}"
+        )
+
+        {:noreply, socket}
+
+      {:error, :not_manual} ->
+        failure("Only a manual subscription can be extended")
+        {:noreply, socket}
     end
   end
 
@@ -785,6 +816,21 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     The plan's Paddle Plan ID will be replaced with "manual-subscription". \
     The subscription will be valid for one year starting today.
     """
+  end
+
+  defp extend_manual_subscription_confirmation(subscription) do
+    extended_until = Date.shift(subscription.next_bill_date, year: 1)
+
+    """
+    Extend the manual subscription until #{format_bill_date(extended_until)}?
+
+    Use it only after the customer has paid the invoice for the next year.
+    """
+  end
+
+  defp manual_classic_subscription?(subscription) do
+    Plausible.Billing.Subscription.manual_subscription?(subscription) and
+      subscription.type == :classic
   end
 
   defp current_plan?(%{subscription: nil}, _plan), do: false

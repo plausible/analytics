@@ -82,6 +82,19 @@ defmodule Plausible.Billing.PaddleClassic.Subscription do
     |> put_assoc(:team, team)
   end
 
+  @doc """
+  Moves the paid period of a manual subscription forward by one year,
+  after the customer has paid the next invoice.
+  """
+  def extend_manual_changeset(%Billing.Subscription{} = subscription) do
+    subscription
+    |> from_common()
+    |> change(
+      last_bill_date: subscription.next_bill_date,
+      next_bill_date: Date.shift(subscription.next_bill_date, year: 1)
+    )
+  end
+
   defp from_common(common_sub) do
     data =
       common_sub

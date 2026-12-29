@@ -74,6 +74,25 @@ defmodule Plausible.Billing do
     end)
   end
 
+  @doc """
+  Extends a manual subscription by one year, counted from the end of the
+  current paid period.
+  """
+  def extend_manual_subscription(team) do
+    subscription = Repo.one(from s in Subscription, where: s.team_id == ^team.id)
+
+    if Subscription.manual_subscription?(subscription) and subscription.type == :classic do
+      Repo.transaction(fn ->
+        case Repo.update(PaddleClassic.Subscription.extend_manual_changeset(subscription)) do
+          {:ok, subscription} -> SubscriptionState.apply_subscription_state(subscription)
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+    else
+      {:error, :not_manual}
+    end
+  end
+
   def get_invoices(subscription) do
     with {:ok, classic_invoices} <- get_classic_invoices(subscription),
          {:ok, billing_invoices} <- get_billing_invoices(subscription) do
