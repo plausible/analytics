@@ -101,6 +101,36 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
   end
 
   @tag :slow
+  test "processes a large backlog over multiple runs" do
+    deleted_site = new_site()
+    populate_stats(deleted_site, [build(:pageview)])
+    assert {:ok, _} = Plausible.Site.Removal.run(deleted_site)
+
+    now = NaiveDateTime.utc_now(:second)
+
+    1..10_000
+    |> Enum.map(
+      &%{
+        site_id: deleted_site.id + &1,
+        reason: :expired_trial,
+        inserted_at: now,
+        updated_at: now
+      }
+    )
+    |> Enum.chunk_every(5_000)
+    |> Enum.each(&Repo.insert_all(PendingStatsDeletion, &1))
+
+    ClickhouseCleanSites.perform(nil)
+
+    assert_count(deleted_site, "events_v2", 0)
+    assert Repo.aggregate(PendingStatsDeletion, :count) == 1
+
+    ClickhouseCleanSites.perform(nil)
+
+    assert Repo.aggregate(PendingStatsDeletion, :count) == 0
+  end
+
+  @tag :slow
   test "emits telemetry for the run and for each stage", %{test: test} do
     test_pid = self()
 

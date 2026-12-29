@@ -10,6 +10,10 @@ defmodule Plausible.PendingStatsDeletions do
   alias Plausible.Repo
   alias Plausible.Site
 
+  # ClickHouse rejects query parameters larger than 128kb,
+  # and the URL-encoded list of site ids must fit in one.
+  @batch_size 10_000
+
   @spec store(Site.t(), atom()) :: {:ok, PendingStatsDeletion.t()}
   def store(%Site{} = site, reason \\ :user_request) do
     Repo.insert(%PendingStatsDeletion{site_id: site.id, reason: reason})
@@ -21,6 +25,20 @@ defmodule Plausible.PendingStatsDeletions do
   @spec list() :: [pos_integer()]
   def list() do
     from(p in PendingStatsDeletion, distinct: true, order_by: p.site_id, select: p.site_id)
+    |> Repo.all()
+  end
+
+  @doc """
+  Pending deletions to process in a single run
+  """
+  @spec batch() :: [pos_integer()]
+  def batch() do
+    from(p in PendingStatsDeletion,
+      distinct: true,
+      order_by: p.site_id,
+      limit: @batch_size,
+      select: p.site_id
+    )
     |> Repo.all()
   end
 
@@ -37,7 +55,7 @@ defmodule Plausible.PendingStatsDeletions do
   # Temporary. Bridges sites deleted before pending stats deletion tracking
   # existed. Finds sites with orphaned ClickHouse data (no matching Postgres
   # site) and records a pending deletion for each, so `ClickhouseCleanSites`
-  # picks them up via `list/0`. Safe to run more than once. Remove
+  # picks them up via `batch/0`. Safe to run more than once. Remove
   # once it's been run in every environment.
   @spec backfill_orphaned_sites() :: {:ok, non_neg_integer()}
   def backfill_orphaned_sites() do
