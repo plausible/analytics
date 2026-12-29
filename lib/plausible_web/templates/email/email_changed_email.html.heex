@@ -1,0 +1,8 @@
+The email address on your Plausible account is now {@user.email}. Use this address to log in from now on.
+<br /><br /> We sent this notice to your previous address, {@old_email}, to keep you informed.
+<br /><br />
+<%= if ee?() do %>
+  Didn't make this change? Reply to this email and we'll help you sort it out.
+<% else %>
+  Didn't make this change? Contact the administrator of your Plausible instance.
+<% end %>
