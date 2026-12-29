@@ -101,7 +101,6 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
     assert_count(deleted_site, "sessions_v2", 0)
   end
 
-  @tag :slow
   test "processes a large backlog over multiple runs" do
     [site1, site2, site3] = sites = for _ <- 1..3, do: new_site()
 
