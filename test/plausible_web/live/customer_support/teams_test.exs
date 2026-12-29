@@ -1533,6 +1533,42 @@ defmodule PlausibleWeb.Live.CustomerSupport.TeamsTest do
         refute element_exists?(html, ~s|form[phx-submit="save-plan"]|)
       end
 
+      test "extends a manual subscription by one year", %{conn: conn, user: user} do
+        team = team_of(user)
+        plan = insert(:enterprise_plan, team: team, billing_interval: :yearly)
+        {:ok, _} = Plausible.Billing.create_manual_subscription(team, plan)
+        extended_until = Date.shift(Date.utc_today(), year: 2)
+
+        {:ok, lv, html} = live(conn, open_team(team.id, tab: :billing))
+
+        button = "button#extend-manual-subscription"
+
+        assert text_of_attr(html, button, "data-confirm") =~
+                 PlausibleWeb.TextHelpers.format_date(extended_until)
+
+        lv |> element(button) |> render_click()
+
+        flash = assert_redirect(lv, open_team(team.id, tab: :billing))
+
+        assert flash["success"] ==
+                 "Subscription extended until #{PlausibleWeb.TextHelpers.format_date(extended_until)}"
+
+        subscription = Plausible.Repo.get_by!(Plausible.Billing.Subscription, team_id: team.id)
+        assert subscription.next_bill_date == extended_until
+      end
+
+      test "doesn't offer extending a subscription paid through Paddle", %{
+        conn: conn,
+        user: user
+      } do
+        subscribe_to_enterprise_plan(user, billing_interval: :yearly)
+
+        {:ok, _lv, html} = live(conn, open_team(team_of(user).id, tab: :billing))
+
+        assert html =~ "CURRENT"
+        refute element_exists?(html, "button#extend-manual-subscription")
+      end
+
       test "only the latest plan can be manually subscribed to", %{conn: conn, user: user} do
         team = team_of(user)
 

@@ -292,6 +292,43 @@ defmodule Plausible.BillingTest do
     end
   end
 
+  describe "extend_manual_subscription" do
+    @describetag :ee_only
+
+    test "moves the paid period forward by one year" do
+      {:ok, team} = Plausible.Teams.get_or_create(new_user())
+      plan = insert(:enterprise_plan, team_id: team.id, billing_interval: :yearly)
+      {:ok, _} = Billing.create_manual_subscription(team, plan)
+      paid_until = Repo.get_by!(Subscription, team_id: team.id).next_bill_date
+
+      assert {:ok, _} = Billing.extend_manual_subscription(team)
+
+      subscription = Repo.get_by!(Subscription, team_id: team.id)
+      assert subscription.last_bill_date == paid_until
+      assert subscription.next_bill_date == Date.shift(paid_until, year: 1)
+
+      assert Repo.reload!(team).accept_traffic_until ==
+               Date.shift(subscription.next_bill_date,
+                 day: Plausible.Teams.Team.subscription_accept_traffic_until_offset_days()
+               )
+    end
+
+    test "refuses a subscription paid through Paddle" do
+      team = new_user() |> subscribe_to_growth_plan() |> team_of()
+      next_bill_date = Repo.get_by!(Subscription, team_id: team.id).next_bill_date
+
+      assert {:error, :not_manual} = Billing.extend_manual_subscription(team)
+
+      assert Repo.get_by!(Subscription, team_id: team.id).next_bill_date == next_bill_date
+    end
+
+    test "refuses a team without a subscription" do
+      {:ok, team} = Plausible.Teams.get_or_create(new_user())
+
+      assert {:error, :not_manual} = Billing.extend_manual_subscription(team)
+    end
+  end
+
   describe "change_plan" do
     @tag :skip_extra_billing_run
     test "sets the next bill amount and date" do
