@@ -8,7 +8,7 @@ defmodule PlausibleWeb.TextHelpersTest do
 
     embedded_schema do
       timestamps()
-      field :last_used_at, Plausible.LastUsed, precision: :timer.minutes(1)
+      field :last_used_at, Plausible.LastUsedAt, recording_interval: :timer.minutes(1)
     end
   end
 
@@ -18,8 +18,8 @@ defmodule PlausibleWeb.TextHelpersTest do
     embedded_schema do
       timestamps()
 
-      field :last_used_at, Plausible.LastUsed,
-        precision: :timer.minutes(5),
+      field :last_used_at, Plausible.LastUsedAt,
+        recording_interval: :timer.minutes(5),
         recorded_since: ~N[2023-10-19 00:00:00]
     end
   end
@@ -29,7 +29,7 @@ defmodule PlausibleWeb.TextHelpersTest do
 
     embedded_schema do
       timestamps()
-      field :last_used_at, Plausible.LastUsed, precision: :timer.minutes(10)
+      field :last_used_at, Plausible.LastUsedAt, recording_interval: :timer.minutes(10)
     end
   end
 
@@ -38,7 +38,7 @@ defmodule PlausibleWeb.TextHelpersTest do
 
     embedded_schema do
       timestamps()
-      field :last_used_at, Plausible.LastUsed, precision: :timer.hours(1)
+      field :last_used_at, Plausible.LastUsedAt, recording_interval: :timer.hours(1)
     end
   end
 
@@ -47,12 +47,12 @@ defmodule PlausibleWeb.TextHelpersTest do
 
     embedded_schema do
       timestamps()
-      field :last_used_at, Plausible.LastUsed, precision: :timer.hours(24)
+      field :last_used_at, Plausible.LastUsedAt, recording_interval: :timer.hours(24)
     end
   end
 
   describe "humanize_last_used/2" do
-    for {precision, credential, cases} <- [
+    for {recording_interval, schema, cases} <- [
           {"1 minute", OneMinuteCredential,
            [
              {[second: -59], "Less than 1 minute ago"},
@@ -104,24 +104,24 @@ defmodule PlausibleWeb.TextHelpersTest do
            ]}
         ],
         {shift, expected} <- cases do
-      test "#{inspect(shift)} is #{inspect(expected)} with a #{precision} precision" do
+      test "#{inspect(shift)} is #{inspect(expected)} with a #{recording_interval} recording interval" do
         now = NaiveDateTime.utc_now(:second)
-        credential = %unquote(credential){last_used_at: NaiveDateTime.shift(now, unquote(shift))}
+        record = %unquote(schema){last_used_at: NaiveDateTime.shift(now, unquote(shift))}
 
-        assert TextHelpers.humanize_last_used(credential, now) == unquote(expected)
+        assert TextHelpers.humanize_last_used(record, now) == unquote(expected)
       end
     end
 
-    test "is Never when the credential was not used" do
-      credential = %FiveMinuteCredential{inserted_at: ~N[2023-10-19 00:00:00]}
+    test "is Never when the record was not used" do
+      record = %FiveMinuteCredential{inserted_at: ~N[2023-10-19 00:00:00]}
 
-      assert TextHelpers.humanize_last_used(credential) == "Never"
+      assert TextHelpers.humanize_last_used(record) == "Never"
     end
 
-    test "is Unknown when the credential was created before recording started and not used since" do
-      credential = %FiveMinuteCredential{inserted_at: ~N[2023-10-18 23:59:59]}
+    test "is Unknown when the record was created before recording started and not used since" do
+      record = %FiveMinuteCredential{inserted_at: ~N[2023-10-18 23:59:59]}
 
-      assert TextHelpers.humanize_last_used(credential) == "Unknown"
+      assert TextHelpers.humanize_last_used(record) == "Unknown"
     end
   end
 

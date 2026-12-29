@@ -146,7 +146,7 @@ defmodule Plausible.Auth.UserSessions do
 
   @spec touch(Auth.UserSession.t(), NaiveDateTime.t()) :: Auth.UserSession.t()
   def touch(user_session, now \\ NaiveDateTime.utc_now(:second)) do
-    if Plausible.LastUsed.touch_due?(user_session, now) do
+    if Plausible.LastUsedAt.should_record_use?(user_session, now) do
       Plausible.Users.bump_last_seen(user_session.user_id, now)
 
       user_session

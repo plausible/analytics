@@ -25,8 +25,8 @@ defmodule Plausible.Plugins.API.Token do
     field(:description, :string)
     field(:hint, :string)
 
-    field(:last_used_at, Plausible.LastUsed,
-      precision: :timer.minutes(5),
+    field(:last_used_at, Plausible.LastUsedAt,
+      recording_interval: :timer.minutes(5),
       recorded_since: ~N[2023-10-19 00:00:00]
     )
 
