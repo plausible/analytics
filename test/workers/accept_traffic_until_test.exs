@@ -87,7 +87,8 @@ defmodule Plausible.Workers.AcceptTrafficUntilTest do
   end
 
   test "tomorrow: marks every pending schedule in a multi-team batch" do
-    tomorrow = Date.utc_today() |> Date.add(+1)
+    today = Date.utc_today()
+    tomorrow = today |> Date.add(+1)
 
     users_and_schedules =
       for n <- 1..3 do
@@ -101,18 +102,18 @@ defmodule Plausible.Workers.AcceptTrafficUntilTest do
         {user, schedule}
       end
 
-    {:ok, 3} = AcceptTrafficUntil.perform(nil)
+    {:ok, 3} = AcceptTrafficUntil.perform(nil, today)
 
     for {user, schedule} <- users_and_schedules do
       updated = Repo.reload!(schedule)
       assert updated.status == :first_notice_sent
       assert updated.first_notice_sent_at
 
-      assert_email_delivered_with(
-        to: [nil: user.email],
-        html_body:
-          ~r/permanently delete your Plausible dashboards and all their stats on #{PlausibleWeb.EmailView.date_format(updated.deletion_date)}/
-      )
+      email = user.email
+      assert_delivered_email_matches(%{to: [nil: ^email], html_body: html_body})
+
+      assert html_body =~
+               "permanently delete your Plausible dashboards and all their stats on #{PlausibleWeb.EmailView.date_format(updated.deletion_date)}"
     end
   end
 
@@ -187,7 +188,7 @@ defmodule Plausible.Workers.AcceptTrafficUntilTest do
     new_site(owner: user3) |> populate_stats([build(:pageview)])
     new_site(owner: user4) |> populate_stats([build(:pageview)])
 
-    {:ok, 2} = AcceptTrafficUntil.perform(nil)
+    {:ok, 2} = AcceptTrafficUntil.perform(nil, today)
     assert_weekly_notification(user1.email)
     assert_final_notification(user2.email)
     refute_notifications("nope@example.com")
@@ -241,29 +242,27 @@ defmodule Plausible.Workers.AcceptTrafficUntilTest do
   end
 
   defp assert_weekly_notification(email) when is_binary(email) do
-    assert_email_delivered_with(
-      html_body: ~r/Hey Jane,/,
-      to: [nil: email],
-      subject:
-        PlausibleWeb.Email.approaching_accept_traffic_until(%{
-          name: "",
-          email: email,
-          team: build(:team, identifier: Ecto.UUID.generate())
-        }).subject
-    )
+    subject =
+      PlausibleWeb.Email.approaching_accept_traffic_until(%{
+        name: "",
+        email: email,
+        team: build(:team, identifier: Ecto.UUID.generate())
+      }).subject
+
+    assert_delivered_email_matches(%{to: [nil: ^email], subject: ^subject, html_body: html_body})
+    assert html_body =~ "Hey Jane,"
   end
 
   defp assert_final_notification(email) when is_binary(email) do
-    assert_email_delivered_with(
-      html_body: ~r/Hey Jane,/,
-      to: [nil: email],
-      subject:
-        PlausibleWeb.Email.approaching_accept_traffic_until_tomorrow(%{
-          name: "",
-          email: email,
-          team: build(:team, identifier: Ecto.UUID.generate())
-        }).subject
-    )
+    subject =
+      PlausibleWeb.Email.approaching_accept_traffic_until_tomorrow(%{
+        name: "",
+        email: email,
+        team: build(:team, identifier: Ecto.UUID.generate())
+      }).subject
+
+    assert_delivered_email_matches(%{to: [nil: ^email], subject: ^subject, html_body: html_body})
+    assert html_body =~ "Hey Jane,"
   end
 
   defp refute_notifications(email) when is_binary(email) do
