@@ -88,7 +88,7 @@ defmodule Plausible.Auth.CredentialContext do
   end
 
   @spec require_unlocked_team(t()) :: :ok | {:error, :team_locked}
-  def require_unlocked_team(%__MODULE__{team: team}) do
+  def require_unlocked_team(%__MODULE__{team: %Teams.Team{} = team}) do
     if Teams.locked?(team), do: {:error, :team_locked}, else: :ok
   end
 
