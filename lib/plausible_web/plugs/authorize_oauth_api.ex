@@ -30,9 +30,10 @@ defmodule PlausibleWeb.Plugs.AuthorizeOAuthAPI do
     resource = Keyword.fetch!(opts, :resource)
 
     with {:ok, raw_token} <- get_bearer_token(conn),
-         {:ok, grant, role} <- OAuth.find_access_token(raw_token, resource),
-         Plausible.OpenTelemetry.add_credential_attributes(grant),
-         :ok <- OAuth.touch_grant(grant) do
+         {:ok, grant, role} <- OAuth.find_access_token(raw_token, resource) do
+      Plausible.OpenTelemetry.add_credential_attributes(grant)
+      grant = Plausible.LastUsedAt.record_use!(grant)
+
       conn
       |> assign(:current_user, grant.user)
       |> assign(:current_team, grant.team)

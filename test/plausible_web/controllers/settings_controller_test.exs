@@ -1010,7 +1010,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert html =~ "Unknown"
       assert html =~ "Current session"
-      assert html =~ "Less than an hour ago"
+      assert html =~ "Less than 1 hour ago"
       assert html =~ "Some Device"
       assert html =~ "Less than 2 hours ago"
       assert html =~ ~p"/settings/security/user-sessions/#{another_session.id}"
@@ -1682,6 +1682,36 @@ defmodule PlausibleWeb.SettingsControllerTest do
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
       assert security_page(conn) =~ "Signed in as #{user.email}"
     end
+
+    test "a confirmed change sends a notice to the old address", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      old_email = user.email
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert_delivered_email_matches(%{
+        to: [{_, ^old_email}],
+        subject: "Your Plausible email address changed",
+        html_body: body
+      })
+
+      assert body =~ new_email
+      assert_no_emails_delivered()
+    end
+
+    test "a cancelled change sends no notice", %{conn: conn, user: user, new_email: new_email} do
+      {:ok, _} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/cancel")
+
+      assert_no_emails_delivered()
+    end
   end
 
   on_ee do
@@ -1740,6 +1770,18 @@ defmodule PlausibleWeb.SettingsControllerTest do
       html = conn |> get(~p"/settings/api-keys") |> html_response(200)
 
       assert text(html) =~ PlausibleWeb.TextHelpers.format_date(~N[2025-03-14 10:00:00])
+    end
+
+    test "shows when each key was last used", %{conn: conn, user: user} do
+      insert(:api_key, user: user, last_used_at: NaiveDateTime.utc_now(:second))
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-30 00:00:00])
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-29 23:59:59])
+
+      html = conn |> get(~p"/settings/api-keys") |> html_response(200)
+
+      assert text(html) =~ "Less than 5 minutes ago"
+      assert text(html) =~ "Never"
+      assert text(html) =~ "Unknown"
     end
   end
 

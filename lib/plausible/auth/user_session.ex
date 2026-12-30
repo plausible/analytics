@@ -18,7 +18,7 @@ defmodule Plausible.Auth.UserSession do
   schema "user_sessions" do
     field :token, :binary
     field :device, :string
-    field :last_used_at, :naive_datetime
+    field :last_used_at, Plausible.LastUsedAt, recording_interval: :timer.hours(1)
     field :timeout_at, :naive_datetime
 
     belongs_to :user, Plausible.Auth.User

@@ -78,21 +78,41 @@ defmodule PlausibleWeb.Plugs.AuthorizePluginsAPITest do
     refute conn.halted
   end
 
-  test "plug sets last used at timestamp" do
-    site = insert(:site, domain: "pass.example.com")
-    {:ok, token, raw} = Tokens.create(site, "Some token")
+  describe "recording when the token was last used" do
+    test "records the first use" do
+      {:ok, token, raw} = Tokens.create(insert(:site), "Some token")
+      now = NaiveDateTime.utc_now(:second)
 
-    refute token.last_used_at
+      refute authorize(raw).halted
 
-    credentials = "Basic " <> Base.encode64(raw)
+      token = Repo.reload!(token)
+      assert NaiveDateTime.diff(token.last_used_at, now, :second) >= 0
+    end
 
-    now = NaiveDateTime.utc_now(:second)
+    test "keeps a use recorded less than 5 minutes ago" do
+      {:ok, token, raw} = Tokens.create(insert(:site), "Some token")
+      recorded_use = NaiveDateTime.shift(NaiveDateTime.utc_now(:second), minute: -4)
+      token |> Ecto.Changeset.change(last_used_at: recorded_use) |> Repo.update!()
 
+      refute authorize(raw).halted
+
+      assert Repo.reload!(token).last_used_at == recorded_use
+    end
+
+    test "records a new use when the recorded use is 5 minutes old" do
+      {:ok, token, raw} = Tokens.create(insert(:site), "Some token")
+      recorded_use = NaiveDateTime.shift(NaiveDateTime.utc_now(:second), minute: -5)
+      token |> Ecto.Changeset.change(last_used_at: recorded_use) |> Repo.update!()
+
+      refute authorize(raw).halted
+
+      assert NaiveDateTime.after?(Repo.reload!(token).last_used_at, recorded_use)
+    end
+  end
+
+  defp authorize(raw_token) do
     build_conn()
-    |> put_req_header("authorization", credentials)
+    |> put_req_header("authorization", "Basic " <> Base.encode64(raw_token))
     |> AuthorizePluginsAPI.call()
-
-    token = Repo.reload!(token)
-    assert NaiveDateTime.diff(token.last_used_at, now, :second) >= 0
   end
 end

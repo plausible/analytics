@@ -9,8 +9,6 @@ defmodule Plausible.Plugins.API.Tokens do
 
   import Ecto.Query
 
-  @last_used_precision_minutes 5
-
   @spec create(Site.t(), String.t()) ::
           {:ok, Token.t(), String.t()} | {:error, Ecto.Changeset.t()}
   def create(%Site{} = site, description, generated_token \\ Token.generate()) do
@@ -55,23 +53,5 @@ defmodule Plausible.Plugins.API.Tokens do
   @spec any?(Site.t()) :: boolean()
   def any?(site) do
     Repo.exists?(from(t in Token, where: t.site_id == ^site.id))
-  end
-
-  @spec update_last_seen(Token.t(), NaiveDateTime.t()) :: {:ok, Token.t()}
-  def update_last_seen(token, now \\ NaiveDateTime.utc_now()) do
-    # we don't need very precise timestamp tracking, and to spare postgres we only
-    # update that timestamp in 5m windows - this is mostly to help users reason
-    # about what token they have, in case of rotations
-    now = NaiveDateTime.truncate(now, :second)
-    last_used = token.last_used_at
-
-    if is_nil(last_used) or
-         NaiveDateTime.diff(now, last_used, :minute) > @last_used_precision_minutes do
-      token
-      |> Ecto.Changeset.change(%{last_used_at: now})
-      |> Repo.update()
-    else
-      {:ok, token}
-    end
   end
 end

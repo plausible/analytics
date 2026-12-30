@@ -64,6 +64,21 @@ defmodule PlausibleWeb.Live.PluginsAPISettingsTest do
              )
     end
 
+    test "shows an unknown last use for unused tokens created before recording started", %{
+      conn: conn,
+      site: site
+    } do
+      {:ok, token, _} = Tokens.create(site, "old-token")
+
+      token
+      |> Ecto.Changeset.change(inserted_at: ~N[2023-10-18 23:59:59])
+      |> Plausible.Repo.update!()
+
+      conn = get(conn, "/#{site.domain}/settings/integrations")
+
+      assert html_response(conn, 200) =~ "Unknown"
+    end
+
     test "create token button is rendered", %{conn: conn, site: site} do
       conn = get(conn, "/#{site.domain}/settings/integrations?new_token=WordPress")
       resp = html_response(conn, 200)

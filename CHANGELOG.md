@@ -18,11 +18,13 @@ All notable changes to this project will be documented in this file.
 - Add "Unknown" option to Countries shield, for when the country code is unrecognized
 - Add "Last 24 Hours" to dashboard time range picker and Stats API v2
 - Always compare against the same time range in comparisons with "Today"
+- A confirmed email change sends a notice to the old email
 - Added vertical indicator line to graph to make it easier to see what's hovered / selected
 - Added light-mode support to tooltips
 - Added the ability to remove yourself as a guest member via Account Settings
 - Create a new team from any team in the team switcher, and choose to move My Personal Sites into it or start with an empty team
 - Show API key creation date in Settings > API Keys
+- Show when each API key was last used in Settings > API Keys
 
 ### Removed
 
