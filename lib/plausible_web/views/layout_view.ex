@@ -162,6 +162,13 @@ defmodule PlausibleWeb.LayoutView do
     end
   end
 
+  def can_switch_teams?(user) do
+    case Plausible.Users.type(user) do
+      :standard -> true
+      :sso -> user.has_guest_memberships?
+    end
+  end
+
   attr :current_user, :any, required: true
   attr :teams, :list, required: true
   attr :my_team, :any, default: nil
