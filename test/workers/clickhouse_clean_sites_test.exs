@@ -114,12 +114,12 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
     assert_count(site1, "events_v2", 0)
     assert_count(site2, "events_v2", 0)
     assert_count(site3, "events_v2", 1)
-    assert PendingStatsDeletions.list() == [site3.id]
+    assert PendingStatsDeletions.batch() == [site3.id]
 
     ClickhouseCleanSites.perform(nil, 2)
 
     assert_count(site3, "events_v2", 0)
-    assert PendingStatsDeletions.list() == []
+    assert PendingStatsDeletions.batch() == []
   end
 
   @tag :slow
