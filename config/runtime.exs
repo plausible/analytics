@@ -885,8 +885,8 @@ cloud_cron = [
   {"0 9 * * 1-5", Plausible.Workers.SendDeletionNotifications},
   # Daily at 10, after SendDeletionNotifications
   {"0 10 * * *", Plausible.Workers.ExecuteTeamDeletions},
-  # Every Tuesday, 3:00 UTC
-  {"0 3 * * TUE", Plausible.Workers.ClickhouseCleanSites},
+  # Daily at 3:00 UTC
+  {"0 3 * * *", Plausible.Workers.ClickhouseCleanSites},
   # Daily at 5:00 UTC
   {"0 5 * * *", Plausible.Workers.SetLegacyTimeOnPageCutoff},
   # Daily at 2:00 UTC
