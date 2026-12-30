@@ -59,13 +59,12 @@ defmodule Plausible.Auth.EmailChange do
   """
   @spec confirm(Auth.User.t(), String.t()) ::
           {:ok, Auth.User.t()} | {:error, :incorrect | :expired | Ecto.Changeset.t()}
-  def confirm(%{email_verified: false}, _code), do: {:error, :incorrect}
   def confirm(%{pending_email: nil}, _code), do: {:error, :incorrect}
 
   def confirm(user, code) do
     result =
       Ecto.Multi.new()
-      |> EmailVerification.consume_code(user, code)
+      |> EmailVerification.consume_code(user, user.pending_email, code)
       |> Ecto.Multi.update(:user, Auth.User.confirm_email_change_changeset(user))
       |> Repo.transaction()
 

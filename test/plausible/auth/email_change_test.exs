@@ -29,9 +29,18 @@ defmodule Plausible.Auth.EmailChangeTest do
       {:ok, user: user}
     end
 
-    test "an unverified user cannot confirm the change", %{user: user} do
+    test "a signup code cannot confirm the change", %{user: user} do
       user = user |> Ecto.Changeset.change(email_verified: false) |> Repo.update!()
       {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
+
+      assert {:error, :incorrect} = Auth.EmailChange.confirm(user, code)
+      assert Repo.reload!(user).email == user.email
+    end
+
+    test "a code sent to an old pending email cannot confirm the change", %{user: user} do
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      user = user |> Ecto.Changeset.change(pending_email: "other@example.com") |> Repo.update!()
 
       assert {:error, :incorrect} = Auth.EmailChange.confirm(user, code)
       assert Repo.reload!(user).email == user.email

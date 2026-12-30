@@ -30,4 +30,24 @@ defmodule Plausible.Auth.EmailVerificationTest do
                "second@example.com"
     end
   end
+
+  describe "verify_code/2" do
+    test "an email change code cannot verify the user's email" do
+      user = insert(:user, email_verified: false, pending_email: "new@example.com")
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+
+      assert {:error, :incorrect} = Auth.EmailVerification.verify_code(user, code)
+      refute Repo.reload!(user).email_verified
+    end
+
+    test "a code sent to an old email cannot verify the user's email" do
+      user = insert(:user, email_verified: false)
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :signup)
+
+      user = user |> Ecto.Changeset.change(email: "other@example.com") |> Repo.update!()
+
+      assert {:error, :incorrect} = Auth.EmailVerification.verify_code(user, code)
+      refute Repo.reload!(user).email_verified
+    end
+  end
 end
