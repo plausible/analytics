@@ -18,14 +18,13 @@ defmodule Plausible.PendingStatsDeletions do
   # and the URL-encoded list of site ids must fit in one.
   @batch_size 10_000
 
-  @spec batch_size() :: pos_integer()
-  def batch_size(), do: @batch_size
-
   @doc """
   Pending deletions to process in a single run
   """
-  @spec batch(pos_integer()) :: [pos_integer()]
-  def batch(size \\ @batch_size) do
+  @spec batch(Keyword.t()) :: [pos_integer()]
+  def batch(opts \\ []) do
+    size = Keyword.get(opts, :size, @batch_size)
+
     from(p in PendingStatsDeletion,
       distinct: true,
       order_by: p.site_id,

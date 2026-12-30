@@ -51,8 +51,8 @@ defmodule Plausible.Workers.ClickhouseCleanSites do
   @spec telemetry_stage_duration() :: [atom()]
   def telemetry_stage_duration(), do: [:plausible, :clickhouse_clean_sites, :stage]
 
-  def perform(_job, batch_size \\ Plausible.PendingStatsDeletions.batch_size()) do
-    case measure_stage("list_pending_deletions", fn -> PendingStatsDeletions.batch(batch_size) end) do
+  def perform(_job, batch_opts \\ []) do
+    case measure_stage("list_pending_deletions", fn -> PendingStatsDeletions.batch(batch_opts) end) do
       [] ->
         :ok
 

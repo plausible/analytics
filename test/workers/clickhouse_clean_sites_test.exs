@@ -109,14 +109,14 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
       assert {:ok, _} = Plausible.Site.Removal.run(site)
     end
 
-    ClickhouseCleanSites.perform(nil, 2)
+    ClickhouseCleanSites.perform(nil, size: 2)
 
     assert_count(site1, "events_v2", 0)
     assert_count(site2, "events_v2", 0)
     assert_count(site3, "events_v2", 1)
     assert PendingStatsDeletions.batch() == [site3.id]
 
-    ClickhouseCleanSites.perform(nil, 2)
+    ClickhouseCleanSites.perform(nil, size: 2)
 
     assert_count(site3, "events_v2", 0)
     assert PendingStatsDeletions.batch() == []
