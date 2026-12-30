@@ -44,20 +44,20 @@ defmodule Plausible.PendingStatsDeletionsTest do
       assert PendingStatsDeletions.batch() == []
     end
 
-    test "returns the distinct site_ids" do
-      insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
-      insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
-      insert(:pending_stats_deletion, site_id: 2, reason: :user_request)
-
-      assert PendingStatsDeletions.batch() == [1, 2]
-    end
-
     test "returns site_ids regardless of reason" do
       insert(:pending_stats_deletion, site_id: 1, reason: :user_request)
       insert(:pending_stats_deletion, site_id: 2, reason: :expired_trial)
       insert(:pending_stats_deletion, site_id: 3, reason: :churned_subscription)
 
       assert PendingStatsDeletions.batch() == [1, 2, 3]
+    end
+
+    test "returns the oldest pending deletions first" do
+      insert(:pending_stats_deletion, site_id: 3)
+      insert(:pending_stats_deletion, site_id: 2)
+      insert(:pending_stats_deletion, site_id: 1)
+
+      assert PendingStatsDeletions.batch(size: 2) == [3, 2]
     end
   end
 

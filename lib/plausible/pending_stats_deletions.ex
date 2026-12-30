@@ -19,18 +19,13 @@ defmodule Plausible.PendingStatsDeletions do
   @batch_size 10_000
 
   @doc """
-  Pending deletions to process in a single run
+  Pending deletions to process in a single run, oldest first
   """
   @spec batch(Keyword.t()) :: [pos_integer()]
   def batch(opts \\ []) do
     size = Keyword.get(opts, :size, @batch_size)
 
-    from(p in PendingStatsDeletion,
-      distinct: true,
-      order_by: p.site_id,
-      limit: ^size,
-      select: p.site_id
-    )
+    from(p in PendingStatsDeletion, order_by: p.id, limit: ^size, select: p.site_id)
     |> Repo.all()
   end
 
