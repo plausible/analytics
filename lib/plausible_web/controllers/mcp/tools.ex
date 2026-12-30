@@ -65,7 +65,7 @@ defmodule PlausibleWeb.MCP.Tools do
   defp validate_arguments(arguments) when is_map(arguments) or is_nil(arguments), do: :ok
   defp validate_arguments(_arguments), do: {:error, :invalid_arguments}
 
-  defp error(:insufficient_scope, _access, requirements, _arguments),
+  defp error(:insufficient_scope, _credential_context, requirements, _arguments),
     do: {:error, :insufficient_scope, requirements.scope}
 
   defp error(:insufficient_role, credential_context, requirements, _arguments) do
@@ -74,21 +74,21 @@ defmodule PlausibleWeb.MCP.Tools do
        Enum.map_join(requirements.roles, ", ", &to_string/1)}
   end
 
-  defp error(:team_locked, _access, _requirements, _arguments) do
+  defp error(:team_locked, _credential_context, _requirements, _arguments) do
     {:error, :site_locked,
      "This team is locked due to missing active subscription. In order to use this tool, the team owner should subscribe to a suitable plan."}
   end
 
-  defp error(:invalid_arguments, _access, _requirements, _arguments),
+  defp error(:invalid_arguments, _credential_context, _requirements, _arguments),
     do: {:error, :failed_schema_validation, "Tool arguments must be an object"}
 
-  defp error(:site_not_found, _access, _requirements, %{"site_id" => domain})
+  defp error(:site_not_found, _credential_context, _requirements, %{"site_id" => domain})
        when is_binary(domain) do
     {:error, :site_not_found,
      "Site #{domain} not found. Use list_sites to see the sites you can query."}
   end
 
-  defp error(:site_not_found, _access, _requirements, _arguments),
+  defp error(:site_not_found, _credential_context, _requirements, _arguments),
     do:
       {:error, :missing_site_id,
        "Missing site_id. Use list_sites to see the sites you can query."}
