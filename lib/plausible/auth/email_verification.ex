@@ -79,7 +79,7 @@ defmodule Plausible.Auth.EmailVerification do
   def verify_code(user, code) do
     result =
       Ecto.Multi.new()
-      |> consume_code(user, code)
+      |> consume_code(user, user.email, code)
       |> Ecto.Multi.update(:user, Auth.User.verify_email_changeset(user))
       |> Repo.transaction()
 
@@ -89,18 +89,19 @@ defmodule Plausible.Auth.EmailVerification do
     end
   end
 
-  @spec consume_code(Ecto.Multi.t(), Auth.User.t(), String.t()) :: Ecto.Multi.t()
-  def consume_code(multi, user, code) do
+  @spec consume_code(Ecto.Multi.t(), Auth.User.t(), String.t(), String.t()) :: Ecto.Multi.t()
+  def consume_code(multi, user, sent_to, code) do
     Ecto.Multi.run(multi, :activation_code, fn _repo, _changes ->
-      with {:ok, activation_code} <- get_activation_code(user, code),
+      with {:ok, activation_code} <- get_activation_code(user, sent_to, code),
            :ok <- use_once(activation_code) do
         {:ok, activation_code}
       end
     end)
   end
 
-  defp get_activation_code(user, code) do
-    activation_code = Repo.get_by(EmailActivationCode, user_id: user.id, code: code)
+  defp get_activation_code(user, sent_to, code) do
+    activation_code =
+      Repo.get_by(EmailActivationCode, user_id: user.id, sent_to: sent_to, code: code)
 
     cond do
       is_nil(activation_code) ->
