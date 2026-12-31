@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Dayjs } from 'dayjs'
 import {
   clearedComparisonSearch,
   clearedDateSearch,
@@ -94,6 +95,43 @@ const PERIODS_EXCLUDING_NOW = [
   DashboardPeriod['12mo']
 ]
 
+// Dates from the URL are calendar dates parsed as UTC midnight, so they
+// are compared to the site's current date as YYYY-MM-DD strings rather
+// than as instants, which would be off by the site's timezone offset.
+function isOnOrAfterToday(
+  day: Dayjs,
+  siteTimezoneOffset: DashboardTimeSettings['siteTimezoneOffset']
+) {
+  return formatISO(day) >= formatISO(now(siteTimezoneOffset))
+}
+
+function mainPeriodIncludesToday(
+  siteTimezoneOffset: DashboardTimeSettings['siteTimezoneOffset'],
+  period: DashboardPeriod,
+  date: Dayjs | null,
+  from: Dayjs | null,
+  to: Dayjs | null
+): boolean {
+  if (PERIODS_EXCLUDING_NOW.includes(period)) {
+    return false
+  }
+  if (period === DashboardPeriod.custom && from && to) {
+    return isOnOrAfterToday(to, siteTimezoneOffset)
+  }
+  if (!date) {
+    return true
+  }
+
+  switch (period) {
+    case DashboardPeriod.month:
+      return isOnOrAfterToday(date.endOf('month'), siteTimezoneOffset)
+    case DashboardPeriod.year:
+      return isOnOrAfterToday(date.endOf('year'), siteTimezoneOffset)
+    default:
+      return isOnOrAfterToday(date, siteTimezoneOffset)
+  }
+}
+
 export function isHistoricalPeriod({
   siteTimezoneOffset,
   date,
@@ -104,20 +142,16 @@ export function isHistoricalPeriod({
   compare_from,
   compare_to
 }: DashboardTimeSettings) {
-  const startOfDay = now(siteTimezoneOffset).startOf('day')
-
-  const mainPeriodIncludesToday =
-    period === DashboardPeriod.custom && to && from
-      ? !to.isBefore(startOfDay)
-      : !(date?.isBefore(startOfDay) || PERIODS_EXCLUDING_NOW.includes(period))
-
   const comparisonPeriodIncludesToday =
     comparison === ComparisonMode.custom &&
     compare_to &&
     compare_from &&
-    !compare_to.isBefore(startOfDay)
+    isOnOrAfterToday(compare_to, siteTimezoneOffset)
 
-  return !(mainPeriodIncludesToday || comparisonPeriodIncludesToday)
+  return !(
+    mainPeriodIncludesToday(siteTimezoneOffset, period, date, from, to) ||
+    comparisonPeriodIncludesToday
+  )
 }
 
 export const isComparisonForbidden = ({

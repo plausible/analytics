@@ -85,6 +85,7 @@ function DashboardOptionsMenuItems({
       <Popover.Overlay className={popover.backdrop.classNames.transparent} />
       <BlurMenuButtonOnEscape targetRef={buttonRef} />
       <Popover.Button
+        aria-label="Dashboard options"
         ref={buttonRef}
         data-testid="dashboard-options-menu"
         className={classNames(
@@ -157,6 +158,7 @@ export function DashboardOptionsMenu() {
   if (imports.status === 'loading') {
     return (
       <button
+        aria-label="Dashboard options"
         disabled
         data-testid="dashboard-options-menu"
         className={classNames(

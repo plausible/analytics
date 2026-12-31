@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Dashboard no longer shows old stats when you go back to "Today" or a range ending today, on sites behind UTC, or to the current month opened from the graph
 - Top pages, Entry pages and Exit pages details broken down by URL now keep separate sort orders
 - Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
 - Stats API v2 now accepts the previous domain of a renamed site as `site_id` instead of crashing with a `500`
