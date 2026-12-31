@@ -4,6 +4,7 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
 
   alias Plausible.Ingestion.Counters.Record
   alias Plausible.PendingStatsDeletion
+  alias Plausible.PendingStatsDeletions
   alias Plausible.Workers.ClickhouseCleanSites
 
   @moduletag :capture_log
@@ -98,6 +99,27 @@ defmodule Plausible.Workers.ClickhouseCleanSitesTest do
 
     assert_count(deleted_site, "events_v2", 0)
     assert_count(deleted_site, "sessions_v2", 0)
+  end
+
+  test "processes a large backlog over multiple runs" do
+    [site1, site2, site3] = sites = for _ <- 1..3, do: new_site()
+
+    for site <- sites do
+      populate_stats(site, [build(:pageview)])
+      assert {:ok, _} = Plausible.Site.Removal.run(site)
+    end
+
+    ClickhouseCleanSites.perform(nil, size: 2)
+
+    assert_count(site1, "events_v2", 0)
+    assert_count(site2, "events_v2", 0)
+    assert_count(site3, "events_v2", 1)
+    assert PendingStatsDeletions.batch() == [site3.id]
+
+    ClickhouseCleanSites.perform(nil, size: 2)
+
+    assert_count(site3, "events_v2", 0)
+    assert PendingStatsDeletions.batch() == []
   end
 
   @tag :slow

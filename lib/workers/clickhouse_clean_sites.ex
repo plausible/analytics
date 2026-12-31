@@ -8,7 +8,8 @@ defmodule Plausible.Workers.ClickhouseCleanSites do
   so they're cleared in one go.
 
   We batch up data deletions from ClickHouse as deleting a single site is
-  just as expensive as deleting many.
+  just as expensive as deleting many. Each run processes one batch. The next
+  run picks up the next batch, since previous is assumed to be cleared.
   """
 
   use Plausible.DeletionRepo
@@ -50,8 +51,8 @@ defmodule Plausible.Workers.ClickhouseCleanSites do
   @spec telemetry_stage_duration() :: [atom()]
   def telemetry_stage_duration(), do: [:plausible, :clickhouse_clean_sites, :stage]
 
-  def perform(_job) do
-    case measure_stage("list_pending_deletions", fn -> PendingStatsDeletions.list() end) do
+  def perform(_job, batch_opts \\ []) do
+    case measure_stage("list_pending_deletions", fn -> PendingStatsDeletions.batch(batch_opts) end) do
       [] ->
         :ok
 
@@ -116,7 +117,7 @@ defmodule Plausible.Workers.ClickhouseCleanSites do
 
   defp partition_ids(table, site_ids) do
     from(e in table,
-      where: e.site_id in ^site_ids,
+      where: fragment("? in ?", e.site_id, type(^site_ids, {:array, :integer})),
       distinct: true,
       select: field(e, :_partition_id)
     )
