@@ -8,6 +8,10 @@ defmodule Plausible.Test.Support.TLSServer do
   # Dev compiles test/support too, but Mox is test-only.
   @compile {:no_warn_undefined, Mox}
 
+  @shared_ca_key X509.PrivateKey.new_ec(:secp256r1)
+  @shared_ca X509.Certificate.self_signed(@shared_ca_key, "/CN=SSRF Test CA", template: :root_ca)
+  @shared_ca_der X509.Certificate.to_der(@shared_ca)
+
   @doc """
   Starts a server and returns `{ca, port}`.
 
@@ -16,7 +20,7 @@ defmodule Plausible.Test.Support.TLSServer do
   """
   def start(opts) do
     cert_hosts = opts |> Keyword.fetch!(:cert_host) |> List.wrap()
-    {ca, cert, key} = certificate(cert_hosts)
+    {cert, key} = certificate(cert_hosts)
     ref = make_ref()
 
     {:ok, _pid} =
@@ -29,7 +33,7 @@ defmodule Plausible.Test.Support.TLSServer do
 
     ExUnit.Callbacks.on_exit(fn -> Plug.Cowboy.shutdown(ref) end)
 
-    {ca, :ranch.get_port(ref)}
+    {@shared_ca_der, :ranch.get_port(ref)}
   end
 
   @doc """
@@ -58,17 +62,15 @@ defmodule Plausible.Test.Support.TLSServer do
   def call(conn, opts), do: opts[:handler].(conn, :ranch.get_port(opts[:ref]))
 
   defp certificate(cert_hosts) do
-    ca_key = X509.PrivateKey.new_ec(:secp256r1)
-    ca = X509.Certificate.self_signed(ca_key, "/CN=SSRF Test CA", template: :root_ca)
     key = X509.PrivateKey.new_ec(:secp256r1)
 
     cert =
       key
       |> X509.PublicKey.derive()
-      |> X509.Certificate.new("/CN=#{hd(cert_hosts)}", ca, ca_key,
+      |> X509.Certificate.new("/CN=#{hd(cert_hosts)}", @shared_ca, @shared_ca_key,
         extensions: [subject_alt_name: X509.Certificate.Extension.subject_alt_name(cert_hosts)]
       )
 
-    {X509.Certificate.to_der(ca), X509.Certificate.to_der(cert), X509.PrivateKey.to_der(key)}
+    {X509.Certificate.to_der(cert), X509.PrivateKey.to_der(key)}
   end
 end
