@@ -411,7 +411,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
       dynamic([t], ^value_expression in ^values)
     else
       values = values |> Enum.map(&String.downcase/1)
-      dynamic([t], fragment("lower(?)", ^value_expression) in ^values)
+      dynamic([t], fragment("lowerUTF8(?)", ^value_expression) in ^values)
     end
   end
 
@@ -424,7 +424,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
     else
       dynamic(
         [x],
-        fragment("multiSearchAnyCaseInsensitive(?, ?)", ^value_expression, ^clauses)
+        fragment("multiSearchAnyCaseInsensitiveUTF8(?, ?)", ^value_expression, ^clauses)
       )
     end
   end
@@ -441,7 +441,7 @@ defmodule Plausible.Stats.SQL.WhereBuilder do
       else
         dynamic(
           [x],
-          fragment("multiSearchAnyCaseInsensitive(?, ?)", ^value_expression, ^clauses)
+          fragment("multiSearchAnyCaseInsensitiveUTF8(?, ?)", ^value_expression, ^clauses)
         )
       end
 
