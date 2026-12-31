@@ -153,101 +153,94 @@ describe(`${getStaleTime.name}`, () => {
   })
 })
 
-describe(`${getStaleTime.name} with dates as parsed from the URL`, () => {
-  // Dates from the URL (`date`, `from`, `to`, `compare_from`, `compare_to`)
-  // are calendar dates parsed as UTC midnight, as in dashboard-state-context.
-  const utcOffsetMinus5 = -5 * 60 * 60
+describe(`${getStaleTime.name} with dates from the URL`, () => {
+  // Calendar dates from the URL are parsed as UTC midnight
+  const fromURL = (isoDate: string) => dayjs.utc(isoDate)
 
   beforeEach(() => {
-    jest.useFakeTimers()
+    jest.useFakeTimers({ now: new Date('2026-12-10T04:00:00Z') })
   })
 
   afterEach(() => {
     jest.useRealTimers()
   })
 
-  test('period=day with date=today is ongoing for a site behind UTC', () => {
-    // 2026-12-09 23:00 in the site's timezone (UTC-05:00)
-    jest.setSystemTime(new Date('2026-12-10T04:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        siteTimezoneOffset: utcOffsetMinus5,
-        period: DashboardPeriod.day,
-        date: dayjs.utc('2026-12-09')
-      })
-    ).toBe(CACHE_TTL_SHORT_ONGOING)
+  describe('for a site behind UTC, where it is still 2026-12-09', () => {
+    const behindUTC = { ...base, siteTimezoneOffset: -5 * 60 * 60 }
+
+    test('period=day with date=today is ongoing', () => {
+      expect(
+        getStaleTime({
+          ...behindUTC,
+          period: DashboardPeriod.day,
+          date: fromURL('2026-12-09')
+        })
+      ).toBe(CACHE_TTL_SHORT_ONGOING)
+    })
+
+    test('period=day with date=yesterday is historical', () => {
+      expect(
+        getStaleTime({
+          ...behindUTC,
+          period: DashboardPeriod.day,
+          date: fromURL('2026-12-08')
+        })
+      ).toBe(CACHE_TTL_HISTORICAL)
+    })
+
+    test('custom period ending today is ongoing', () => {
+      expect(
+        getStaleTime({
+          ...behindUTC,
+          period: DashboardPeriod.custom,
+          from: fromURL('2026-12-01'),
+          to: fromURL('2026-12-09')
+        })
+      ).toBe(CACHE_TTL_SHORT_ONGOING)
+    })
+
+    test('custom comparison ending today is ongoing', () => {
+      expect(
+        getStaleTime({
+          ...behindUTC,
+          period: DashboardPeriod['28d'],
+          comparison: ComparisonMode.custom,
+          compare_from: fromURL('2026-12-01'),
+          compare_to: fromURL('2026-12-09')
+        })
+      ).toBe(CACHE_TTL_SHORT_ONGOING)
+    })
   })
 
-  test('period=day with date=yesterday is historical for a site behind UTC', () => {
-    jest.setSystemTime(new Date('2026-12-10T04:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        siteTimezoneOffset: utcOffsetMinus5,
-        period: DashboardPeriod.day,
-        date: dayjs.utc('2026-12-08')
-      })
-    ).toBe(CACHE_TTL_HISTORICAL)
-  })
+  describe('for month and year opened from a date other than today', () => {
+    test('current month is ongoing', () => {
+      expect(
+        getStaleTime({
+          ...base,
+          period: DashboardPeriod.month,
+          date: fromURL('2026-12-01')
+        })
+      ).toBe(CACHE_TTL_SHORT_ONGOING)
+    })
 
-  test('custom period ending today is ongoing for a site behind UTC', () => {
-    jest.setSystemTime(new Date('2026-12-10T04:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        siteTimezoneOffset: utcOffsetMinus5,
-        period: DashboardPeriod.custom,
-        from: dayjs.utc('2026-12-01'),
-        to: dayjs.utc('2026-12-09')
-      })
-    ).toBe(CACHE_TTL_SHORT_ONGOING)
-  })
+    test('previous month is historical', () => {
+      expect(
+        getStaleTime({
+          ...base,
+          period: DashboardPeriod.month,
+          date: fromURL('2026-11-30')
+        })
+      ).toBe(CACHE_TTL_HISTORICAL)
+    })
 
-  test('custom comparison ending today is ongoing for a site behind UTC', () => {
-    jest.setSystemTime(new Date('2026-12-10T04:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        siteTimezoneOffset: utcOffsetMinus5,
-        period: DashboardPeriod['28d'],
-        comparison: ComparisonMode.custom,
-        compare_from: dayjs.utc('2026-12-01'),
-        compare_to: dayjs.utc('2026-12-09')
-      })
-    ).toBe(CACHE_TTL_SHORT_ONGOING)
-  })
-
-  test('period=month with date at the start of the current month is ongoing', () => {
-    jest.setSystemTime(new Date('2026-12-10T12:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        period: DashboardPeriod.month,
-        date: dayjs.utc('2026-12-01')
-      })
-    ).toBe(CACHE_TTL_SHORT_ONGOING)
-  })
-
-  test('period=month with date in the previous month is historical', () => {
-    jest.setSystemTime(new Date('2026-12-10T12:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        period: DashboardPeriod.month,
-        date: dayjs.utc('2026-11-30')
-      })
-    ).toBe(CACHE_TTL_HISTORICAL)
-  })
-
-  test('period=year with date at the start of the current year is ongoing', () => {
-    jest.setSystemTime(new Date('2026-12-10T12:00:00Z'))
-    expect(
-      getStaleTime({
-        ...base,
-        period: DashboardPeriod.year,
-        date: dayjs.utc('2026-01-01')
-      })
-    ).toBe(CACHE_TTL_SHORT_ONGOING)
+    test('current year is ongoing', () => {
+      expect(
+        getStaleTime({
+          ...base,
+          period: DashboardPeriod.year,
+          date: fromURL('2026-01-01')
+        })
+      ).toBe(CACHE_TTL_SHORT_ONGOING)
+    })
   })
 })
