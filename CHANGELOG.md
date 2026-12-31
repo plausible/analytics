@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Case-insensitive filters (`case_sensitive: false`) now ignore case for non-ASCII letters too, not just ASCII
 - Top pages, Entry pages and Exit pages details broken down by URL now keep separate sort orders
 - Embedded shared dashboards keep their full width when a filter is applied, instead of shrinking and jumping to the centre
 - Stats API v2 now accepts the previous domain of a renamed site as `site_id` instead of crashing with a `500`
