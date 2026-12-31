@@ -298,35 +298,39 @@ defmodule Plausible.ApiRequestLogTest do
                }
       end
 
-      test "sorts ties by credential type and ID, with requests without a site last", %{
+      test "sorts credentials with the same count by type, API keys first, and then by ID", %{
         user: user,
-        team: team,
-        site: site
+        team: team
       } do
         hour = current_hour()
-        other_site = new_site(owner: user)
-        first_grant = insert(:oauth_grant, user: user, team: team, client_name: "First")
-        second_grant = insert(:oauth_grant, user: user, team: team, client_name: "Second")
-        api_key = insert(:api_key, user: user, team: team, id: second_grant.id + 1)
 
-        record_at(team, second_grant, hour, site_id: nil)
-        record_at(team, first_grant, hour, site_id: other_site.id)
-        record_at(team, api_key, hour, site_id: site.id)
+        grants =
+          for id <- 1..20, do: build(:oauth_grant, id: id, user_id: user.id, client_name: "#{id}")
+
+        api_keys = for id <- 21..40, do: build(:api_key, id: id, user_id: user.id)
+
+        for credential <- grants ++ api_keys, do: record_at(team, credential, hour)
         WriteBuffer.flush()
 
         usage = team |> ApiRequestLog.usage_by_hour(hour) |> List.last()
 
-        assert Enum.map(usage.per_credential, & &1.label) == [
-                 api_key.key_prefix,
-                 "First",
-                 "Second"
-               ]
+        assert Enum.map(usage.per_credential, & &1.label) ==
+                 Enum.map(api_keys, & &1.key_prefix) ++ Enum.map(grants, & &1.client_name)
+      end
 
-        assert usage.per_site == [
-                 %{site_id: site.id, count: 1},
-                 %{site_id: other_site.id, count: 1},
-                 %{site_id: nil, count: 1}
-               ]
+      test "sorts sites with the same count by ID, with requests without a site last", %{
+        team: team,
+        api_key: api_key
+      } do
+        hour = current_hour()
+        site_ids = Enum.to_list(1..39) ++ [nil]
+
+        for site_id <- site_ids, do: record_at(team, api_key, hour, site_id: site_id)
+        WriteBuffer.flush()
+
+        usage = team |> ApiRequestLog.usage_by_hour(hour) |> List.last()
+
+        assert Enum.map(usage.per_site, & &1.site_id) == site_ids
       end
     end
 
