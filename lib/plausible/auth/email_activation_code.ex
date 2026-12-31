@@ -12,17 +12,18 @@ defmodule Plausible.Auth.EmailActivationCode do
 
   schema "email_activation_codes" do
     field :code, :string
+    field :sent_to, :string
     field :issued_at, :naive_datetime
 
     belongs_to :user, User
   end
 
-  @spec new(User.t(), NaiveDateTime.t()) :: Ecto.Changeset.t()
-  def new(user, now) do
+  @spec new(User.t(), String.t(), NaiveDateTime.t()) :: Ecto.Changeset.t()
+  def new(user, sent_to, now) do
     now = NaiveDateTime.truncate(now, :second)
 
     %__MODULE__{}
-    |> change(code: generate_code(), issued_at: now)
+    |> change(code: generate_code(), sent_to: sent_to, issued_at: now)
     |> put_assoc(:user, user)
   end
 

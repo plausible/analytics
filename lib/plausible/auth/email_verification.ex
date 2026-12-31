@@ -43,11 +43,12 @@ defmodule Plausible.Auth.EmailVerification do
 
     activation_code =
       user
-      |> EmailActivationCode.new(now)
+      |> EmailActivationCode.new(recipient, now)
       |> Repo.insert!(
         on_conflict: [
           set: [
             issued_at: now,
+            sent_to: recipient,
             code: EmailActivationCode.generate_code()
           ]
         ],
