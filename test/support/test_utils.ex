@@ -98,6 +98,12 @@ defmodule Plausible.TestUtils do
     {:ok, conn: conn}
   end
 
+  def avoid_hour_change(_) do
+    ms_to_next_hour = :timer.hours(1) - rem(System.system_time(:millisecond), :timer.hours(1))
+    if ms_to_next_hour < :timer.seconds(5), do: Process.sleep(ms_to_next_hour + 100)
+    :ok
+  end
+
   def log_in(%{user: user, conn: conn}) do
     conn =
       conn

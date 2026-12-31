@@ -76,6 +76,7 @@ defmodule PlausibleWeb.Plugs.AuthorizePublicAPI do
     with {:ok, token} <- get_bearer_token(conn),
          {:ok, api_key, team} <- find_api_key(conn, token, context),
          Plausible.OpenTelemetry.add_credential_attributes(api_key),
+         api_key = Plausible.LastUsedAt.record_use!(api_key),
          :ok <- RateLimit.check_burst_and_hourly(api_key, team) do
       conn
       |> assign(:current_credential, api_key)

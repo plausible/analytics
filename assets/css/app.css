@@ -286,6 +286,13 @@
   --default-ring-width: 2px;
   --default-ring-color: var(--color-indigo-500);
   --animate-pulse: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-grow-y: grow-y 0.5s ease-out;
+
+  @keyframes grow-y {
+    from {
+      transform: scaleY(0);
+    }
+  }
 }
 
 @media print {

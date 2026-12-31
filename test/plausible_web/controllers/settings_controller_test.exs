@@ -7,6 +7,10 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
   import Ecto.Query
 
+  on_ee do
+    import Phoenix.LiveViewTest
+  end
+
   require Plausible.Billing.Subscription.Status
 
   alias Plausible.Auth
@@ -737,23 +741,239 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert html_response(conn, 200)
     end
+  end
 
-    @tag :ee_only
-    test "shows API and MCP usage of the current hour against the team's limit", %{
-      conn: conn,
-      user: user
-    } do
-      new_site(owner: user)
+  describe "GET /billing/subscription - API and MCP usage" do
+    on_ee do
+      setup [:create_user, :log_in, :avoid_hour_change]
 
-      user
-      |> team_of()
-      |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
-      |> Repo.update!()
+      test "shows API and MCP usage of the current hour against the team's limit", %{
+        conn: conn,
+        user: user
+      } do
+        new_site(owner: user)
 
-      html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
+        user
+        |> team_of()
+        |> Ecto.Changeset.change(hourly_api_request_limit: 1_234)
+        |> Repo.update!()
 
-      assert text(html) =~ "API and MCP usage"
-      assert text(html) =~ "Requests this hour 0 / 1,234"
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+        html = render_async(view)
+
+        assert text(html) =~ "API and MCP usage"
+        assert text(html) =~ "Requests this hour 0 / 1,234"
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(0))}")
+      end
+
+      test "shows API and MCP usage when the team's hourly limit is zero", %{
+        conn: conn,
+        user: user
+      } do
+        new_site(owner: user)
+
+        user
+        |> team_of()
+        |> Ecto.Changeset.change(hourly_api_request_limit: 0)
+        |> Repo.update!()
+
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+        html = render_async(view)
+
+        assert text(html) =~ "Requests this hour 0 / 0"
+      end
+
+      test "breaks down API and MCP requests by credential", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        api_key = insert(:api_key, user: user, team: team)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+
+        record_api_request(team, api_key, hour)
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        per_credential = breakdown_text(html, hour, "per-credential")
+        assert per_credential =~ "Claude 2"
+        assert per_credential =~ "API key (#{api_key.key_prefix}...) 1"
+      end
+
+      test "breaks down API and MCP requests by site, including requests without a site and deleted sites",
+           %{conn: conn, user: user} do
+        site = new_site(owner: user, domain: "example.com")
+        deleted_site = new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hour, site: site)
+        record_api_request(team, grant, hour, site: site)
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour, site: deleted_site)
+        Repo.delete!(deleted_site)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        per_site = breakdown_text(html, hour, "per-site")
+        assert per_site =~ "example.com 2"
+        assert per_site =~ "No site 1"
+        assert per_site =~ "Removed site 1"
+      end
+
+      test "groups credentials beyond the top 10 into one row", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+
+        for i <- 1..12 do
+          grant = insert(:oauth_grant, user: user, team: team, client_name: "Client #{i}")
+          for _ <- 1..(13 - i), do: record_api_request(team, grant, hour)
+        end
+
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-credential") =~ "2 others 3"
+        refute text(html) =~ "Client 11"
+        refute text(html) =~ "Client 12"
+      end
+
+      test "groups sites beyond the top 10 into one row", %{conn: conn, user: user} do
+        sites = for i <- 1..12, do: new_site(owner: user, domain: "site#{i}.example.com")
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        for {site, i} <- Enum.with_index(sites, 1), _ <- 1..(13 - i) do
+          record_api_request(team, grant, hour, site: site)
+        end
+
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-site") =~ "2 others 3"
+        refute text(html) =~ "site11.example.com"
+        refute text(html) =~ "site12.example.com"
+      end
+
+      test "does not show the domain of a site outside the team", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        grant = insert(:oauth_grant, user: user, team: team)
+        other_site = new_site(owner: new_user(), domain: "other-team.example.com")
+
+        record_api_request(team, grant, hour, site: other_site)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-site") =~ "Removed site"
+        refute text(html) =~ "other-team.example.com"
+      end
+
+      test "shows a consolidated view by name, not by domain", %{conn: conn, user: user} do
+        new_site(owner: user)
+        new_site(owner: user)
+        team = team_of(user)
+        hour = hours_ago(1)
+        consolidated_view = new_consolidated_view(team)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hour, site: consolidated_view)
+        flush_api_request_log()
+
+        html = conn |> set_current_team(team) |> render_api_request_usage()
+
+        assert breakdown_text(html, hour, "per-site") =~ "Consolidated view 1"
+        refute breakdown_text(html, hour, "per-site") =~ consolidated_view.domain
+      end
+
+      test "shows the breakdown of the current hour", %{conn: conn, user: user} do
+        new_site(owner: user, domain: "example.com")
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+        hour = hours_ago(0)
+
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 1"
+        assert breakdown_text(html, hour, "per-site") =~ "No site 1"
+      end
+
+      test "shows API and MCP requests of each of the last 24 hours", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team)
+        hour = hours_ago(3)
+
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        flush_api_request_log()
+
+        {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+
+        chart = view |> render_async() |> text_of_element("#api-request-usage-chart")
+        assert chart =~ ~r/#{Regex.escape(hour_range(hour))} \(\d hours ago\): 2/
+        assert chart =~ "Requests this hour: 0"
+      end
+
+      test "breaks down each hour separately", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team, client_name: "Claude")
+        api_key = insert(:api_key, user: user, team: team)
+        hour = hours_ago(3)
+
+        record_api_request(team, grant, hour)
+        record_api_request(team, grant, hour)
+        record_api_request(team, api_key, hours_ago(0))
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert text(html) =~ ~r/#{Regex.escape(hour_range(hour))} \(\d hours ago\) 2 \//
+        assert breakdown_text(html, hour, "per-credential") =~ "Claude 2"
+        refute breakdown_text(html, hour, "per-credential") =~ "API key"
+
+        current_hour_credentials = breakdown_text(html, hours_ago(0), "per-credential")
+        assert current_hour_credentials =~ "API key (#{api_key.key_prefix}...) 1"
+        refute current_hour_credentials =~ "Claude"
+      end
+
+      test "does not show a breakdown for an hour without requests", %{conn: conn, user: user} do
+        new_site(owner: user)
+        team = team_of(user)
+        grant = insert(:oauth_grant, user: user, team: team)
+
+        record_api_request(team, grant, hours_ago(3))
+        flush_api_request_log()
+
+        html = render_api_request_usage(conn)
+
+        assert element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(3))}")
+        refute element_exists?(html, "#api-request-usage-hour-#{chart_index(hours_ago(5))}")
+      end
+    else
+      setup [:create_user, :log_in]
+
+      test "does not show API and MCP usage", %{conn: conn, user: user} do
+        new_site(owner: user)
+
+        html = conn |> get(~p"/settings/billing/subscription") |> html_response(200)
+
+        refute text(html) =~ "API and MCP usage"
+      end
     end
   end
 
@@ -790,7 +1010,7 @@ defmodule PlausibleWeb.SettingsControllerTest do
 
       assert html =~ "Unknown"
       assert html =~ "Current session"
-      assert html =~ "Less than an hour ago"
+      assert html =~ "Less than 1 hour ago"
       assert html =~ "Some Device"
       assert html =~ "Less than 2 hours ago"
       assert html =~ ~p"/settings/security/user-sessions/#{another_session.id}"
@@ -1462,6 +1682,36 @@ defmodule PlausibleWeb.SettingsControllerTest do
       post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
       assert security_page(conn) =~ "Signed in as #{user.email}"
     end
+
+    test "a confirmed change sends a notice to the old address", %{
+      conn: conn,
+      user: user,
+      new_email: new_email
+    } do
+      old_email = user.email
+      {:ok, %{code: code}} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/confirm", %{"code" => code})
+
+      assert_delivered_email_matches(%{
+        to: [{_, ^old_email}],
+        subject: "Your Plausible email address changed",
+        html_body: body
+      })
+
+      assert body =~ new_email
+      assert_no_emails_delivered()
+    end
+
+    test "a cancelled change sends no notice", %{conn: conn, user: user, new_email: new_email} do
+      {:ok, _} = Auth.EmailVerification.issue_code(user, for: :email_change)
+      assert_delivered_email_matches(%{to: [{_, ^new_email}]})
+
+      post(conn, ~p"/settings/security/email-change/cancel")
+
+      assert_no_emails_delivered()
+    end
   end
 
   on_ee do
@@ -1520,6 +1770,18 @@ defmodule PlausibleWeb.SettingsControllerTest do
       html = conn |> get(~p"/settings/api-keys") |> html_response(200)
 
       assert text(html) =~ PlausibleWeb.TextHelpers.format_date(~N[2025-03-14 10:00:00])
+    end
+
+    test "shows when each key was last used", %{conn: conn, user: user} do
+      insert(:api_key, user: user, last_used_at: NaiveDateTime.utc_now(:second))
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-30 00:00:00])
+      insert(:api_key, user: user, inserted_at: ~N[2026-12-29 23:59:59])
+
+      html = conn |> get(~p"/settings/api-keys") |> html_response(200)
+
+      assert text(html) =~ "Less than 5 minutes ago"
+      assert text(html) =~ "Never"
+      assert text(html) =~ "Unknown"
     end
   end
 
@@ -2607,6 +2869,52 @@ defmodule PlausibleWeb.SettingsControllerTest do
         html = html_response(conn, 200)
         refute element_exists?(html, ~s/[data-test="create-a-team-cta"]/)
       end
+    end
+  end
+
+  on_ee do
+    defp record_api_request(team, credential, hour, opts \\ []) do
+      :ok =
+        %{
+          team_id: team.id,
+          site_id: opts[:site] && opts[:site].id,
+          credential: credential,
+          interface: if(match?(%Auth.ApiKey{}, credential), do: :rest, else: :mcp),
+          operation: "tools/call",
+          tool: "query_stats",
+          status: 200,
+          billable: true,
+          request_id: "request-id",
+          user_agent: "test"
+        }
+        |> Plausible.ApiRequestLog.Entry.new()
+        |> Map.put(:timestamp, hour)
+        |> Plausible.ApiRequestLog.WriteBuffer.insert()
+    end
+
+    defp render_api_request_usage(conn) do
+      {:ok, view, _html} = live(conn, ~p"/settings/billing/subscription")
+      render_async(view)
+    end
+
+    defp breakdown_text(html, hour, breakdown) do
+      text_of_element(
+        html,
+        "#api-request-usage-hour-#{chart_index(hour)} [data-breakdown=#{breakdown}]"
+      )
+    end
+
+    defp hours_ago(hours) do
+      DateTime.utc_now(:second)
+      |> Plausible.Times.beginning_of_hour()
+      |> DateTime.add(-hours, :hour)
+    end
+
+    defp chart_index(hour), do: 23 - div(DateTime.diff(hours_ago(0), hour), 3600)
+
+    defp hour_range(hour) do
+      next_hour = DateTime.add(hour, 1, :hour)
+      "#{Calendar.strftime(hour, "%H:00")}–#{Calendar.strftime(next_hour, "%H:00")} UTC"
     end
   end
 
