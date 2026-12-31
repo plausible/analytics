@@ -341,11 +341,6 @@ defmodule PlausibleWeb.Live.Components.Form do
   attr(:rest, :global, include: ~w(autofocus oninvalid))
 
   def otp_input(assigns) do
-    oninput_js =
-      "this.value=this.value.replace(/[^0-9]/g, '');" <>
-        " if (this.value.length >= #{assigns.length})" <>
-        " this.form.querySelector('button[type=submit]').focus()"
-
     input_class = [
       @input_class,
       "font-mono tracking-[0.5em] font-medium text-center w-full"
@@ -355,7 +350,6 @@ defmodule PlausibleWeb.Live.Components.Form do
       assigns
       |> assign(:input_class, input_class)
       |> assign(:placeholder, String.duplicate("•", assigns.length))
-      |> assign(:oninput_js, oninput_js)
 
     ~H"""
     <input
@@ -367,11 +361,12 @@ defmodule PlausibleWeb.Live.Components.Form do
       inputmode="numeric"
       autocomplete="one-time-code"
       pattern="[0-9]*"
+      minlength={@length}
       maxlength={@length}
       placeholder={@placeholder}
       required
       onclick="this.select();"
-      oninput={@oninput_js}
+      oninput="this.value=this.value.replace(/[^0-9]/g, '');"
       {@rest}
     />
     """

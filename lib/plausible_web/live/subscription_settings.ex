@@ -52,10 +52,34 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         |> assign(:team_member_usage, team_member_usage)
         |> assign(:notification_type, notification_type)
         |> assign(:total_pageview_usage_domain, total_pageview_usage_domain)
-        |> assign(:api_requests, api_requests(team))
+        |> assign_api_request_usage(team)
 
       {:ok, socket}
     end
+  end
+
+  on_ee do
+    alias Phoenix.LiveView.AsyncResult
+
+    defp assign_api_request_usage(socket, nil), do: assign(socket, :api_request_usage, nil)
+
+    defp assign_api_request_usage(socket, team) do
+      if connected?(socket) do
+        assign_async(socket, :api_request_usage, fn ->
+          {:ok,
+           %{
+             api_request_usage: %{
+               limit: Teams.Billing.mcp_hourly_request_limit(team),
+               per_hour: Teams.Billing.api_request_usage_by_hour(team)
+             }
+           }}
+        end)
+      else
+        assign(socket, :api_request_usage, AsyncResult.loading())
+      end
+    end
+  else
+    defp assign_api_request_usage(socket, _team), do: assign(socket, :api_request_usage, nil)
   end
 
   def render(assigns) do
@@ -222,16 +246,23 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         </div>
       </.tile>
 
-      <.tile :if={@api_requests} docs="data-access">
+      <.tile :if={@api_request_usage} docs="data-access">
         <:title>API and MCP usage</:title>
 
-        <PlausibleWeb.Components.Billing.usage_item
-          progress_bar_id="api-request-usage-row"
-          usage={@api_requests.usage}
-          limit={@api_requests.limit}
-        >
-          <:label>Requests this hour</:label>
-        </PlausibleWeb.Components.Billing.usage_item>
+        <.async_result :let={usage} assign={@api_request_usage}>
+          <:loading>
+            <PlausibleWeb.Components.Billing.api_request_usage_skeleton />
+          </:loading>
+          <:failed>
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              API usage is not available right now.
+            </p>
+          </:failed>
+          <PlausibleWeb.Components.Billing.api_request_usage
+            per_hour={usage.per_hour}
+            limit={usage.limit}
+          />
+        </.async_result>
       </.tile>
 
       <.tile :if={@subscription} docs="download-invoices">
@@ -307,21 +338,6 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
   defp invoice_url(%{transaction_id: transaction_id}), do: ~p"/billing/invoice/#{transaction_id}"
 
   on_ee do
-    defp api_requests(nil), do: nil
-
-    defp api_requests(team) do
-      usage =
-        case Plausible.ApiRequestLog.HourlyUsage.count(team.id, DateTime.utc_now(:second)) do
-          :unavailable -> 0
-          count -> count
-        end
-
-      %{
-        usage: usage,
-        limit: Teams.Billing.mcp_hourly_request_limit(team)
-      }
-    end
-
     defp consolidated_view_domain(team) do
       view = Plausible.ConsolidatedView.get(team)
 
@@ -329,7 +345,5 @@ defmodule PlausibleWeb.Live.SubscriptionSettings do
         view.domain
       end
     end
-  else
-    defp api_requests(_team), do: nil
   end
 end

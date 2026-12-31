@@ -41,7 +41,7 @@ defmodule Plausible.Auth.EmailVerification do
   defp send_code(user, recipient, now) do
     now = NaiveDateTime.truncate(now, :second)
 
-    verification =
+    activation_code =
       user
       |> EmailActivationCode.new(now)
       |> Repo.insert!(
@@ -56,7 +56,7 @@ defmodule Plausible.Auth.EmailVerification do
       )
 
     email_template =
-      PlausibleWeb.Email.activation_email(user, recipient, verification.code)
+      PlausibleWeb.Email.activation_email(user, recipient, activation_code.code)
 
     case Plausible.Mailer.send(email_template) do
       :ok ->
@@ -64,61 +64,62 @@ defmodule Plausible.Auth.EmailVerification do
           "E-mail verification e-mail sent. In dev environment GET /sent-emails for details."
         )
 
-        {:ok, verification}
+        {:ok, activation_code}
 
       error ->
         error
     end
   end
 
-  @spec verify_code(Auth.User.t(), String.t() | non_neg_integer()) ::
+  @spec verify_code(Auth.User.t(), String.t()) ::
           :ok | {:error, :already_verified | :incorrect | :expired}
   def verify_code(%{email_verified: true}, _code), do: {:error, :already_verified}
 
   def verify_code(user, code) do
-    with {:ok, verification} <- get_verification(user, code) do
-      Repo.transaction(fn ->
-        user
-        |> Ecto.Changeset.change(email_verified: true)
-        |> Repo.update!()
+    result =
+      Ecto.Multi.new()
+      |> consume_code(user, code)
+      |> Ecto.Multi.update(:user, Auth.User.verify_email_changeset(user))
+      |> Repo.transaction()
 
-        Repo.delete_all(from(c in EmailActivationCode, where: c.id == ^verification.id))
-      end)
-
-      :ok
+    case result do
+      {:ok, _} -> :ok
+      {:error, _step, reason, _context} -> {:error, reason}
     end
   end
 
-  @spec consume_code(Auth.User.t(), String.t()) :: :ok | {:error, :incorrect | :expired}
-  def consume_code(user, code) do
-    with {:ok, verification} <- get_verification(user, code) do
-      use_once(verification)
-    end
+  @spec consume_code(Ecto.Multi.t(), Auth.User.t(), String.t()) :: Ecto.Multi.t()
+  def consume_code(multi, user, code) do
+    Ecto.Multi.run(multi, :activation_code, fn _repo, _changes ->
+      with {:ok, activation_code} <- get_activation_code(user, code),
+           :ok <- use_once(activation_code) do
+        {:ok, activation_code}
+      end
+    end)
   end
 
-  defp get_verification(user, code) do
-    verification = Repo.get_by(EmailActivationCode, user_id: user.id, code: code)
+  defp get_activation_code(user, code) do
+    activation_code = Repo.get_by(EmailActivationCode, user_id: user.id, code: code)
 
     cond do
-      is_nil(verification) ->
+      is_nil(activation_code) ->
         {:error, :incorrect}
 
-      expired?(verification) ->
+      expired?(activation_code) ->
         {:error, :expired}
 
       true ->
-        {:ok, verification}
+        {:ok, activation_code}
     end
   end
 
-  @spec expired?(EmailActivationCode.t()) :: boolean()
-  def expired?(verification) do
+  defp expired?(activation_code) do
     expiration_time = NaiveDateTime.shift(NaiveDateTime.utc_now(), hour: -1 * @expiration_hours)
-    NaiveDateTime.before?(verification.issued_at, expiration_time)
+    NaiveDateTime.before?(activation_code.issued_at, expiration_time)
   end
 
-  defp use_once(verification) do
-    case Repo.delete_all(from(c in EmailActivationCode, where: c.id == ^verification.id)) do
+  defp use_once(activation_code) do
+    case Repo.delete_all(from(c in EmailActivationCode, where: c.id == ^activation_code.id)) do
       {1, _} -> :ok
       {0, _} -> {:error, :incorrect}
     end
