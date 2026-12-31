@@ -13,7 +13,7 @@ defmodule Plausible.Workers.ClickhouseCleanSites do
   """
 
   use Plausible.DeletionRepo
-  use Oban.Worker, queue: :clickhouse_clean_sites
+  use Oban.Worker, queue: :clickhouse_clean_sites, max_attempts: 2
 
   alias Plausible.PendingStatsDeletions
   alias Plausible.PromEx.Plugins.PlausibleMetrics
