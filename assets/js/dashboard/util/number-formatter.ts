@@ -68,7 +68,10 @@ export function durationFormatter(duration: number): string {
 }
 
 export function roundedNumberFormatter(number: number): string {
-  if (Math.abs(number) > 0 && Math.abs(number) < 0.1) {
+  if (
+    (Math.abs(number) > 0 && Math.abs(number) < 0.1) ||
+    (Math.abs(number) > 99.9 && Math.abs(number) < 100)
+  ) {
     return number.toFixed(2)
   } else {
     return number.toFixed(1).replace(/\.0$/, '')
