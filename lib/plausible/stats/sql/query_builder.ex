@@ -237,12 +237,19 @@ defmodule Plausible.Stats.SQL.QueryBuilder do
     |> select_merge([], %{total_rows: fragment("count() over ()")})
   end
 
-  def build_group_by_join(%Query{dimensions: []}), do: true
+  def build_group_by_join(query), do: build_group_by_join(query, query)
 
-  def build_group_by_join(query) do
-    query.dimensions
+  # `joined_query` may have only some of the dimensions of `query`. Columns are
+  # named by position, so each side needs its own name for a dimension.
+  def build_group_by_join(_query, %Query{dimensions: []}), do: true
+
+  def build_group_by_join(query, joined_query) do
+    joined_query.dimensions
     |> Enum.map(fn dim ->
-      dynamic([a, ..., b], field(a, ^shortname(query, dim)) == field(b, ^shortname(query, dim)))
+      dynamic(
+        [a, ..., b],
+        field(a, ^shortname(query, dim)) == field(b, ^shortname(joined_query, dim))
+      )
     end)
     |> Enum.reduce(fn condition, acc -> dynamic([], ^acc and ^condition) end)
   end

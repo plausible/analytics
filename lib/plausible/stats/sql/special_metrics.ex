@@ -93,7 +93,8 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
   #
   #  * Y is the number of all visitors for this set of dimensions
   #    result without the `event:goal` and `event:props:*`
-  #    filters.
+  #    filters. An `event:goal` dimension is left out as well:
+  #    the group is made of the other dimensions.
   defp add_special_metric(q, :group_conversion_rate, site, query) do
     group_totals_query =
       query
@@ -101,6 +102,7 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
       |> remove_filters_ignored_in_totals_query()
       |> Query.set(
         metrics: [:visitors],
+        dimensions: List.delete(query.dimensions, "event:goal"),
         order_by: [],
         include_imported: query.include_imported,
         preloaded_goals: Map.put(query.preloaded_goals, :matching_toplevel_filters, []),
@@ -109,7 +111,7 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
 
     from(e in subquery(q),
       left_join: c in subquery(SQL.QueryBuilder.build(group_totals_query, site)),
-      on: ^SQL.QueryBuilder.build_group_by_join(query)
+      on: ^SQL.QueryBuilder.build_group_by_join(query, group_totals_query)
     )
     |> select_merge_as([e, c], %{
       total_visitors: c.visitors,

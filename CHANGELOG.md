@@ -80,6 +80,7 @@ All notable changes to this project will be documented in this file.
 - Fixed issue with users with billing role not being able to create personal segments
 - Fixed period arrow keys hijacking custom-range calendar
 - Fixed dashboard CSV export failing when the dashboard is filtered by entry page or exit page
+- Fixed `group_conversion_rate` in Stats API v2 always being 0 when `event:goal` is a dimension
 - Fixed entry page hostname breakdown crashing when revenue metrics are queried
 - Fixed issue with cell contents overflowing when longer than expected in various settings tables
 
