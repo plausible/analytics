@@ -191,6 +191,35 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QuerySpecialMetricsTest do
            ]
   end
 
+  test "returns group_conversion_rate with event:goal as a dimension", %{
+    conn: conn,
+    site: site
+  } do
+    populate_stats(site, [
+      build(:event, pathname: "/en/register", name: "pageview"),
+      build(:event, pathname: "/en/register", name: "Signup"),
+      build(:event, pathname: "/en/register", name: "Signup"),
+      build(:event, pathname: "/it/register", name: "Signup", user_id: 1),
+      build(:event, pathname: "/it/register", name: "Signup", user_id: 1),
+      build(:event, pathname: "/it/register", name: "pageview")
+    ])
+
+    insert(:goal, %{site: site, event_name: "Signup"})
+
+    conn =
+      post(conn, "/api/v2/query", %{
+        "site_id" => site.domain,
+        "date_range" => "all",
+        "dimensions" => ["event:goal", "event:page"],
+        "metrics" => ["visitors", "group_conversion_rate"]
+      })
+
+    assert json_response(conn, 200)["results"] == [
+             %{"dimensions" => ["Signup", "/en/register"], "metrics" => [2, 66.67]},
+             %{"dimensions" => ["Signup", "/it/register"], "metrics" => [1, 50.0]}
+           ]
+  end
+
   test "can break down by visit:device with only percentage metric", %{conn: conn, site: site} do
     site_import = insert(:site_import, site: site)
 
