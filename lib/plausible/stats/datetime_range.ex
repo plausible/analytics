@@ -20,26 +20,41 @@ defmodule Plausible.Stats.DateTimeRange do
   will become the last date at 23:59:59. Both dates will be turned into `%DateTime{}`
   structs in the given timezone.
   """
-  def new!(%Date{} = first, last, timezone) do
-    first =
-      case DateTime.new(first, ~T[00:00:00], timezone) do
-        {:ok, datetime} -> datetime
-        {:gap, _just_before, just_after} -> just_after
-        {:ambiguous, _first_datetime, second_datetime} -> second_datetime
-      end
+  def new!(%Date{} = first, %Date{} = last, timezone) do
+    # Order the dates before adding start/end-of-day times, so a reversed
+    # pair still covers both whole days instead of shrinking to the gap
+    # between the end of the earlier day and the start of the later one.
+    {first, last} =
+      if Date.after?(first, last), do: {last, first}, else: {first, last}
 
-    new!(first, last, timezone)
+    first = start_of_day(first, timezone)
+    last = end_of_day(last, timezone)
+
+    new!(first, last)
+  end
+
+  def new!(%Date{} = first, last, timezone) do
+    new!(start_of_day(first, timezone), last, timezone)
   end
 
   def new!(first, %Date{} = last, timezone) do
-    last =
-      case DateTime.new(last, ~T[23:59:59], timezone) do
-        {:ok, datetime} -> datetime
-        {:gap, just_before, _just_after} -> just_before
-        {:ambiguous, first_datetime, _second_datetime} -> first_datetime
-      end
+    new!(first, end_of_day(last, timezone), timezone)
+  end
 
-    new!(first, last, timezone)
+  defp start_of_day(date, timezone) do
+    case DateTime.new(date, ~T[00:00:00], timezone) do
+      {:ok, datetime} -> datetime
+      {:gap, _just_before, just_after} -> just_after
+      {:ambiguous, _first_datetime, second_datetime} -> second_datetime
+    end
+  end
+
+  defp end_of_day(date, timezone) do
+    case DateTime.new(date, ~T[23:59:59], timezone) do
+      {:ok, datetime} -> datetime
+      {:gap, just_before, _just_after} -> just_before
+      {:ambiguous, first_datetime, _second_datetime} -> first_datetime
+    end
   end
 
   def new!(%DateTime{} = first, %DateTime{} = last, _timezone) do
