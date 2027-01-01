@@ -82,6 +82,7 @@ All notable changes to this project will be documented in this file.
 - Fixed dashboard CSV export failing when the dashboard is filtered by entry page or exit page
 - Fixed entry page hostname breakdown crashing when revenue metrics are queried
 - Fixed issue with cell contents overflowing when longer than expected in various settings tables
+- Fixed Stats API `date_range` with two dates in reverse order leaving out most of the first and last day
 
 ## v3.2.0 - 2026-01-16
 

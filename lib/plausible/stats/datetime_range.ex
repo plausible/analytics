@@ -18,17 +18,19 @@ defmodule Plausible.Stats.DateTimeRange do
 
   The first datetime will become the first date at 00:00:00, and the last datetime
   will become the last date at 23:59:59. Both dates will be turned into `%DateTime{}`
-  structs in the given timezone.
+  structs in the given timezone. Dates in reverse order give the same range.
   """
-  def new!(%Date{} = first, last, timezone) do
-    first =
-      case DateTime.new(first, ~T[00:00:00], timezone) do
-        {:ok, datetime} -> datetime
-        {:gap, _just_before, just_after} -> just_after
-        {:ambiguous, _first_datetime, second_datetime} -> second_datetime
-      end
+  def new!(first, last, timezone)
 
-    new!(first, last, timezone)
+  def new!(%Date{} = first, %Date{} = last, timezone) do
+    # Ordered before the times are added: swapping the datetimes in `new!/2`
+    # would leave out most of the first and the last day.
+    [first, last] = Enum.sort([first, last], Date)
+    new!(start_of_day(first, timezone), last, timezone)
+  end
+
+  def new!(%Date{} = first, last, timezone) do
+    new!(start_of_day(first, timezone), last, timezone)
   end
 
   def new!(first, %Date{} = last, timezone) do
@@ -75,5 +77,13 @@ defmodule Plausible.Stats.DateTimeRange do
 
   def length(%__MODULE__{first: first, last: last}, unit) do
     DateTime.diff(last, first, unit)
+  end
+
+  defp start_of_day(date, timezone) do
+    case DateTime.new(date, ~T[00:00:00], timezone) do
+      {:ok, datetime} -> datetime
+      {:gap, _just_before, just_after} -> just_after
+      {:ambiguous, _first_datetime, second_datetime} -> second_datetime
+    end
   end
 end

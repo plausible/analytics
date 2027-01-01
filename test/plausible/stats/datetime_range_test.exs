@@ -46,6 +46,22 @@ defmodule Plausible.Stats.DateTimeRangeTest do
       assert range.last == DateTime.new!(last_date, ~T[23:59:59], "UTC")
     end
 
+    test "dates in reverse order give the same range, with both whole days" do
+      for {first, last, timezone} <- [
+            {~D[2023-01-01], ~D[2023-01-02], "UTC"},
+            {~D[2023-01-31], ~D[2023-02-01], "Asia/Kolkata"},
+            {~D[2022-12-31], ~D[2023-01-15], "America/New_York"},
+            # No midnight on the first day
+            {~D[2020-03-29], ~D[2020-03-30], "Asia/Beirut"}
+          ] do
+        range = DateTimeRange.new!(last, first, timezone)
+
+        assert range == DateTimeRange.new!(first, last, timezone)
+        assert DateTime.to_date(range.first) == first
+        assert range.last == DateTime.new!(last, ~T[23:59:59], timezone)
+      end
+    end
+
     test "creates a range from a mix of date and datetime" do
       first = DateTime.new!(~D[2023-02-15], ~T[12:30:00], "UTC")
       last = ~D[2023-02-18]

@@ -22,6 +22,33 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryTest do
     assert json_response(conn, 200)["results"] == [%{"metrics" => [3], "dimensions" => []}]
   end
 
+  test "dates in reverse order query the same whole days", %{conn: conn, site: site} do
+    populate_stats(site, [
+      build(:pageview, timestamp: ~N[2021-01-01 00:00:00]),
+      build(:pageview, timestamp: ~N[2021-01-01 12:00:00]),
+      build(:pageview, timestamp: ~N[2021-01-02 23:59:59]),
+      build(:pageview, timestamp: ~N[2021-01-03 00:00:00])
+    ])
+
+    for date_range <- [["2021-01-01", "2021-01-02"], ["2021-01-02", "2021-01-01"]] do
+      response =
+        conn
+        |> post("/api/v2/query", %{
+          "site_id" => site.domain,
+          "metrics" => ["visitors", "pageviews"],
+          "date_range" => date_range
+        })
+        |> json_response(200)
+
+      assert response["results"] == [%{"metrics" => [3, 3], "dimensions" => []}]
+
+      assert response["query"]["date_range"] == [
+               "2021-01-01T00:00:00Z",
+               "2021-01-02T23:59:59Z"
+             ]
+    end
+  end
+
   test "aggregate views_per_visit rounds to two decimal places", %{
     conn: conn,
     site: site
