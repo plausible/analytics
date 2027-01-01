@@ -101,4 +101,10 @@ describe('percentageFormatter()', () => {
     expect(percentageFormatter(0.05)).toEqual('0.05%')
     expect(percentageFormatter(-0.05)).toEqual('-0.05%')
   })
+
+  it('keeps two decimals for values just below 100 so they do not show as 100%', () => {
+    expect(percentageFormatter(99.95)).toEqual('99.95%')
+    expect(percentageFormatter(99.99)).toEqual('99.99%')
+    expect(percentageFormatter(100)).toEqual('100%')
+  })
 })
