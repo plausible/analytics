@@ -1,8 +1,9 @@
 defmodule PlausibleWeb.Plugs.AuthenticateAPIKey do
   @moduledoc """
   Assigns `:credential_context`, a `Plausible.Auth.CredentialContext` for
-  the API key in the `Authorization` header. The team and site are resolved
-  later, by the operation.
+  the API key in the `Authorization` header, and checks its burst limit. The
+  team and site are resolved later, by the operation. The operation also
+  checks the hourly limit, because that needs the team.
 
   `:scope` picks the wording of the error responses.
   """
@@ -11,7 +12,7 @@ defmodule PlausibleWeb.Plugs.AuthenticateAPIKey do
 
   alias Plausible.Auth
   alias Plausible.Auth.CredentialContext
-  alias PlausibleWeb.Api.AuthErrors
+  alias PlausibleWeb.Api.{AuthErrors, RateLimit}
 
   # Every API key can use these, on top of its own scopes.
   @implicit_scopes ["stats:read:*", "sites:read:*"]
@@ -27,12 +28,13 @@ defmodule PlausibleWeb.Plugs.AuthenticateAPIKey do
          {:ok, %{api_key: api_key}} <- Auth.find_api_key(token) do
       Plausible.OpenTelemetry.add_credential_attributes(api_key)
       scopes = Enum.uniq(api_key.scopes ++ @implicit_scopes)
+      credential_context = CredentialContext.new(api_key, api_key.user, scopes, api_key.team_id)
+      conn = assign(conn, :credential_context, credential_context)
 
-      assign(
-        conn,
-        :credential_context,
-        CredentialContext.new(api_key, api_key.user, scopes, api_key.team_id)
-      )
+      case RateLimit.check_burst(credential_context) do
+        :ok -> conn
+        error -> AuthErrors.send_error(conn, scope, error)
+      end
     else
       error -> AuthErrors.send_error(conn, scope, error)
     end

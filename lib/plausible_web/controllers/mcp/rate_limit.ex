@@ -2,9 +2,10 @@ defmodule PlausibleWeb.MCP.RateLimit do
   @moduledoc """
   Rate limits for MCP requests.
 
-  Every authenticated MCP request spends the team's burst limit. Only
-  `tools/call` is subject to the hourly limit. On EE, successful tool calls
-  and billable API requests share one hourly quota.
+  Every authenticated MCP request spends the burst limit of the grant's
+  team, before the access checks. Only `tools/call` is subject to the hourly
+  limit, after the team is resolved. On EE, successful tool calls and
+  billable API requests share one hourly quota.
   """
 
   alias Plausible.Auth.CredentialContext
@@ -12,35 +13,39 @@ defmodule PlausibleWeb.MCP.RateLimit do
   alias PlausibleWeb.MCP.{Protocol, Response}
   alias PlausibleWeb.MCP.Message.Request
 
-  # A tool error lets the model tell the user why the call failed.
-  def check(%CredentialContext{credential: grant, team: team}, %Request{
-        method: "tools/call",
-        id: id
-      }) do
-    case ApiRateLimit.check_burst_and_hourly(grant, team) do
-      :ok ->
-        :ok
-
-      {:error, reason, details} ->
-        Plausible.OpenTelemetry.add_error_attribute(reason)
-
-        {:error,
-         Protocol.success_response(id, %{
-           content: [Protocol.text_content(message(reason, details))],
-           isError: true
-         })}
+  def check_burst(%CredentialContext{} = credential_context, message) do
+    case ApiRateLimit.check_burst(credential_context) do
+      :ok -> :ok
+      {:error, reason, details} -> refuse(reason, details, message)
     end
   end
 
-  def check(%CredentialContext{credential: grant, team: team}, _request_or_notification) do
-    case ApiRateLimit.check_burst(grant, team) do
-      :ok ->
-        :ok
-
-      {:error, :rate_limit_burst, _details} ->
-        Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
-        {:error, %Response{status: 429, body: %{error: "too_many_requests"}}}
+  def check_hourly(
+        %CredentialContext{credential: grant, team: team},
+        %Request{method: "tools/call"} = request
+      ) do
+    case ApiRateLimit.check_hourly(grant, team) do
+      :ok -> :ok
+      {:error, reason, details} -> refuse(reason, details, request)
     end
+  end
+
+  def check_hourly(_credential_context, _request_or_notification), do: :ok
+
+  # A tool error lets the model tell the user why the call failed.
+  defp refuse(reason, details, %Request{method: "tools/call", id: id}) do
+    Plausible.OpenTelemetry.add_error_attribute(reason)
+
+    {:error,
+     Protocol.success_response(id, %{
+       content: [Protocol.text_content(message(reason, details))],
+       isError: true
+     })}
+  end
+
+  defp refuse(:rate_limit_burst, _details, _request_or_notification) do
+    Plausible.OpenTelemetry.add_error_attribute(:rate_limit_burst)
+    {:error, %Response{status: 429, body: %{error: "too_many_requests"}}}
   end
 
   defp message(:rate_limit_hourly, %{limit: limit, resets_at: resets_at}) do
