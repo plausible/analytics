@@ -41,6 +41,22 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
       assert subscription.last_bill_date == ~D[2026-11-10]
     end
 
+    test "recognises a subscription paid by invoice as manual", %{team: team} do
+      assert {:ok, :applied} = created(team, collection_mode: "manual")
+
+      subscription = Teams.with_subscription(team).subscription
+      assert subscription.collection_mode == :manual
+      assert Plausible.Billing.Subscription.manual_subscription?(subscription)
+    end
+
+    test "doesn't treat a subscription paid at checkout as manual", %{team: team} do
+      assert {:ok, :applied} = created(team)
+
+      subscription = Teams.with_subscription(team).subscription
+      assert subscription.collection_mode == :automatic
+      refute Plausible.Billing.Subscription.manual_subscription?(subscription)
+    end
+
     @tag :skip_extra_billing_run
     test "makes the team's current subscription the Billing one", %{team: team} do
       insert(:subscription, team: team, paddle_plan_id: "classic-plan")
@@ -310,6 +326,14 @@ defmodule Plausible.Billing.PaddleBilling.WebhooksTest do
     setup %{team: team} do
       created(team)
       :ok
+    end
+
+    test "follows a change of the collection mode", %{team: team} do
+      assert {:ok, :applied} = updated(collection_mode: "manual")
+
+      assert Plausible.Billing.Subscription.manual_subscription?(
+               Teams.with_subscription(team).subscription
+             )
     end
 
     test "updates the subscription", %{team: team} do

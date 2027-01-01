@@ -469,7 +469,8 @@ defmodule Plausible.Billing.PaddleBilling.Webhooks do
         next_bill_date: next_bill_date(data, status, occurred_at),
         last_bill_date: to_date(get_in(data, ["current_billing_period", "starts_at"])),
         currency_code: data["currency_code"],
-        status: status
+        status: status,
+        collection_mode: data["collection_mode"]
       }
 
       attrs =
