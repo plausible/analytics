@@ -153,6 +153,48 @@ defmodule PlausibleWeb.Api.ExternalStatsController.QueryTimezoneTest do
       assert [%{"metrics" => [pageview_count], "dimensions" => []}] = response["results"]
       assert pageview_count == 2
     end
+
+    test "reversed date-only range matches the normal range in the site timezone", %{
+      conn: conn,
+      site: site,
+      api_key: api_key
+    } do
+      site = Plausible.Repo.update!(Ecto.Changeset.change(site, timezone: "America/New_York"))
+
+      populate_stats(site, [
+        # 2023-12-31 23:59:00 EST, just before the range
+        build(:pageview, timestamp: ~N[2024-01-01 04:59:00]),
+        # 2024-01-01 00:00:00 EST, start of the first day
+        build(:pageview, timestamp: ~N[2024-01-01 05:00:00]),
+        build(:pageview, timestamp: ~N[2024-01-02 12:00:00]),
+        # 2024-01-02 23:59:00 EST, end of the last day
+        build(:pageview, timestamp: ~N[2024-01-03 04:59:00]),
+        # 2024-01-03 00:00:00 EST, just after the range
+        build(:pageview, timestamp: ~N[2024-01-03 05:00:00])
+      ])
+
+      query = fn conn, date_range ->
+        conn
+        |> post("/api/v2/query", %{
+          "site_id" => site.domain,
+          "metrics" => ["pageviews"],
+          "date_range" => date_range
+        })
+        |> json_response(200)
+      end
+
+      normal = query.(conn, ["2024-01-01", "2024-01-02"])
+
+      reversed_conn =
+        conn
+        |> recycle()
+        |> put_req_header("authorization", "Bearer #{api_key}")
+
+      reversed = query.(reversed_conn, ["2024-01-02", "2024-01-01"])
+
+      assert normal["results"] == [%{"dimensions" => [], "metrics" => [3]}]
+      assert reversed["results"] == normal["results"]
+    end
   end
 
   describe "legacy_time_on_page_cutoff timezone handling" do
