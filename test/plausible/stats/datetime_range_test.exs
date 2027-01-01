@@ -66,6 +66,13 @@ defmodule Plausible.Stats.DateTimeRangeTest do
       assert range.last == last
     end
 
+    test "covers both whole days when dates are in reverse order" do
+      range = DateTimeRange.new!(~D[2023-01-02], ~D[2023-01-01], "UTC")
+
+      assert range.first == DateTime.new!(~D[2023-01-01], ~T[00:00:00], "UTC")
+      assert range.last == DateTime.new!(~D[2023-01-02], ~T[23:59:59], "UTC")
+    end
+
     test "handles timezone gaps (spring forward)" do
       # https://stackoverflow.com/questions/18489927/a-day-without-midnight
       range = DateTimeRange.new!(~D[2020-03-29], ~D[2020-03-29], "Asia/Beirut")
