@@ -95,21 +95,46 @@ defmodule Plausible.Stats.SQL.SpecialMetrics do
   #    result without the `event:goal` and `event:props:*`
   #    filters.
   defp add_special_metric(q, :group_conversion_rate, site, query) do
+    # The denominator is all visitors in the group, so the totals query
+    # must not be broken down by goal: with `event:goal` as a dimension
+    # and no goal filters left, it would produce no row to join against
+    # and every rate would come out as 0. Join on the remaining
+    # dimensions only.
+    group_dimensions = List.delete(query.dimensions, "event:goal")
+
     group_totals_query =
       query
       |> Query.remove_top_level_filters(["event:goal", "event:props"])
       |> remove_filters_ignored_in_totals_query()
       |> Query.set(
         metrics: [:visitors],
+        dimensions: group_dimensions,
         order_by: [],
         include_imported: query.include_imported,
         preloaded_goals: Map.put(query.preloaded_goals, :matching_toplevel_filters, []),
         pagination: nil
       )
 
+    # Dimension shortnames are index-based, so the same dimension can
+    # have a different shortname in the totals query once `event:goal`
+    # is removed. Map each side through its own query.
+    join_condition =
+      if group_dimensions == [] do
+        true
+      else
+        group_dimensions
+        |> Enum.map(fn dim ->
+          dynamic(
+            [a, ..., b],
+            field(a, ^shortname(query, dim)) == field(b, ^shortname(group_totals_query, dim))
+          )
+        end)
+        |> Enum.reduce(fn condition, acc -> dynamic([], ^acc and ^condition) end)
+      end
+
     from(e in subquery(q),
       left_join: c in subquery(SQL.QueryBuilder.build(group_totals_query, site)),
-      on: ^SQL.QueryBuilder.build_group_by_join(query)
+      on: ^join_condition
     )
     |> select_merge_as([e, c], %{
       total_visitors: c.visitors,
