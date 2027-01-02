@@ -2869,6 +2869,23 @@ defmodule PlausibleWeb.SettingsControllerTest do
         html = html_response(conn, 200)
         refute element_exists?(html, ~s/[data-test="create-a-team-cta"]/)
       end
+
+      test "does not render the team switcher", %{conn: conn} do
+        conn = get(conn, ~p"/settings/preferences")
+        html = html_response(conn, 200)
+        refute element_exists?(html, ~s|a[href^="/sites?__team="]|)
+      end
+
+      test "renders the team switcher when the user is a guest on a site", %{
+        conn: conn,
+        user: user
+      } do
+        add_guest(new_site(), user: Repo.reload!(user), role: :viewer)
+        conn = get(conn, ~p"/settings/preferences")
+        html = html_response(conn, 200)
+        assert element_exists?(html, ~s|a[href="/sites?__team=none"]|)
+        refute element_exists?(html, ~s/[data-test="create-a-team-cta"]/)
+      end
     end
   end
 

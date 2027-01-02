@@ -63,7 +63,10 @@
                     </p>
                   </.dropdown_item>
                   <PlausibleWeb.LayoutView.team_switcher
-                    :if={@team_switcher?}
+                    :if={
+                      @team_switcher? and
+                        PlausibleWeb.LayoutView.can_switch_teams?(@current_user)
+                    }
                     current_user={@current_user}
                     teams={@teams}
                     my_team={@my_team}
