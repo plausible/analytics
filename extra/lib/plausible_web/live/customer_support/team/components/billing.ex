@@ -8,6 +8,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   alias Plausible.Billing.EnterprisePlan
   alias Plausible.Billing.PaddleBilling
   alias Plausible.Billing.Plans
+  alias Plausible.Billing.Subscriptions
   alias Plausible.Teams
   import Ecto.Query, only: [from: 2]
   import PlausibleWeb.Components.Generic
@@ -23,6 +24,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
     plans = get_plans(team.id)
     plan = Plans.get_subscription_plan(team.subscription)
+    currency_code = get_existing_currency_code(team.subscription)
 
     attrs = get_plan_attrs(plan)
     plan_form = to_form(EnterprisePlan.create_changeset(%EnterprisePlan{}, attrs))
@@ -42,7 +44,8 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
        plan_form: plan_form,
        billing_subscription?: billing_subscriptions?,
        paddle_billing_import_pending?: paddle_billing_import_pending?,
-       price_form: price_form(),
+       price_form: price_form(nil, currency_code),
+       currency_code: currency_code,
        show_plan_form?: false,
        editing_plan: nil,
        cost_estimate: 0
@@ -269,6 +272,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
                 options={["EUR", "USD", "GBP"]}
                 field={@price_form[:currency]}
                 label="Currency"
+                readonly={not is_nil(@currency_code)}
               />
             </div>
             <.input
@@ -370,7 +374,11 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
       {:noreply, socket}
     else
       {:noreply,
-       assign(socket, show_plan_form?: true, editing_plan: nil, price_form: price_form())}
+       assign(socket,
+         show_plan_form?: true,
+         editing_plan: nil,
+         price_form: price_form(nil, socket.assigns.currency_code)
+       )}
     end
   end
 
@@ -429,7 +437,12 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
          show_plan_form?: true,
          editing_plan: plan,
          plan_form: plan_form,
-         price_form: current_price_form(plan, socket.assigns.billing_subscription?)
+         price_form:
+           current_price_form(
+             plan,
+             socket.assigns.billing_subscription?,
+             socket.assigns.currency_code
+           )
        )}
     else
       {:noreply, socket}
@@ -451,7 +464,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
   end
 
   def handle_event("estimate-cost", %{"enterprise_plan" => params} = all_params, socket) do
-    socket = assign(socket, price_form: price_form(all_params["price"]))
+    socket = assign(socket, price_form: price_form(all_params["price"], nil))
     params = update_features_to_list(params)
 
     form = to_form(EnterprisePlan.create_changeset(%EnterprisePlan{}, params))
@@ -474,7 +487,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
   def handle_event("save-plan", %{"enterprise_plan" => params} = all_params, socket) do
     params = params |> update_features_to_list() |> sanitize_params()
-    socket = assign(socket, price_form: price_form(all_params["price"]))
+    socket = assign(socket, price_form: price_form(all_params["price"], nil))
 
     case create_plan(socket.assigns, params, all_params["price"]) do
       {:ok, plan} ->
@@ -496,7 +509,7 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
   def handle_event("update-plan", %{"enterprise_plan" => params} = all_params, socket) do
     params = params |> update_features_to_list() |> sanitize_params()
-    socket = assign(socket, price_form: price_form(all_params["price"]))
+    socket = assign(socket, price_form: price_form(all_params["price"], nil))
 
     case update_plan(socket.assigns, params, all_params["price"]) do
       {:ok, plan} ->
@@ -608,11 +621,37 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
     socket
   end
 
-  defp price_form(params \\ %{"amount" => "", "currency" => "EUR"}) do
+  defp price_form(params, existing_currency_code \\ nil) do
+    params =
+      case {params, existing_currency_code} do
+        {nil, nil} ->
+          %{"amount" => "", "currency" => "EUR"}
+
+        {%{"amount" => _, "currency" => _} = params, nil} ->
+          params
+
+        {nil, existing_currency_code} when is_binary(existing_currency_code) ->
+          %{"amount" => "", "currency" => existing_currency_code}
+
+        {%{"amount" => _, "currency" => currency} = params, currency} when is_binary(currency) ->
+          params
+
+        {params, existing_currency_code} ->
+          failure(
+            "Currency mismtach in enterprise plan price form. Price: #{inspect(params)}, Currency: #{inspect(existing_currency_code)}"
+          )
+
+          params
+      end
+
     to_form(params || %{}, as: :price)
   end
 
-  defp current_price_form(%EnterprisePlan{billing_price_id: price_id} = plan, true)
+  defp current_price_form(
+         %EnterprisePlan{billing_price_id: price_id} = plan,
+         true,
+         existing_currency_code
+       )
        when is_binary(price_id) do
     case PaddleBilling.EnterprisePlans.current_price(plan) do
       {:ok, price} ->
@@ -623,11 +662,21 @@ defmodule PlausibleWeb.CustomerSupport.Team.Components.Billing do
 
       {:error, reason} ->
         failure("Couldn't load the price from Paddle Billing: #{inspect(reason)}")
-        price_form()
+        price_form(nil, existing_currency_code)
     end
   end
 
-  defp current_price_form(_plan, _billing_subscription?), do: price_form()
+  defp current_price_form(_plan, _billing_subscription?, existing_currency_code) do
+    price_form(nil, existing_currency_code)
+  end
+
+  defp get_existing_currency_code(nil = _subscription), do: nil
+
+  defp get_existing_currency_code(subscription) do
+    if Subscriptions.resumable?(subscription) do
+      subscription.currency_code
+    end
+  end
 
   defp parse_price(%{"amount" => amount, "currency" => currency})
        when currency in ["EUR", "USD", "GBP"] do
