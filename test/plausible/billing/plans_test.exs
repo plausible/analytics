@@ -151,12 +151,11 @@ defmodule Plausible.Billing.PlansTest do
       assert %{growth: [_ | _], business: [_ | _]} = Plans.available_plans_for(subscription)
     end
 
-    test "get_price_for/3 returns the Paddle Classic price of an enterprise plan" do
+    test "get_price_for/2 returns the Paddle price of an enterprise plan" do
       team = new_user(trial_expiry_date: Date.utc_today()) |> team_of()
       enterprise_plan = insert(:enterprise_plan, team: team, paddle_plan_id: "123")
 
-      assert Plans.get_price_for(enterprise_plan, "127.0.0.1", :classic) ==
-               Money.new(:EUR, "123.00")
+      assert Plans.get_price_for(enterprise_plan, "127.0.0.1") == Money.new(:EUR, "123.00")
     end
   end
 

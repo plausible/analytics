@@ -169,8 +169,7 @@ defmodule Plausible.Billing do
   @doc """
   Returns the Paddle Billing price that a plan ID from the plan picker stands
   for. The plan ID is the Paddle Classic product ID of a standard plan, or the
-  `paddle_plan_id` or the `billing_product_id` of one of the team's enterprise
-  plans.
+  `paddle_plan_id` of one of the team's enterprise plans.
   """
   @spec billing_price_id(pos_integer(), String.t()) ::
           {:ok, String.t()} | {:error, :no_billing_price}
@@ -195,9 +194,7 @@ defmodule Plausible.Billing do
   defp team_enterprise_plan(team_id, plan_id) do
     Repo.one(
       from(ep in EnterprisePlan,
-        where:
-          ep.team_id == ^team_id and
-            (ep.paddle_plan_id == ^plan_id or ep.billing_product_id == ^plan_id),
+        where: ep.team_id == ^team_id and ep.paddle_plan_id == ^plan_id,
         order_by: [desc: ep.inserted_at, desc: ep.id],
         limit: 1
       )

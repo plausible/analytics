@@ -273,7 +273,7 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     {:ok, product} =
       PaddleBilling.api().create_product(
         enterprise_product_name(enterprise_plan),
-        PaddleBilling.EnterprisePlans.product_data(enterprise_plan),
+        enterprise_product_data(enterprise_plan),
         enterprise?: true
       )
 
@@ -284,7 +284,7 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     {:ok, product} =
       PaddleBilling.api().update_product(existing_product["id"],
         name: enterprise_product_name(enterprise_plan),
-        custom_data: PaddleBilling.EnterprisePlans.product_data(enterprise_plan),
+        custom_data: enterprise_product_data(enterprise_plan),
         enterprise?: true,
         type: "standard"
       )
@@ -293,9 +293,9 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
   end
 
   defp sync_enterprise_price(product_id, plan, price, acc, update?) do
-    description = PaddleBilling.EnterprisePlans.price_description(plan)
+    description = enterprise_price_description(plan)
 
-    custom_data = PaddleBilling.EnterprisePlans.price_data(plan)
+    custom_data = %{"paddle_classic_plan_id" => plan.paddle_plan_id}
 
     billing_price =
       case Map.get(acc, plan.paddle_plan_id) do
@@ -369,8 +369,32 @@ defmodule Plausible.Billing.PaddleBilling.Migration do
     known?
   end
 
+  defp enterprise_product_data(plan) do
+    %{
+      "canonical_enterprise_plan" =>
+        Map.take(plan, [
+          :paddle_plan_id,
+          :billing_interval,
+          :monthly_pageview_limit,
+          :site_limit,
+          :team_member_limit,
+          :hourly_api_request_limit,
+          :features
+        ])
+    }
+  end
+
   @doc false
-  defdelegate enterprise_product_name(plan), to: PaddleBilling.EnterprisePlans, as: :product_name
+  def enterprise_product_name(plan) do
+    team_identifier_prefix = String.slice(plan.team.identifier, 0, 8)
+
+    "Enterprise Plan #{plan.id} Team #{team_identifier_prefix}"
+  end
+
+  # Internal, like the standard price descriptions
+  defp enterprise_price_description(plan) do
+    "[enterprise] #{plan.billing_interval} (Classic plan #{plan.paddle_plan_id})"
+  end
 
   defp create_product(source, canonical_plan, acc) do
     {:ok, product} =

@@ -7,8 +7,6 @@ defmodule Plausible.Billing.PaddleBilling.TestApiMock do
 
   defdelegate update_price(price_id, opts \\ []), to: Api
 
-  defdelegate get_price(price_id), to: Api
-
   defdelegate create_product(name, custom_data, opts \\ []), to: Api
 
   defdelegate update_product(product_id, opts \\ []), to: Api
